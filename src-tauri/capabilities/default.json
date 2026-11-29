@@ -10,7 +10,8 @@
     "docs",
     "http",
     "monitorbar",
-    "textdiff"
+    "textdiff",
+    "statuspop"
   ],
   "permissions": [
     "core:default",

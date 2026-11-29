@@ -92,6 +92,24 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="v${{ needs.resolve.outputs.version }}"
+          # Release 正文：分平台中文安装步骤；heredoc 加引号防止反引号等被 shell 解释
+          RELEASE_NOTES=$(cat <<'EOF'
+          ## 下载与安装
+
+          ### macOS（Apple Silicon / Intel）
+          1. 按芯片下载：`desk-pet_macos_aarch64.dmg`（Apple Silicon）或 `desk-pet_macos_x86_64.dmg`（Intel）。
+          2. 打开 .dmg，将 Desk Pet 拖入「应用程序」文件夹。
+          3. 首次打开若提示“无法验证开发者”，请前往「系统设置 → 隐私与安全性」点击「仍要打开」。
+
+          ### Windows 10 / 11
+          1. 下载 `desk-pet_windows.exe`（安装程序）或 `.msi` 格式。
+          2. 双击运行，按提示完成安装。
+          3. 后续版本可在应用内自动检查并下载更新。
+
+          ### 更新说明
+          应用内置签名更新器：新版本发布后会自动提示，校验签名后下载安装，无需手动替换。
+          EOF
+          )
           # 幂等创建 + 重试：并发 job 竞态（already exists）与 GitHub API 瞬时 404/5xx 均靠重试兜底
           for i in 1 2 3 4 5; do
             if gh release view "$TAG" >/dev/null 2>&1; then
@@ -101,7 +119,7 @@ jobs:
             fi
             if gh release create "$TAG" \
               --title "Desk Pet v${{ needs.resolve.outputs.version }}" \
-              --notes "See the assets below to download and install this version." \
+              --notes "$RELEASE_NOTES" \
               --draft=false; then
               echo "Release $TAG created"
               echo "Release $TAG ready"
@@ -361,7 +379,7 @@ jobs:
             const manifest = {
               version,
               pub_date: new Date().toISOString(),
-              notes: 'See the assets below to download and install this version.',
+              notes: '前往 GitHub Releases 按平台下载安装：macOS 打开 .dmg 拖入「应用程序」文件夹，Windows 双击 .exe 按提示安装。',
               platforms
             };
             fs.writeFileSync('latest.json', JSON.stringify(manifest, null, 2));

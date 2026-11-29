@@ -36,8 +36,10 @@ async function bootstrap() {
               : view === "textdiff"
                 ? (await import("./TextDiffApp.vue")).default
                 : view === "monitorbar"
-                ? (await import("./FloatingMonitorApp.vue")).default
-                : App;
+                  ? (await import("./FloatingMonitorApp.vue")).default
+                  : view === "statuspop"
+                  ? (await import("./StatusPopoverApp.vue")).default
+                  : App;
   createApp(Root).use(createPinia()).use(i18n).use(ElementPlus).mount("#app");
 }
 

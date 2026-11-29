@@ -818,6 +818,10 @@ export interface MonitorSample {
   memory: MemorySample;
   network: NetworkSample;
   volumes: VolumeSample[];
+  /** CPU 温度（°C，SMC 读取；机型未暴露传感器或读取失败为 null）。 */
+  cpuTempC: number | null;
+  /** 风扇转速（RPM，F0Ac；无风扇机型为 null）。 */
+  fanRpm: number | null;
 }
 
 /* ---------- AI 用量 ---------- */

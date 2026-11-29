@@ -6,6 +6,38 @@
 
 use serde::Deserialize;
 
+/// 状态项点击回调（由 src-tauri 注册，点击菜单栏芯片时打开状态浮层）。
+#[cfg(target_os = "macos")]
+static CLICK_HANDLER: std::sync::Mutex<Option<Box<dyn Fn() + Send + Sync>>> =
+    std::sync::Mutex::new(None);
+
+/// 注册菜单栏芯片点击回调；重复调用会替换旧回调。非 macOS 为空操作。
+pub fn set_click_handler<F: Fn() + Send + Sync + 'static>(handler: F) {
+    #[cfg(target_os = "macos")]
+    {
+        if let Ok(mut slot) = CLICK_HANDLER.lock() {
+            *slot = Some(Box::new(handler));
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = handler;
+    }
+}
+
+/// 菜单栏芯片按钮在屏幕上的位置（左上角原点、逻辑点）：`(x, y, width, height)`。
+/// 未显示芯片或不在主线程时返回 `None`。
+pub fn item_frame() -> Option<(f64, f64, f64, f64)> {
+    #[cfg(target_os = "macos")]
+    {
+        appkit::item_frame()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        None
+    }
+}
+
 /// 芯片分区开关（与悬浮条共用同一组设置，缺省全显示）。
 #[derive(Debug, Clone, Copy, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -33,25 +65,56 @@ mod appkit {
 
     use image::RgbaImage;
     use objc2::rc::Retained;
-    use objc2::{AnyThread, MainThreadMarker};
-    use objc2_app_kit::{NSImage, NSStatusBar, NSStatusItem};
+    use objc2::runtime::AnyObject;
+    use objc2::{AnyThread, MainThreadMarker, define_class, msg_send, sel};
+    use objc2_app_kit::{NSImage, NSScreen, NSStatusBar, NSStatusBarButton, NSStatusItem};
     use objc2_core_foundation::CGSize;
-    use objc2_foundation::{NSData, NSString};
+    use objc2_foundation::{NSData, NSObject, NSString};
 
-    use super::ChipSections;
+    use super::{CLICK_HANDLER, ChipSections};
     use crate::monitor::SystemSample;
     use crate::watermark::{
         blend_stamp, render_text_stamp, system_font, WatermarkKind, WatermarkParams,
     };
     use crate::{OsError, Result};
 
-    /// 状态项存储。AppKit 对象非线程安全，但所有访问都先经主线程校验，
+    /// 状态项存储（连同点击 target 一起持有，避免按钮回调指向已释放对象）。
+    /// AppKit 对象非线程安全，但所有访问都先经主线程校验，
     /// 实际不会并发访问，故可静态共享。
-    struct ItemCell(RefCell<Option<Retained<NSStatusItem>>>);
+    struct ItemCell(RefCell<Option<(Retained<NSStatusItem>, Retained<ClickTarget>)>>);
     // SAFETY: 所有访问都要求当前处于主线程，见各函数入口校验。
     unsafe impl Sync for ItemCell {}
 
     static ITEM: ItemCell = ItemCell(RefCell::new(None));
+
+    /// 菜单栏芯片的点击 target：收到 `menubarItemClicked:` 时调用外部注册的回调。
+    struct ClickTargetIvars;
+
+    define_class!(
+        // SAFETY: NSObject 无子类化约束，ClickTarget 也不实现 Drop。
+        #[unsafe(super(NSObject))]
+        #[name = "DeskPetMenubarClickTarget"]
+        #[ivars = ClickTargetIvars]
+        struct ClickTarget;
+
+        impl ClickTarget {
+            #[unsafe(method(menubarItemClicked:))]
+            fn clicked(&self, _sender: &NSStatusBarButton) {
+                if let Ok(slot) = CLICK_HANDLER.lock() {
+                    if let Some(handler) = slot.as_ref() {
+                        handler();
+                    }
+                }
+            }
+        }
+    );
+
+    impl ClickTarget {
+        fn new() -> Retained<Self> {
+            let this = Self::alloc().set_ivars(ClickTargetIvars);
+            unsafe { msg_send![super(this), init] }
+        }
+    }
 
     /// retina 2x 渲染，展示时尺寸减半。
     const SCALE: u32 = 2;
@@ -244,26 +307,56 @@ mod appkit {
             f64::from(chip.height()) / 2.0,
         ));
         let mut cell = ITEM.0.borrow_mut();
-        let item = match cell.as_ref() {
-            Some(item) => item.clone(),
+        let (item, target) = match cell.as_ref() {
+            Some((item, target)) => (item.clone(), target.clone()),
             None => {
                 let item = NSStatusBar::systemStatusBar().statusItemWithLength(-1.0);
-                *cell = Some(item.clone());
-                item
+                let target = ClickTarget::new();
+                *cell = Some((item.clone(), target.clone()));
+                (item, target)
             }
         };
         drop(cell);
         if let Some(button) = item.button(mtm) {
+            // 点击芯片弹出状态浮层（target 由 ITEM 持有，生命周期覆盖按钮）
+            let target_obj: &AnyObject = &target;
+            unsafe {
+                button.setTarget(Some(target_obj));
+                button.setAction(Some(sel!(menubarItemClicked:)));
+            }
             button.setTitle(&NSString::new());
             button.setImage(Some(&image));
         }
         Ok(())
     }
 
+    /// 芯片按钮在屏幕上的位置（左上角原点、逻辑点）。
+    pub fn item_frame() -> Option<(f64, f64, f64, f64)> {
+        let mtm = main_thread().ok()?;
+        let cell = ITEM.0.borrow();
+        let (item, _target) = cell.as_ref()?;
+        let button = item.button(mtm)?;
+        // toView:nil 只是把 bounds 转到状态项窗口的 base 坐标（小窗自身，原点在窗内左下），
+        // 并不是屏幕坐标；必须再经 convertRectToScreen: 转成全局屏幕坐标（Cocoa 原点在主屏左下），
+        // 否则算出的位置会落到屏幕左下角。
+        let rect = button.convertRect_toView(button.bounds(), None);
+        let window = button.window()?;
+        let rect = window.convertRectToScreen(rect);
+        let screens = NSScreen::screens(mtm);
+        let primary = screens.iter().next()?;
+        let screen_h = primary.frame().size.height;
+        Some((
+            rect.origin.x,
+            screen_h - (rect.origin.y + rect.size.height),
+            rect.size.width,
+            rect.size.height,
+        ))
+    }
+
     /// 移除菜单栏状态项；未显示时为空操作。非主线程调用返回错误。
     pub fn hide() -> Result<()> {
         let _mtm = main_thread()?;
-        if let Some(item) = ITEM.0.borrow_mut().take() {
+        if let Some((item, _target)) = ITEM.0.borrow_mut().take() {
             NSStatusBar::systemStatusBar().removeStatusItem(&item);
         }
         Ok(())
@@ -291,6 +384,8 @@ mod appkit {
                     total_up: 0,
                 },
                 volumes: Vec::new(),
+                cpu_temp_c: Some(61.0),
+                fan_rpm: None,
             }
         }
 

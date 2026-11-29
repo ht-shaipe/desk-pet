@@ -16,6 +16,9 @@ pub mod menubar;
 pub mod monitor;
 mod proc;
 pub mod pointer;
+// SMC 传感器读取依赖 IOKit C 接口，仅 macOS 编译
+#[cfg(target_os = "macos")]
+pub mod smc;
 pub mod template;
 pub mod watermark;
 #[cfg(target_os = "macos")]

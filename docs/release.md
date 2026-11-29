@@ -160,7 +160,7 @@ resolve
    {
      "version": "0.1.32",
      "pub_date": "2026-11-17T12:00:00.000Z",
-     "notes": "See the assets below to download and install this version.",
+     "notes": "前往 GitHub Releases 按平台下载安装：macOS 打开 .dmg 拖入「应用程序」文件夹，Windows 双击 .exe 按提示安装。",
      "platforms": { "...": { "signature": "...", "url": "..." } }
    }
    ```

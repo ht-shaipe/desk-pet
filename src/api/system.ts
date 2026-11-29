@@ -2,6 +2,25 @@ import { invoke } from "@tauri-apps/api/core";
 
 export const quickAction = (action: string) => invoke<void>("quick_action", { action });
 export const getPlatform = () => invoke<string>("get_platform");
+
+/** 系统开关状态项：dark（深浅模式）| mute（静音）| monitorbar（悬浮监控条）| keep-awake（保持唤醒）。 */
+export type SystemStateName = "dark" | "mute" | "monitorbar" | "keep-awake";
+
+/** 查询系统开关状态。 */
+export const systemStateGet = (name: SystemStateName) =>
+  invoke<boolean>("system_state_get", { name });
+
+/** 设置系统开关状态（set 语义），返回设置后的状态。 */
+export const systemStateSet = (name: SystemStateName, on: boolean) =>
+  invoke<boolean>("system_state_set", { name, on });
+
+/** 唤起主窗口并深链到指定视图 / 工具箱工具（tab 仅 settings 视图生效：设置页初始 tab）。 */
+export const mainOpen = (view?: string, tool?: string, tab?: string) =>
+  invoke<void>("main_open", { view: view ?? null, tool: tool ?? null, tab: tab ?? null });
+
+/** 退出整个应用（清理后台资源后走 Tauri 退出流程）。 */
+export const appExit = () => invoke<void>("app_exit");
+
 /** 设置是否在 Dock 中显示（仅 macOS）。 */
 export const setShowDock = (visible: boolean) =>
   invoke<void>("set_show_dock", { visible });

@@ -8,6 +8,16 @@ use deskpet_store::{ClipEntry, Store};
 use crate::channel::ChannelHandle;
 use crate::mcp::McpServerHandle;
 
+/// 保持唤醒（caffeinate）子进程句柄：Drop 时杀掉进程，防止应用退出后系统仍被阻止休眠。
+pub struct KeepAwakeGuard(pub std::process::Child);
+
+impl Drop for KeepAwakeGuard {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
 pub struct AppState {
     pub clipboard: Mutex<Vec<ClipEntry>>,
     pub store: Mutex<Store>,
@@ -20,6 +30,8 @@ pub struct AppState {
     pub doc_tasks: Mutex<HashMap<i64, Arc<AtomicBool>>>,
     /// 系统监控采样器：跨调用保存计数，用于计算 CPU 使用率与网络速率差值
     pub monitor: Mutex<Monitor>,
+    /// 保持唤醒（caffeinate -i）子进程，开启时存在
+    pub keep_awake: Mutex<Option<KeepAwakeGuard>>,
 }
 
 impl AppState {
@@ -32,6 +44,7 @@ impl AppState {
             image_tasks: Mutex::new(HashMap::new()),
             doc_tasks: Mutex::new(HashMap::new()),
             monitor: Mutex::new(Monitor::new()),
+            keep_awake: Mutex::new(None),
         }
     }
 }

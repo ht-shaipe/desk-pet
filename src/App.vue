@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { nextTick, onMounted, onUnmounted, watch } from "vue";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { listen } from "@tauri-apps/api/event";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 
 import PetSprite from "@/components/pet/PetSprite.vue";
@@ -30,6 +31,7 @@ const win = getCurrentWindow();
 
 let unlistenMoved: UnlistenFn | undefined;
 let unlistenResized: UnlistenFn | undefined;
+let unlistenOpenView: UnlistenFn | undefined;
 /** 配置 init 完结后才允许 sprite watcher 驱动窗口几何（防与 initWindowPosition 竞态）。 */
 let petGeomReady = false;
 
@@ -52,6 +54,22 @@ onMounted(() => {
   void useClipboardStore().init();
   void useLauncherStore().init();
   void useFavoritesStore().init().catch((err) => console.error("[favorites] init failed:", err));
+  // app://open-view 深链（Rust main_open 唤起主窗口后发）：状态浮层等入口跳到指定视图/工具
+  void listen<{ view?: string; tool?: string; tab?: string }>("app://open-view", (event) => {
+    const { view, tool, tab } = event.payload;
+    if (tool) {
+      ui.openToolboxTool(tool);
+    } else if (view) {
+      if (view === "settings" && tab) {
+        ui.settingsTab = tab;
+      }
+      ui.openView(view as Parameters<typeof ui.openView>[0]);
+    }
+  })
+    .then((unlisten) => {
+      unlistenOpenView = unlisten;
+    })
+    .catch(() => undefined);
   // 云同步开启时启动静默自动拉取：必须等 config.init() 载入开关/token 后再触发
   // （与收藏页开页共用 5 分钟节流，不会重复拉）
   // 启动静默检查更新 + 周期性检查；发现新版本时自动展开面板，直接打开设置-关于页处理下载
@@ -123,6 +141,7 @@ onMounted(() => {
 onUnmounted(() => {
   unlistenMoved?.();
   unlistenResized?.();
+  unlistenOpenView?.();
 });
 
 watch(

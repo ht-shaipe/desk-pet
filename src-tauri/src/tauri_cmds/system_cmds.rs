@@ -1,9 +1,10 @@
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::PathBuf;
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 
 use crate::paths::data_dir;
+use crate::state::{AppState, KeepAwakeGuard};
 
 /// debug.log 大小上限：超过后保留尾部一半，防止无限增长。
 const DEBUG_LOG_MAX_BYTES: usize = 512 * 1024;
@@ -65,6 +66,107 @@ pub fn debug_log(app: AppHandle, scope: String, message: String) -> Result<Strin
 #[tauri::command]
 pub fn quick_action(action: String) -> Result<(), String> {
     deskpet_os::actions::quick_action(&action).map_err(|e| e.to_string())
+}
+
+/// 查询系统开关状态：dark（深浅模式）| mute（静音）| monitorbar（悬浮监控条）| keep-awake（保持唤醒）。
+#[tauri::command]
+pub async fn system_state_get(app: AppHandle, name: String) -> Result<bool, String> {
+    match name.as_str() {
+        // defaults/osascript 查询有数十毫秒进程开销，丢到阻塞线程池
+        #[cfg(target_os = "macos")]
+        "dark" => tauri::async_runtime::spawn_blocking(deskpet_os::actions::appearance_is_dark)
+            .await
+            .map_err(|err| err.to_string()),
+        #[cfg(target_os = "macos")]
+        "mute" => tauri::async_runtime::spawn_blocking(deskpet_os::actions::is_muted)
+            .await
+            .map_err(|err| err.to_string()),
+        "monitorbar" => Ok(app
+            .get_webview_window(crate::tauri_cmds::monitor_cmds::MONITORBAR_LABEL)
+            .is_some()),
+        #[cfg(target_os = "macos")]
+        "keep-awake" => Ok(app.state::<AppState>().keep_awake.lock().unwrap().is_some()),
+        #[cfg(not(target_os = "macos"))]
+        "dark" | "mute" | "keep-awake" => Err("仅 macOS 支持该状态项".to_string()),
+        other => Err(format!("未知状态项: {other}")),
+    }
+}
+
+/// 设置系统开关状态（set 语义而非切换），返回设置后的状态。
+#[tauri::command]
+pub async fn system_state_set(app: AppHandle, name: String, on: bool) -> Result<bool, String> {
+    match name.as_str() {
+        #[cfg(target_os = "macos")]
+        "dark" => {
+            deskpet_os::actions::set_dark_mode(on).map_err(|e| e.to_string())?;
+            Ok(on)
+        }
+        #[cfg(target_os = "macos")]
+        "mute" => {
+            deskpet_os::actions::set_muted(on).map_err(|e| e.to_string())?;
+            Ok(on)
+        }
+        "monitorbar" => {
+            let exists = app
+                .get_webview_window(crate::tauri_cmds::monitor_cmds::MONITORBAR_LABEL)
+                .is_some();
+            if on && !exists {
+                crate::tauri_cmds::monitor_cmds::open_monitorbar(&app).await?;
+            } else if !on && exists {
+                crate::tauri_cmds::monitor_cmds::close_monitorbar(&app);
+            }
+            Ok(on)
+        }
+        #[cfg(target_os = "macos")]
+        "keep-awake" => {
+            let state = app.state::<AppState>();
+            let mut guard = state.keep_awake.lock().unwrap();
+            if on && guard.is_none() {
+                let child = std::process::Command::new("caffeinate")
+                    .arg("-i")
+                    .spawn()
+                    .map_err(|e| e.to_string())?;
+                *guard = Some(KeepAwakeGuard(child));
+            } else if !on && guard.is_some() {
+                // Drop 时自动 kill 子进程
+                *guard = None;
+            }
+            Ok(on)
+        }
+        #[cfg(not(target_os = "macos"))]
+        "dark" | "mute" | "keep-awake" => Err("仅 macOS 支持该状态项".to_string()),
+        other => Err(format!("未知状态项: {other}")),
+    }
+}
+
+/// 唤起主窗口并深链到指定视图 / 工具箱工具（状态浮层跳转用）。
+/// `view` 为前端 PanelView id；`tool` 优先于 view（映射到工具箱工具详情）；
+/// `tab` 仅在 view=settings 时生效（设置页初始 tab，如 about）。
+#[tauri::command]
+pub fn main_open(
+    app: AppHandle,
+    view: Option<String>,
+    tool: Option<String>,
+    tab: Option<String>,
+) -> Result<(), String> {
+    crate::tray::show_main(&app);
+    app.emit_to(
+        "main",
+        "app://open-view",
+        serde_json::json!({ "view": view, "tool": tool, "tab": tab }),
+    )
+    .map_err(|e| e.to_string())
+}
+
+/// 退出整个应用：先显式清理保持唤醒子进程（退出路径不保证托底 Drop），
+/// 再走 Tauri 退出流程（托盘/窗口随进程结束回收）。
+#[tauri::command]
+pub fn app_exit(app: AppHandle) -> Result<(), String> {
+    if let Some(state) = app.try_state::<AppState>() {
+        *state.keep_awake.lock().unwrap() = None;
+    }
+    app.exit(0);
+    Ok(())
 }
 
 /// 激活策略切换后，macOS 可能把主窗口隐藏或重置层级，这里重新拉起。

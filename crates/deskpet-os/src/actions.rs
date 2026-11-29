@@ -13,6 +13,46 @@ pub fn quick_action(action: &str) -> Result<()> {
     }
 }
 
+/// 查询系统深浅模式（macOS 读全局偏好，无需辅助功能授权；非 macOS 返回 false）。
+#[cfg(target_os = "macos")]
+pub fn appearance_is_dark() -> bool {
+    std::process::Command::new("defaults")
+        .args(["read", "-g", "AppleInterfaceStyle"])
+        .output()
+        .is_ok_and(|o| o.status.success())
+}
+
+/// 设置系统深浅模式（与 quick_action 同一授权路径）。
+#[cfg(target_os = "macos")]
+pub fn set_dark_mode(on: bool) -> Result<()> {
+    spawn_detached(std::process::Command::new("osascript").args([
+        "-e",
+        &format!(
+            "tell application \"System Events\" to tell appearance preferences to set dark mode to {on}"
+        ),
+    ]))
+}
+
+/// 查询系统静音状态（osascript 直接执行，无需应用授权）。
+#[cfg(target_os = "macos")]
+pub fn is_muted() -> bool {
+    std::process::Command::new("osascript")
+        .args(["-e", "output muted of (get volume settings)"])
+        .output()
+        .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).trim() == "true")
+}
+
+/// 设置系统静音。
+#[cfg(target_os = "macos")]
+pub fn set_muted(on: bool) -> Result<()> {
+    let script = if on {
+        "set volume with output muted"
+    } else {
+        "set volume without output muted"
+    };
+    spawn_detached(std::process::Command::new("osascript").args(["-e", script]))
+}
+
 // ---------- macOS ----------
 
 #[cfg(target_os = "macos")]

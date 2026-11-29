@@ -3,10 +3,12 @@
 //! 参考 LiteMonitor 的监控项设计，但只保留跨平台可采集的指标
 //! （CPU/GPU 温度、功耗等驱动级读数在 macOS 上不可用，不在范围内）。
 
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
-use sysinfo::{Disks, Networks, System, MINIMUM_CPU_UPDATE_INTERVAL};
+use sysinfo::{Disks, Networks, Pid, ProcessesToUpdate, Signal, System, MINIMUM_CPU_UPDATE_INTERVAL};
 
 /// CPU 采样：总体使用率与每核使用率（0-100）。
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -52,6 +54,20 @@ pub struct SystemSample {
     pub memory: MemorySample,
     pub network: NetworkSample,
     pub volumes: Vec<VolumeSample>,
+    /// CPU 温度（°C，SMC 读取；机型未暴露传感器或读取失败为 None）
+    pub cpu_temp_c: Option<f32>,
+    /// 风扇转速（RPM，F0Ac；无风扇机型为 None）
+    pub fan_rpm: Option<u32>,
+}
+
+/// 按应用聚合后的内存占用（字节）。同一 `.app` 包内的主进程与 Helper 合并统计。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppMemory {
+    pub name: String,
+    pub memory: u64,
+    /// `.app` 包路径（用于提取图标）；非应用进程为 `None`
+    pub bundle: Option<String>,
 }
 
 /// 有状态采样器：跨两次 `sample` 保存内部计数，
@@ -62,6 +78,8 @@ pub struct Monitor {
     disks: Disks,
     last_cpu: Option<Instant>,
     last_net: Option<Instant>,
+    /// `.app` 包路径 → 显示名缓存（Info.plist 解析较慢，避免每次采样重复读盘）
+    app_names: HashMap<PathBuf, String>,
 }
 
 impl Default for Monitor {
@@ -79,6 +97,24 @@ fn clamp_percent(value: f32) -> f32 {
     value.clamp(0.0, 100.0)
 }
 
+/// SMC 热量读数：温度 + 风扇转速（非 macOS 或读取失败 → (None, None)）。
+#[cfg(target_os = "macos")]
+fn sample_thermal() -> (Option<f32>, Option<u32>) {
+    crate::smc::thermal_snapshot()
+}
+
+#[cfg(not(target_os = "macos"))]
+fn sample_thermal() -> (Option<f32>, Option<u32>) {
+    (None, None)
+}
+
+/// 从可执行文件路径回溯所属 `.app` 包（macOS），非 bundle 内进程返回 `None`。
+fn app_bundle(exe: &Path) -> Option<PathBuf> {
+    exe.ancestors()
+        .find(|p| p.extension().is_some_and(|ext| ext == "app"))
+        .map(Path::to_path_buf)
+}
+
 impl Monitor {
     /// sysinfo 0.40 起构造器返回 Result，但仅在系统 API 异常时失败，
     /// 这里保持不可失败签名，出错即 panic（应用启动期即可暴露）。
@@ -89,7 +125,123 @@ impl Monitor {
             disks: Disks::new_with_refreshed_list().expect("sysinfo Disks 初始化失败"),
             last_cpu: None,
             last_net: None,
+            app_names: HashMap::new(),
         }
+    }
+
+    /// 按应用聚合内存占用，返回占用最高的 `limit` 项（过滤 <20MB 的碎片进程）。
+    /// 同一 `.app` 包的主进程与 Helper 合并，避免列表被重复条目占满。
+    pub fn app_memory_top(&mut self, limit: usize) -> Vec<AppMemory> {
+        self.sys.refresh_processes(ProcessesToUpdate::All, true);
+        // 先拷贝出进程信息，避免聚合过程中再次借用 self.sys
+        let procs: Vec<(String, u64, Option<PathBuf>)> = self
+            .sys
+            .processes()
+            .values()
+            .filter_map(|p| {
+                let memory = p.memory();
+                if memory == 0 {
+                    return None;
+                }
+                let exe = p.exe().map(Path::to_path_buf);
+                Some((p.name().to_string_lossy().into_owned(), memory, exe))
+            })
+            .collect();
+
+        let mut groups: HashMap<String, (String, u64, Option<PathBuf>)> = HashMap::new();
+        for (name, memory, exe) in procs {
+            let bundle = exe.as_deref().and_then(app_bundle);
+            let key = bundle
+                .as_ref()
+                .map(|b| b.to_string_lossy().into_owned())
+                .unwrap_or_else(|| format!("proc:{name}"));
+            let display = match &bundle {
+                Some(b) => self.app_display_name(b),
+                None => name,
+            };
+            let entry = groups
+                .entry(key)
+                .or_insert_with(|| (display, 0, bundle));
+            entry.1 += memory;
+        }
+
+        let mut list: Vec<AppMemory> = groups
+            .into_values()
+            .filter(|(_, memory, _)| *memory >= 20 * 1024 * 1024)
+            .map(|(name, memory, bundle)| AppMemory {
+                name,
+                memory,
+                bundle: bundle.map(|b| b.to_string_lossy().into_owned()),
+            })
+            .collect();
+        list.sort_by(|a, b| b.memory.cmp(&a.memory).then_with(|| a.name.cmp(&b.name)));
+        list.truncate(limit);
+        list
+    }
+
+    /// 结束指定 `.app` 包内的全部进程：先发 SIGTERM 给应用自行清理，
+    /// 约 1.2s 后仍未退出的进程用 SIGKILL 兜底。返回是否有进程被结束。
+    pub fn app_terminate(&mut self, bundle: &str) -> bool {
+        let bundle_path = PathBuf::from(bundle);
+        self.sys.refresh_processes(ProcessesToUpdate::All, true);
+        let pids: Vec<Pid> = self
+            .sys
+            .processes()
+            .values()
+            .filter(|p| p.exe().is_some_and(|exe| exe.starts_with(&bundle_path)))
+            .map(|p| p.pid())
+            .collect();
+        if pids.is_empty() {
+            return false;
+        }
+        let mut signaled = false;
+        for pid in &pids {
+            if let Some(proc) = self.sys.process(*pid) {
+                // signals feature 缺失或信号不受支持时回退 SIGKILL
+                if proc.kill_with(Signal::Term).unwrap_or_else(|| proc.kill()) {
+                    signaled = true;
+                }
+            }
+        }
+        // 轮询等待退出，存活者强杀（「关闭」承诺直接退出，不能久等）
+        for _ in 0..6 {
+            self.sys.refresh_processes(ProcessesToUpdate::Some(&pids), true);
+            if pids.iter().all(|pid| self.sys.process(*pid).is_none()) {
+                return signaled;
+            }
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        let mut killed = false;
+        for pid in &pids {
+            if let Some(proc) = self.sys.process(*pid) {
+                if proc.kill() {
+                    killed = true;
+                }
+            }
+        }
+        signaled || killed
+    }
+
+    /// 应用显示名：优先 Info.plist 的 `CFBundleDisplayName` / `CFBundleName`，回退包名。
+    fn app_display_name(&mut self, bundle: &Path) -> String {
+        if let Some(name) = self.app_names.get(bundle) {
+            return name.clone();
+        }
+        let from_plist = plist::Value::from_file(bundle.join("Contents/Info.plist"))
+            .ok()
+            .and_then(|value| {
+                let dict = value.as_dictionary()?;
+                dict.get("CFBundleDisplayName")
+                    .or_else(|| dict.get("CFBundleName"))
+                    .and_then(|v| v.as_string())
+                    .map(str::to_string)
+            })
+            .filter(|s| !s.is_empty());
+        let name = from_plist
+            .or_else(|| bundle.file_stem().map(|s| s.to_string_lossy().into_owned()))
+            .unwrap_or_default();
+        self.app_names.insert(bundle.to_path_buf(), name.clone());
+        name
     }
 
     /// 采样一次。首次调用时 CPU 使用率为 0、网络速率为 0（差值需要两个采样点）。
@@ -98,11 +250,14 @@ impl Monitor {
         let memory = self.sample_memory();
         let network = self.sample_network();
         let volumes = self.sample_volumes();
+        let (cpu_temp_c, fan_rpm) = sample_thermal();
         SystemSample {
             cpu,
             memory,
             network,
             volumes,
+            cpu_temp_c,
+            fan_rpm,
         }
     }
 
@@ -242,5 +397,11 @@ mod tests {
         assert!(!is_loopback("en0"));
         assert!(!is_loopback("eth0"));
         assert!(!is_loopback("wlan0"));
+    }
+
+    #[test]
+    fn terminate_unknown_bundle_is_noop() {
+        let mut monitor = Monitor::new();
+        assert!(!monitor.app_terminate("/definitely/not/exist.app"));
     }
 }
