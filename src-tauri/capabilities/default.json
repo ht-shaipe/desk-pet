@@ -11,7 +11,8 @@
     "http",
     "monitorbar",
     "textdiff",
-    "statuspop"
+    "statuspop",
+    "uninstall"
   ],
   "permissions": [
     "core:default",

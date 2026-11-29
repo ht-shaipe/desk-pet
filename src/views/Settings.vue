@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { ElMessage } from "element-plus";
+import { ElMessage, ElMessageBox } from "element-plus";
 import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
 import { open } from "@tauri-apps/plugin-dialog";
+import { appExit } from "@/api/system";
 import { useConfigStore } from "@/stores/config";
 import { useUiStore } from "@/stores/ui";
 import { useUpdater } from "@/composables/useUpdater";
@@ -135,7 +136,19 @@ async function onCheckUpdate() {
   }
 }
 
-
+/** 退出整个应用：确认后走 Rust 退出流程（清理 caffeinate 等后台资源，同状态浮层菜单）。 */
+async function onQuitApp() {
+  try {
+    await ElMessageBox.confirm(t("settings.quitAppDesc"), t("settings.quitAppTitle"), {
+      confirmButtonText: t("common.confirm"),
+      cancelButtonText: t("common.cancel"),
+      type: "warning",
+    });
+  } catch {
+    return; // 用户取消
+  }
+  void appExit();
+}
 
 async function onAutostart(val: string | number | boolean) {
   try {
@@ -328,6 +341,16 @@ async function onAutostart(val: string | number | boolean) {
               </div>
               <el-button size="small" :disabled="updateBtnDisabled" @click="onCheckUpdate">
                 {{ updateBtnText }}
+              </el-button>
+            </div>
+            <div class="h-px my-1 bg-dp-divider" />
+            <div class="flex items-center gap-3 py-3 px-2.5 rounded-[10px] transition-[background] duration-150 ease-[ease] hover:bg-dp-hover-bg">
+              <div class="mr-auto">
+                <div class="text-[13px] font-medium text-dp-primary">{{ t("settings.quitApp") }}</div>
+                <div class="text-xs text-dp-tertiary mt-0.5">{{ t("settings.quitAppDesc") }}</div>
+              </div>
+              <el-button size="small" type="danger" plain @click="onQuitApp">
+                {{ t("settings.quitApp") }}
               </el-button>
             </div>
           </div>

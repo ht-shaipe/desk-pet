@@ -154,6 +154,10 @@ pub fn run() {
             tauri_cmds::system_cmds::system_state_set,
             tauri_cmds::system_cmds::main_open,
             tauri_cmds::system_cmds::app_exit,
+            tauri_cmds::uninstall_cmds::uninstall_rescan,
+            tauri_cmds::uninstall_cmds::uninstall_current,
+            tauri_cmds::uninstall_cmds::uninstall_clean,
+            tauri_cmds::uninstall_cmds::uninstall_close,
             tauri_cmds::ai_usage_cmds::ai_usage_refresh,
             tauri_cmds::ai_usage_cmds::ai_usage_query,
         ])
@@ -218,6 +222,8 @@ pub fn run() {
             }
             tray::create_tray(handle, &locale, &app_name)?;
             tauri_cmds::clipboard_cmds::start_poll(handle.clone());
+            // 废纸篓轮询：检测新移入的 .app 并弹出卸载残留提示
+            tauri_cmds::uninstall_cmds::start_trash_watcher(handle.clone());
             // AI 编程用量：后台每 5 分钟增量扫描本地日志（无日志目录时为空操作）
             tauri_cmds::ai_usage_cmds::start_poll(handle.clone());
             // MCP：静默连接启用的外部服务器（失败只记日志）

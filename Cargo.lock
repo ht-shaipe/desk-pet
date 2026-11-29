@@ -1428,6 +1428,7 @@ dependencies = [
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",
+ "plist",
  "rustix 1.1.6",
  "serde",
  "tempfile",

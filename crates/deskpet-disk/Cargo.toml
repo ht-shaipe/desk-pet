@@ -6,6 +6,8 @@ edition = "2024"
 
 [dependencies]
 serde = { workspace = true }
+# 卸载残留扫描：读 .app 包 Info.plist 的 CFBundleIdentifier
+plist = "1"
 thiserror = { workspace = true }
 fs4 = { workspace = true }
 # 删除护栏与永久删除的 openat(O_NOFOLLOW)/unlinkat 走 rustix（Unix）

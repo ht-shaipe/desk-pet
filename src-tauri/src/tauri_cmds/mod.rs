@@ -18,4 +18,5 @@ pub mod settings_cmds;
 pub mod system_cmds;
 pub mod textdiff_cmds;
 pub mod toolbox_cmds;
+pub mod uninstall_cmds;
 pub mod updater_cmds;

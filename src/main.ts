@@ -39,7 +39,9 @@ async function bootstrap() {
                   ? (await import("./FloatingMonitorApp.vue")).default
                   : view === "statuspop"
                   ? (await import("./StatusPopoverApp.vue")).default
-                  : App;
+                  : view === "uninstall"
+                    ? (await import("./UninstallApp.vue")).default
+                    : App;
   createApp(Root).use(createPinia()).use(i18n).use(ElementPlus).mount("#app");
 }
 

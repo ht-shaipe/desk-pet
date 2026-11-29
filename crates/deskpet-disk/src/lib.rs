@@ -15,6 +15,7 @@ pub mod size;
 pub mod space;
 pub mod tree;
 pub mod treemap;
+pub mod uninstall;
 
 /// 核心 crate 统一错误。
 #[derive(Debug, thiserror::Error)]
