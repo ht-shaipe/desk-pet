@@ -1,0 +1,447 @@
+<script setup lang="ts">
+/**
+ * 全局快捷搜索窗（Spotlight / uTools 式）：
+ * 聚合启动项、系统应用、收藏、剪贴板历史、工具箱工具，拼音/首字母/子序列模糊匹配，
+ * ↑↓ 选择、Enter 执行、Esc / 失焦隐藏。窗口由 Rust 侧 quicksearch_toggle 创建定位。
+ */
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { emitTo, listen } from "@tauri-apps/api/event";
+import type { UnlistenFn } from "@tauri-apps/api/event";
+import { Search } from "@element-plus/icons-vue";
+import { useLauncherStore } from "@/stores/launcher";
+import { useFavoritesStore } from "@/stores/favorites";
+import { useClipboardStore } from "@/stores/clipboard";
+import { getSettings } from "@/api/settings";
+import { launchItem, listApps } from "@/api/launcher";
+import { copyImageToClipboard, copyToClipboard } from "@/api/clipboard";
+import { TOOLBOX_TOOLS } from "@/components/toolbox/registry";
+import { setAppLocale } from "@/i18n";
+import { applyAccentColor, applyTheme, normalizeTheme } from "@/lib/theme";
+import { matchScore } from "@/lib/search";
+import type { AppEntry, ClipEntry, Favorite, LauncherItem } from "@/types";
+
+const { t } = useI18n();
+const win = getCurrentWindow();
+const launcher = useLauncherStore();
+const favorites = useFavoritesStore();
+const clipboard = useClipboardStore();
+
+const query = ref("");
+const inputRef = ref<HTMLInputElement | null>(null);
+const listRef = ref<HTMLDivElement | null>(null);
+const selectedIndex = ref(0);
+
+/* ---------- 系统应用缓存（首次呼出后台加载） ---------- */
+
+const apps = ref<AppEntry[]>([]);
+let appsLoading = false;
+
+async function ensureApps() {
+  if (appsLoading || apps.value.length > 0) {
+    return;
+  }
+  appsLoading = true;
+  try {
+    apps.value = await listApps();
+  } catch {
+    // 应用枚举失败仅影响该来源
+  } finally {
+    appsLoading = false;
+  }
+}
+
+/* ---------- 结果行模型 ---------- */
+
+type ResultKind = "launcher" | "app" | "tool" | "favorite" | "clipboard";
+
+interface ResultRow {
+  key: string;
+  kind: ResultKind;
+  title: string;
+  subtitle: string;
+  /** 文字图标（应用/启动项取首字符） */
+  badge: string;
+  color: string;
+  /** 综合得分（score 主导，boost 按来源/频率微调） */
+  rank: number;
+  /* 执行载荷 */
+  launcherItem?: LauncherItem;
+  appValue?: string;
+  toolId?: string;
+  favorite?: Favorite;
+  clip?: ClipEntry;
+}
+
+const KIND_LABELS: Record<ResultKind, () => string> = {
+  launcher: () => t("quicksearch.kindLauncher"),
+  app: () => t("quicksearch.kindApp"),
+  tool: () => t("quicksearch.kindTool"),
+  favorite: () => t("quicksearch.kindFavorite"),
+  clipboard: () => t("quicksearch.kindClipboard"),
+};
+
+/** 空查询默认列表：置顶/最近启动项 + 剪贴板最新 + 常用工具。 */
+function defaultRows(): ResultRow[] {
+  const rows: ResultRow[] = [];
+  for (const item of launcher.orderedItems.slice(0, 6)) {
+    rows.push(launcherRow(item));
+  }
+  for (const entry of clipboard.entries.slice(0, 3)) {
+    rows.push(clipboardRow(entry));
+  }
+  for (const tool of TOOLBOX_TOOLS.slice(0, 4)) {
+    rows.push(toolRow(tool.id, tool.titleKey));
+  }
+  return rows;
+}
+
+function launcherRow(item: LauncherItem): ResultRow {
+  return {
+    key: `l:${item.id}`,
+    kind: "launcher",
+    title: item.name,
+    subtitle: item.value,
+    badge: item.icon || item.name.slice(0, 1),
+    color: item.color || "#909399",
+    // 置顶与使用频率提升空列表排位
+    rank: (item.pinned ? 900 : 500) + Math.min((item.launch_count ?? 0) * 5, 200) + (item.last_launched_at ?? 0) % 97,
+    launcherItem: item,
+  };
+}
+
+function toolRow(id: string, titleKey: string): ResultRow {
+  return {
+    key: `t:${id}`,
+    kind: "tool",
+    title: t(titleKey),
+    subtitle: t("toolbox.title"),
+    badge: "T",
+    color: "#7265e6",
+    rank: 400,
+    toolId: id,
+  };
+}
+
+/** 剪贴板条目行（回车复制；图片条目支持复制回系统剪贴板）。 */
+function clipboardRow(entry: ClipEntry): ResultRow {
+  return {
+    key: `c:${entry.id}`,
+    kind: "clipboard",
+    title: entry.text.replace(/\s+/g, " ").slice(0, 80) || t("quicksearch.kindClipboard"),
+    subtitle: t("quicksearch.clipHint"),
+    badge: "C",
+    color: "#00a2ae",
+    rank: 0,
+    clip: entry,
+  };
+}
+
+/** 搜索：拼音/首字母/子序列模糊匹配全部来源，按 rank 降序。 */
+const rows = computed<ResultRow[]>(() => {
+  const q = query.value.trim();
+  if (!q) {
+    return defaultRows();
+  }
+  const out: ResultRow[] = [];
+  // 启动项：name + value 双字段
+  for (const item of launcher.items) {
+    const score = Math.max(matchScore(item.name, q), matchScore(item.value, q));
+    if (score >= 0) {
+      const row = launcherRow(item);
+      row.rank = score * 100 + (item.pinned ? 60 : 0) + Math.min((item.launch_count ?? 0) * 5, 30);
+      out.push(row);
+    }
+  }
+  // 系统应用
+  for (const app of apps.value) {
+    const score = matchScore(app.name, q);
+    if (score >= 0) {
+      out.push({
+        key: `a:${app.value}`,
+        kind: "app",
+        title: app.name,
+        subtitle: t("quicksearch.kindApp"),
+        badge: app.name.slice(0, 1),
+        color: "#409eff",
+        rank: score * 100 + 20,
+        appValue: app.value,
+      });
+    }
+  }
+  // 工具箱工具
+  for (const tool of TOOLBOX_TOOLS) {
+    const title = t(tool.titleKey);
+    const score = matchScore(`${title} ${tool.id}`, q);
+    if (score >= 0) {
+      const row = toolRow(tool.id, tool.titleKey);
+      row.rank = score * 100 + 10;
+      out.push(row);
+    }
+  }
+  // 收藏（可启动的网页收藏；笔记支持复制正文）
+  for (const fav of favorites.entries) {
+    const score = Math.max(matchScore(fav.name, q), matchScore(fav.url, q));
+    if (score >= 0) {
+      out.push({
+        key: `f:${fav.url}`,
+        kind: "favorite",
+        title: fav.name || fav.url,
+        subtitle: fav.url.startsWith("stash://") ? t("stash.typeNote") : fav.url,
+        badge: fav.name.slice(0, 1) || "F",
+        color: "#e6a23c",
+        rank: score * 100 + 5,
+        favorite: fav,
+      });
+    }
+  }
+  // 剪贴板历史（图片/文本，回车复制）
+  for (const entry of clipboard.entries) {
+    if (entry.kind === "image") {
+      continue;
+    }
+    const score = matchScore(entry.text, q);
+    if (score >= 0) {
+      const row = clipboardRow(entry);
+      row.rank = score * 100 + 8;
+      out.push(row);
+    }
+  }
+  out.sort((a, b) => b.rank - a.rank);
+  return out.slice(0, 20);
+});
+
+watch(rows, () => {
+  selectedIndex.value = 0;
+});
+
+watch(selectedIndex, async () => {
+  await nextTick();
+  listRef.value?.querySelector<HTMLElement>(".qs-row[data-selected='true']")?.scrollIntoView({ block: "nearest" });
+});
+
+/* ---------- 执行与隐藏 ---------- */
+
+async function hide() {
+  query.value = "";
+  await win.hide();
+}
+
+async function execute(row: ResultRow) {
+  try {
+    if (row.kind === "launcher" && row.launcherItem) {
+      await launchItem(row.launcherItem);
+      launcher.recordLaunch(row.launcherItem.id);
+    } else if (row.kind === "app" && row.appValue) {
+      await launchItem({
+        id: "qs-app",
+        name: row.title,
+        icon: "",
+        item_type: "app",
+        value: row.appValue,
+        color: "",
+      });
+    } else if (row.kind === "tool" && row.toolId) {
+      // 主窗口深链打开工具（面板内工具切视图，独立窗口工具由主窗口侧唤起）
+      await emitTo("main", "app://open-view", { tool: row.toolId });
+    } else if (row.kind === "favorite" && row.favorite) {
+      const fav = row.favorite;
+      if (/^https?:\/\//i.test(fav.url)) {
+        await launchItem({ id: "qs-fav", name: fav.name, icon: "", item_type: "url", value: fav.url, color: "" });
+      } else {
+        let content = fav.description;
+        try {
+          const parsed = JSON.parse(fav.payload) as { content?: unknown };
+          if (typeof parsed.content === "string") {
+            content = parsed.content;
+          }
+        } catch {
+          // payload 非 JSON 时退回 description
+        }
+        await copyToClipboard(content);
+      }
+    } else if (row.kind === "clipboard" && row.clip) {
+      if (row.clip.kind === "image") {
+        await copyImageToClipboard(row.clip.text);
+      } else {
+        await copyToClipboard(row.clip.text);
+      }
+    }
+  } finally {
+    await hide();
+  }
+}
+
+function onRowClick(row: ResultRow) {
+  void execute(row);
+}
+
+/* ---------- 键盘导航 ---------- */
+
+function onInputKeydown(event: KeyboardEvent) {
+  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    event.preventDefault();
+    if (rows.value.length === 0) {
+      return;
+    }
+    const delta = event.key === "ArrowDown" ? 1 : -1;
+    selectedIndex.value = (selectedIndex.value + delta + rows.value.length) % rows.value.length;
+  } else if (event.key === "Enter") {
+    event.preventDefault();
+    const row = rows.value[selectedIndex.value];
+    if (row) {
+      void execute(row);
+    }
+  }
+  // Escape 由 document 级监听兜底处理（输入框失焦时 input 上收不到 keydown）
+}
+
+/** document 级 Esc 兜底：Rust 端 shown 事件早于挂载到达时输入框可能未聚焦，
+ *  input 的 keydown 不会触发；挂在 document 上保证 Esc 任何情况下都能关窗。 */
+function onDocKeydown(event: KeyboardEvent) {
+  if (event.key === "Escape") {
+    event.preventDefault();
+    void hide();
+  }
+}
+
+/* ---------- 生命周期：呼出事件 / 失焦隐藏 / 轻量主题初始化 ---------- */
+
+/** 呼出后的初始化：清空输入、确保数据加载、把键盘焦点拿回输入框。 */
+function resetAfterShown() {
+  query.value = "";
+  selectedIndex.value = 0;
+  void ensureApps();
+  // 确保应用激活后 webview 拿到键盘焦点（macOS 全局快捷键呼出场景）
+  void win.setFocus().finally(() => inputRef.value?.focus());
+}
+
+let unlistenShown: UnlistenFn | undefined;
+let unlistenBlur: UnlistenFn | undefined;
+let unlistenTheme: UnlistenFn | undefined;
+let unlistenLocale: UnlistenFn | undefined;
+
+onMounted(async () => {
+  document.addEventListener("keydown", onDocKeydown);
+  // 轻量初始化：语言/主题跟随已保存设置（不跑 config.init，避免其主窗口定位逻辑）
+  try {
+    const s = await getSettings();
+    if (s.locale === "zh-CN" || s.locale === "en") {
+      setAppLocale(s.locale);
+    }
+    applyTheme(normalizeTheme(s.theme));
+    applyAccentColor(s.accent_color);
+  } catch {
+    // 设置读取失败按默认主题渲染
+  }
+  void launcher.init().catch(() => undefined);
+  void favorites.init().catch(() => undefined);
+  void clipboard.init().catch(() => undefined);
+  // 主窗口改主题/主题色时实时跟随（本窗口常驻，挂载时读一次不会更新）
+  unlistenTheme = await listen<{ theme: string | null; accent_color: string | null }>(
+    "theme://changed",
+    (event) => {
+      applyTheme(normalizeTheme(event.payload.theme));
+      applyAccentColor(event.payload.accent_color);
+    },
+  );
+  // 主窗口切换语言时同步界面文案
+  unlistenLocale = await listen<string>("i18n://locale-changed", (event) => {
+    if (event.payload === "zh-CN" || event.payload === "en") {
+      setAppLocale(event.payload);
+    }
+  });
+  // 呼出事件（窗口常驻后的再次呼出走这里）
+  unlistenShown = await listen("quicksearch://shown", () => {
+    resetAfterShown();
+  });
+  unlistenBlur = await win.onFocusChanged(({ payload: focused }) => {
+    if (!focused) {
+      void hide();
+    }
+  });
+  // 首次创建竞态：Rust 在 webview 加载完成前就 emit 了 shown，此时监听器尚未
+  // 注册、输入框未聚焦（表现为打字/Esc 无响应）。挂载后若窗口已可见，补一次初始化
+  try {
+    if (await win.isVisible()) {
+      resetAfterShown();
+    }
+  } catch {
+    // 可见性查询失败不影响渲染
+  }
+});
+
+onUnmounted(() => {
+  document.removeEventListener("keydown", onDocKeydown);
+  unlistenShown?.();
+  unlistenBlur?.();
+  unlistenTheme?.();
+  unlistenLocale?.();
+});
+</script>
+
+<template>
+  <div class="w-full h-full p-2 bg-transparent select-none">
+    <div class="w-full h-full flex flex-col rounded-2xl overflow-hidden bg-dp-panel-bg border border-[color-mix(in_srgb,var(--dp-panel-border)_60%,transparent)] shadow-dp-panel">
+      <!-- 搜索输入 -->
+      <div class="flex items-center gap-2.5 px-4 h-[52px] shrink-0 border-b border-[color-mix(in_srgb,var(--dp-divider)_55%,transparent)]">
+        <el-icon :size="18" class="text-dp-tertiary shrink-0"><Search /></el-icon>
+        <input
+          ref="inputRef"
+          v-model="query"
+          class="flex-1 min-w-0 bg-transparent border-none outline-none text-[15px] text-dp-primary placeholder:text-dp-tertiary"
+          :placeholder="t('quicksearch.placeholder')"
+          @keydown="onInputKeydown"
+        />
+        <button
+          type="button"
+          class="shrink-0 text-[10.5px] text-dp-tertiary border border-dp-divider rounded px-1.5 py-0.5 cursor-pointer hover:text-dp-secondary hover:border-dp-card-border hover:bg-dp-hover-bg transition-colors"
+          :title="t('quicksearch.close')"
+          @click="hide()"
+        >Esc</button>
+      </div>
+      <!-- 结果列表：滚动条统一用 el-scrollbar（view-scroll 含 thumb 样式） -->
+      <el-scrollbar class="view-scroll">
+        <div ref="listRef" class="py-1.5">
+          <div
+            v-for="(row, i) in rows"
+            :key="row.key"
+            class="qs-row flex items-center gap-2.5 mx-2 px-2.5 py-2 rounded-[10px] cursor-pointer transition-colors duration-100 ease-[ease]"
+            :class="i === selectedIndex ? 'bg-dp-hover-bg' : ''"
+            :data-selected="i === selectedIndex"
+            @mouseenter="selectedIndex = i"
+            @click="onRowClick(row)"
+          >
+            <span
+              class="inline-flex items-center justify-center w-[30px] h-[30px] rounded-lg text-white text-[13px] font-semibold shrink-0 overflow-hidden"
+              :style="{ background: row.color }"
+            >
+              {{ row.badge }}
+            </span>
+            <span class="flex flex-col min-w-0 flex-1">
+              <span class="text-[13px] leading-[1.4] text-dp-primary truncate">{{ row.title }}</span>
+              <span class="text-[10.5px] leading-[1.4] text-dp-tertiary truncate">{{ row.subtitle }}</span>
+            </span>
+            <span class="shrink-0 text-[10px] leading-none px-1.5 py-1 rounded-md bg-dp-tag-soft text-dp-tertiary">
+              {{ KIND_LABELS[row.kind]() }}
+            </span>
+          </div>
+          <div
+            v-if="rows.length === 0"
+            class="flex flex-col items-center gap-2 py-10 text-dp-tertiary"
+          >
+            <el-icon :size="26"><Search /></el-icon>
+            <span class="text-[11.5px]">{{ t("quicksearch.empty") }}</span>
+          </div>
+        </div>
+      </el-scrollbar>
+      <!-- 底部快捷键提示 -->
+      <div class="flex items-center gap-3 px-4 h-[26px] shrink-0 border-t border-[color-mix(in_srgb,var(--dp-divider)_55%,transparent)] text-[10px] text-dp-tertiary">
+        <span>↑↓ {{ t("quicksearch.navHint") }}</span>
+        <span>Enter {{ t("quicksearch.runHint") }}</span>
+        <span class="ml-auto">{{ t("quicksearch.sourceHint") }}</span>
+      </div>
+    </div>
+  </div>
+</template>

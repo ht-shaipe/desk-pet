@@ -11,6 +11,15 @@ export type PanelView =
   | "account"
   | "settings";
 
+/** 剪贴板感知推荐：传递给工具组件的种子数据。 */
+export interface ToolSeed {
+  /** 目标工具 id（registry 内的 id） */
+  tool: string;
+  /** text = 文本内容；image = 剪贴板图片目录内的文件名 */
+  kind: "text" | "image";
+  data: string;
+}
+
 export const useUiStore = defineStore("ui", () => {
   const expanded = ref(false);
   const activeView = ref<PanelView>("chat");
@@ -18,6 +27,8 @@ export const useUiStore = defineStore("ui", () => {
   const settingsTab = ref("general");
   /** 待打开的工具箱工具 id（AI open_tool 深链用，Toolbox 消费后清空） */
   const toolboxTool = ref<string | null>(null);
+  /** 待注入工具组件的种子（工具 onMounted 消费后清空；剪贴板推荐与快捷搜索共用）。 */
+  const toolSeed = ref<ToolSeed | null>(null);
 
   function toggleExpanded() {
     expanded.value = !expanded.value;
@@ -61,16 +72,24 @@ export const useUiStore = defineStore("ui", () => {
     expanded.value = true;
   }
 
+  /** 带种子打开工具箱工具（剪贴板感知推荐：工具组件 onMounted 消费 seed 预填内容）。 */
+  function openToolWithSeed(seed: ToolSeed) {
+    toolSeed.value = seed;
+    openToolboxTool(seed.tool);
+  }
+
   return {
     expanded,
     activeView,
     settingsTab,
     toolboxTool,
+    toolSeed,
     toggleExpanded,
     expand,
     collapse,
     setActiveView,
     openView,
     openToolboxTool,
+    openToolWithSeed,
   };
 });

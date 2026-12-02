@@ -68,6 +68,15 @@ pub struct LauncherItem {
     pub item_type: String,
     pub value: String,
     pub color: String,
+    /// 置顶：分组内排在最前（uTools pinned 思路）
+    #[serde(default)]
+    pub pinned: bool,
+    /// 累计启动次数（使用频率排序）
+    #[serde(default)]
+    pub launch_count: u32,
+    /// 最近一次启动时间（Unix 毫秒，0 = 从未启动）
+    #[serde(default)]
+    pub last_launched_at: u64,
 }
 
 /// 启动器配置（前端契约保持 { items: [...] } 形状）

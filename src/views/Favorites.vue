@@ -22,6 +22,7 @@ import {
   platformLabelOf,
   isoNow,
 } from "@/lib/stash";
+import { fuzzyMatch } from "@/lib/search";
 import { readFavoriteImportFile, writeFavoriteExportFile } from "@/api/favorite";
 import type { Favorite, FavType } from "@/types";
 
@@ -105,9 +106,10 @@ function typeLabel(type: string): string {
   return label === key ? type : label;
 }
 
-/** 关键字 + 分类双条件过滤（全文命中 name/描述/URL/标签/语言/笔记正文）。 */
+/** 关键字 + 分类双条件过滤（全文命中 name/描述/URL/标签/语言/笔记正文；未命中时名称走拼音模糊匹配）。 */
 const filtered = computed(() => {
-  const k = keyword.value.trim().toLowerCase();
+  const raw = keyword.value.trim();
+  const k = raw.toLowerCase();
   return store.entries.filter((e) => {
     if (categoryFilter.value && e.category_name !== categoryFilter.value) {
       return false;
@@ -115,15 +117,16 @@ const filtered = computed(() => {
     if (!k) {
       return true;
     }
-    return (
+    const plain =
       e.name.toLowerCase().includes(k) ||
       e.description.toLowerCase().includes(k) ||
       e.url.toLowerCase().includes(k) ||
       e.category_name.toLowerCase().includes(k) ||
       e.tags.some((tag) => tag.toLowerCase().includes(k)) ||
       e.languages.some((lang) => lang.toLowerCase().includes(k)) ||
-      (parsePayload(e.payload).content ?? "").toLowerCase().includes(k)
-    );
+      (parsePayload(e.payload).content ?? "").toLowerCase().includes(k);
+    // 原文未命中时，名称按拼音全拼/首字母/子序列模糊匹配（如 "wx" → 微信文档）
+    return plain || fuzzyMatch(e.name, raw);
   });
 });
 

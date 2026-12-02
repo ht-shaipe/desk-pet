@@ -147,6 +147,12 @@ pub struct AppSettings {
     /// 监控刷新间隔（毫秒，1000/2000/5000）：工具页、悬浮条、菜单栏共用
     #[serde(default)]
     pub monitor_refresh_ms: Option<u32>,
+    /// 全局快捷键：显示/隐藏主面板（Tauri accelerator，缺省 CmdOrCtrl+Shift+P）
+    #[serde(default)]
+    pub shortcut_panel: Option<String>,
+    /// 全局快捷键：呼出/隐藏快捷搜索窗（缺省 macOS Alt+Space、Windows Alt+Z）
+    #[serde(default)]
+    pub shortcut_search: Option<String>,
 }
 
 impl Default for AppSettings {
@@ -186,6 +192,8 @@ impl Default for AppSettings {
             monitor_menubar_open: None,
             monitor_menubar_show_icon: None,
             monitor_refresh_ms: None,
+            shortcut_panel: None,
+            shortcut_search: None,
         }
     }
 }

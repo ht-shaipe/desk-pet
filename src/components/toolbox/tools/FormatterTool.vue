@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { ElMessage } from "element-plus";
 import { Delete, DocumentCopy, MagicStick } from "@element-plus/icons-vue";
+import { useUiStore } from "@/stores/ui";
 import { copyToClipboard } from "@/api/clipboard";
 import * as prettier from "prettier/standalone";
 import * as pluginBabel from "prettier/plugins/babel";
@@ -158,6 +159,19 @@ async function copyResult() {
   await copyToClipboard(output.value);
   ElMessage.success(t("toolbox.tools.formatter.copied"));
 }
+
+/* ---------- 剪贴板感知推荐：消费 ui.toolSeed 预填并直接格式化 ---------- */
+
+onMounted(() => {
+  const ui = useUiStore();
+  const seed = ui.toolSeed;
+  if (!seed || seed.tool !== "formatter" || seed.kind !== "text" || !seed.data) {
+    return;
+  }
+  ui.toolSeed = null;
+  input.value = seed.data;
+  void format();
+});
 </script>
 
 <template>

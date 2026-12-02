@@ -66,6 +66,15 @@ function normalizeRefreshMs(value: number | null | undefined): number {
   return value === 1000 || value === 2000 || value === 5000 ? value : 2000;
 }
 
+/** 归一化全局快捷键 accelerator：去空白；null/undefined → null（Rust 侧按默认值注册）。 */
+function normalizeShortcut(value: string | null | undefined): string | null {
+  if (typeof value !== "string") {
+    return null;
+  }
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
 /** 生成模型配置 id（时间戳 + 随机后缀，足够本地唯一）。 */
 function genAiModelId(): string {
   return `m-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
@@ -209,11 +218,15 @@ export const useConfigStore = defineStore("config", () => {
     await emit("i18n://locale-changed", loc);
   }
 
-  /** 切换界面主题：更新 DOM 类、持久化。 */
+  /** 切换界面主题：更新 DOM 类、持久化；广播给常驻独立窗口（快捷搜索等）同步。 */
   async function setTheme(value: string) {
     const theme = normalizeTheme(value);
     settings.value.theme = theme;
     applyTheme(theme);
+    await emit("theme://changed", {
+      theme,
+      accent_color: settings.value.accent_color ?? null,
+    });
     schedulePersist();
   }
 
@@ -261,11 +274,15 @@ export const useConfigStore = defineStore("config", () => {
     schedulePersist();
   }
 
-  /** 设置主题色：写入 DOM 变量并持久化，空值恢复默认蓝。 */
+  /** 设置主题色：写入 DOM 变量并持久化，空值恢复默认蓝；广播给常驻独立窗口同步。 */
   async function setAccentColor(value: string | null | undefined) {
     const color = normalizeAccentColor(value);
     settings.value.accent_color = color;
     applyAccentColor(color);
+    await emit("theme://changed", {
+      theme: settings.value.theme ?? null,
+      accent_color: color,
+    });
     schedulePersist();
   }
 
@@ -514,6 +531,17 @@ export const useConfigStore = defineStore("config", () => {
     schedulePersist();
   }
 
+  /** 全局快捷键（accelerator）持久化；运行时重注册由 Settings 页调 set_shortcuts 命令完成。 */
+  async function setShortcutPanel(value: string | null) {
+    settings.value.shortcut_panel = normalizeShortcut(value);
+    schedulePersist();
+  }
+
+  async function setShortcutSearch(value: string | null) {
+    settings.value.shortcut_search = normalizeShortcut(value);
+    schedulePersist();
+  }
+
   async function init() {
     platform.value = await getPlatform();
     const s = await getSettings();
@@ -555,6 +583,8 @@ export const useConfigStore = defineStore("config", () => {
       monitor_menubar_show_icon:
         s.monitor_menubar_show_icon == null ? true : Boolean(s.monitor_menubar_show_icon),
       monitor_refresh_ms: normalizeRefreshMs(s.monitor_refresh_ms),
+      shortcut_panel: normalizeShortcut(s.shortcut_panel),
+      shortcut_search: normalizeShortcut(s.shortcut_search),
     };
     setAppLocale(locale);
     applyTheme(theme);
@@ -629,6 +659,8 @@ export const useConfigStore = defineStore("config", () => {
     setMonitorMenubar,
     setMonitorMenubarIcon,
     setMonitorRefreshMs,
+    setShortcutPanel,
+    setShortcutSearch,
     addMcpServer,
     updateMcpServer,
     removeMcpServer,

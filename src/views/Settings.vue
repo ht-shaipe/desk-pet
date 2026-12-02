@@ -4,7 +4,9 @@ import { useI18n } from "vue-i18n";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
 import { open } from "@tauri-apps/plugin-dialog";
-import { appExit } from "@/api/system";
+import { appExit, quicksearchToggle } from "@/api/system";
+import { setShortcuts } from "@/api/settings";
+import ShortcutRecorder from "@/components/ShortcutRecorder.vue";
 import { useConfigStore } from "@/stores/config";
 import { useUiStore } from "@/stores/ui";
 import { useUpdater } from "@/composables/useUpdater";
@@ -162,6 +164,44 @@ async function onAutostart(val: string | number | boolean) {
     ElMessage.error(t("settings.autostartFail", { err: String(e) }));
   }
 }
+
+/* ---------- 全局快捷键自定义（ZTools 式） ---------- */
+
+/** 平台默认快捷键（清空/恢复默认时用，与 Rust shortcut_cmds 常量一致）。
+ * 须用 computed：setup 时 config.init 可能尚未完成，platform 检测是异步的。 */
+const defaultPanelShortcut = "CmdOrCtrl+Shift+P";
+const defaultSearchShortcut = computed(() =>
+  config.platform === "macos" ? "Alt+Space" : "Alt+Z",
+);
+
+/** 空串 = 禁用；null = 默认。录制产出后先运行时注册，成功才落盘。 */
+async function applyShortcuts(kind: "panel" | "search", value: string) {
+  const panel = kind === "panel" ? value : (config.settings.shortcut_panel ?? "");
+  const search = kind === "search" ? value : (config.settings.shortcut_search ?? "");
+  try {
+    await setShortcuts(panel, search);
+    if (kind === "panel") {
+      await config.setShortcutPanel(value || null);
+    } else {
+      await config.setShortcutSearch(value || null);
+    }
+    ElMessage.success(value ? t("settings.shortcutApplied") : t("settings.shortcutDisabledOk"));
+  } catch (e) {
+    ElMessage.error(t("settings.shortcutApplyFail", { err: String(e) }));
+  }
+}
+
+/** 恢复两个快捷键为平台默认值。 */
+async function resetShortcuts() {
+  try {
+    await setShortcuts(defaultPanelShortcut, defaultSearchShortcut.value);
+    await config.setShortcutPanel(defaultPanelShortcut);
+    await config.setShortcutSearch(defaultSearchShortcut.value);
+    ElMessage.success(t("settings.shortcutApplied"));
+  } catch (e) {
+    ElMessage.error(t("settings.shortcutApplyFail", { err: String(e) }));
+  }
+}
 </script>
 
 <template>
@@ -224,10 +264,50 @@ async function onAutostart(val: string | number | boolean) {
             </div>
             <div class="flex items-center gap-3 py-3 px-2.5 rounded-[10px] transition-[background] duration-150 ease-[ease] hover:bg-dp-hover-bg">
               <div class="mr-auto">
-                <div class="text-[13px] font-medium text-dp-primary">{{ t("settings.shortcut") }}</div>
-                <div class="text-xs text-dp-tertiary mt-0.5">
-                  {{ config.platform === "macos" ? "Command + Shift + P" : "Ctrl + Shift + P" }}
-                </div>
+                <div class="text-[13px] font-medium text-dp-primary">{{ t("settings.shortcutPanel") }}</div>
+                <div class="text-xs text-dp-tertiary mt-0.5">{{ t("settings.shortcutPanelDesc") }}</div>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <el-button size="small" text @click="resetShortcuts">
+                  {{ t("settings.shortcutReset") }}
+                </el-button>
+                <ShortcutRecorder
+                  :model-value="config.settings.shortcut_panel ?? ''"
+                  :platform="config.platform"
+                  @update:model-value="(v: string) => applyShortcuts('panel', v)"
+                />
+                <el-button
+                  v-if="config.settings.shortcut_panel"
+                  size="small"
+                  text
+                  @click="applyShortcuts('panel', '')"
+                >
+                  {{ t("settings.shortcutClear") }}
+                </el-button>
+              </div>
+            </div>
+            <div class="flex items-center gap-3 py-3 px-2.5 rounded-[10px] transition-[background] duration-150 ease-[ease] hover:bg-dp-hover-bg">
+              <div class="mr-auto">
+                <div class="text-[13px] font-medium text-dp-primary">{{ t("settings.shortcutSearch") }}</div>
+                <div class="text-xs text-dp-tertiary mt-0.5">{{ t("settings.shortcutSearchDesc") }}</div>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <ShortcutRecorder
+                  :model-value="config.settings.shortcut_search ?? ''"
+                  :platform="config.platform"
+                  @update:model-value="(v: string) => applyShortcuts('search', v)"
+                />
+                <el-button
+                  v-if="config.settings.shortcut_search"
+                  size="small"
+                  text
+                  @click="applyShortcuts('search', '')"
+                >
+                  {{ t("settings.shortcutClear") }}
+                </el-button>
+                <el-button size="small" @click="quicksearchToggle">
+                  {{ t("settings.shortcutTest") }}
+                </el-button>
               </div>
             </div>
             <div

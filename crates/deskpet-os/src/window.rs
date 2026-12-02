@@ -1,7 +1,24 @@
 //! 窗口外观辅助（macOS）。
 
+use objc2::MainThreadMarker;
 use objc2::msg_send;
 use objc2::runtime::AnyObject;
+use objc2_app_kit::NSApplication;
+
+/// 激活当前应用并把键盘焦点抢过来（全局快捷键呼出窗口场景）。
+///
+/// macOS 上后台应用的窗口经 `makeKeyAndOrderFront`（Tauri `set_focus`）只会
+/// 置前窗口，不会激活应用，键盘事件仍发往原前台应用（表现为呼出的搜索窗
+/// 无法打字、Esc 无响应）。`activateIgnoringOtherApps` 在 accessory
+/// （隐藏 Dock）模式下同样有效。仅主线程生效（内部经 MainThreadMarker 校验）。
+pub fn activate_app() {
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    let app = NSApplication::sharedApplication(mtm);
+    #[allow(deprecated)] // activate()（macOS 14+）只在无前台应用时才激活，抢焦点场景必须 ignore
+    app.activateIgnoringOtherApps(true);
+}
 
 /// 把 NSWindow 内容层裁成圆角。
 ///

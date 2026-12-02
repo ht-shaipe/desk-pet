@@ -2,11 +2,13 @@
 import { computed, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { ElMessage, ElMessageBox } from "element-plus";
-import { ArrowRight, Delete, Link, Memo, Search, Setting, Star, TopRight } from "@element-plus/icons-vue";
+import { ArrowRight, Delete, Link, MagicStick, Memo, Picture, Postcard, Search, Setting, Star, TopRight } from "@element-plus/icons-vue";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { useClipboardStore } from "@/stores/clipboard";
 import { useConfigStore } from "@/stores/config";
 import { useFavoritesStore } from "@/stores/favorites";
+import { useUiStore } from "@/stores/ui";
+import { fuzzyMatch } from "@/lib/search";
 import { FAV_CATEGORIES, buildFavoriteFromUrl } from "@/lib/stash";
 import { autoPullClipboard, pullClipboard, pushClipboard } from "@/composables/useClipboardCloud";
 import { copyImageToClipboard, getClipImageDir } from "@/api/clipboard";
@@ -17,6 +19,7 @@ const { t } = useI18n();
 const store = useClipboardStore();
 const config = useConfigStore();
 const favorites = useFavoritesStore();
+const ui = useUiStore();
 const keyword = ref("");
 
 const clipImageDir = ref("");
@@ -115,13 +118,13 @@ const typeOptions = computed(() => [
   { value: "image" as TypeFilter, label: t("clipboard.typeImage") },
 ]);
 
-/** 关键字 + 类型双条件过滤。 */
+/** 关键字 + 类型双条件过滤（关键字支持拼音全拼/首字母模糊匹配）。 */
 const filtered = computed(() => {
-  const k = keyword.value.trim().toLowerCase();
+  const k = keyword.value.trim();
   const tp = type.value;
   return store.entries.filter((e) => {
     if (k) {
-      if (isImage(e) || !e.text.toLowerCase().includes(k)) {
+      if (isImage(e) || !fuzzyMatch(e.text, k)) {
         return false;
       }
     }
@@ -131,6 +134,43 @@ const filtered = computed(() => {
     return true;
   });
 });
+
+/* ---------- 剪贴板感知推荐：按最新条目内容类型推荐工具 ---------- */
+
+interface Suggestion {
+  tool: string;
+  kind: "text" | "image";
+  data: string;
+  label: string;
+  icon: typeof MagicStick;
+}
+
+/** 最新一条剪贴板内容能干什么的推荐（图片→识码/压缩、网址→生成二维码、JSON→格式化）。 */
+const suggestions = computed<Suggestion[]>(() => {
+  const latest = store.entries[0];
+  if (!latest) {
+    return [];
+  }
+  if (isImage(latest)) {
+    return [
+      { tool: "qr", kind: "image", data: latest.text, label: t("clipboard.suggestQrParse"), icon: Postcard },
+      { tool: "imgcompress", kind: "image", data: latest.text, label: t("clipboard.suggestCompress"), icon: Picture },
+    ];
+  }
+  const text = latest.text.trim();
+  if (isUrl(text)) {
+    return [{ tool: "qr", kind: "text", data: text, label: t("clipboard.suggestQrGen"), icon: Postcard }];
+  }
+  if (isJson(text) || isSql(text)) {
+    return [{ tool: "formatter", kind: "text", data: latest.text, label: t("clipboard.suggestFormat"), icon: MagicStick }];
+  }
+  return [];
+});
+
+/** 点击推荐：带种子打开工具箱对应工具（工具组件消费 seed 预填内容）。 */
+function onSuggest(s: Suggestion) {
+  ui.openToolWithSeed({ tool: s.tool, kind: s.kind, data: s.data });
+}
 
 interface DayGroup {
   /** 本地时区的 y-m-d 分组键 */
@@ -486,6 +526,22 @@ const lastSyncText = computed(() => {
         {{ opt.label }}
       </button>
       <span class="ml-auto text-[10.5px] text-dp-tertiary">{{ t("clipboard.count", { n: filtered.length }) }}</span>
+    </div>
+    <!-- 剪贴板感知推荐：按最新条目内容推荐可执行工具（ZTools 式上下文推荐） -->
+    <div
+      v-if="suggestions.length > 0"
+      class="flex items-center gap-1.5 mb-1.5 px-2 py-1.5 rounded-[10px] bg-dp-card-bg border border-dp-card-border shrink-0"
+    >
+      <span class="text-[10.5px] text-dp-tertiary shrink-0">{{ t("clipboard.suggestTitle") }}</span>
+      <button
+        v-for="s in suggestions"
+        :key="s.tool + s.kind"
+        class="inline-flex items-center gap-1 px-2 py-[3px] rounded-full text-[11px] leading-none text-dp-accent bg-dp-tag-soft hover:bg-dp-hover-bg cursor-pointer transition-colors duration-150 ease-[ease]"
+        @click="onSuggest(s)"
+      >
+        <el-icon :size="11"><component :is="s.icon" /></el-icon>
+        {{ s.label }}
+      </button>
     </div>
     <el-scrollbar class="view-scroll">
       <el-empty

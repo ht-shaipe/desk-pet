@@ -12,7 +12,8 @@
     "monitorbar",
     "textdiff",
     "statuspop",
-    "uninstall"
+    "uninstall",
+    "quicksearch"
   ],
   "permissions": [
     "core:default",

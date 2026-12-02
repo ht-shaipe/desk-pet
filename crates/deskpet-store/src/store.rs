@@ -430,6 +430,10 @@ impl Store {
         let _ = conn.execute("ALTER TABLE ai_usage_event ADD COLUMN cost_usd REAL", []);
         // 旧 http_saved 表无 pinned 列时补加（同上，幂等；接口请求置顶）
         let _ = conn.execute("ALTER TABLE http_saved ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0", []);
+        // 旧 launcher 表无置顶/使用统计列时补加（同上，幂等；启动器置顶与频率排序）
+        let _ = conn.execute("ALTER TABLE launcher ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0", []);
+        let _ = conn.execute("ALTER TABLE launcher ADD COLUMN launch_count INTEGER NOT NULL DEFAULT 0", []);
+        let _ = conn.execute("ALTER TABLE launcher ADD COLUMN last_launched_at INTEGER NOT NULL DEFAULT 0", []);
         migrate_json(&conn, dir)?;
         purge_doc_items(&conn, dir);
         purge_orphan_image_items(&conn, dir);
@@ -587,7 +591,8 @@ impl Store {
     /// 全部启动器条目（按保存顺序）。
     pub fn get_launcher(&self) -> Result<LauncherConfig> {
         let mut stmt = self.conn.prepare(
-            "SELECT id, name, icon, item_type, value, color FROM launcher ORDER BY sort_order",
+            "SELECT id, name, icon, item_type, value, color, pinned, launch_count, last_launched_at
+             FROM launcher ORDER BY sort_order",
         )?;
         let rows = stmt.query_map([], |row| {
             Ok(LauncherItem {
@@ -597,6 +602,9 @@ impl Store {
                 item_type: row.get(3)?,
                 value: row.get(4)?,
                 color: row.get(5)?,
+                pinned: row.get::<_, i64>(6)? != 0,
+                launch_count: row.get::<_, i64>(7)? as u32,
+                last_launched_at: row.get::<_, i64>(8)? as u64,
             })
         })?;
         Ok(LauncherConfig {
@@ -610,8 +618,8 @@ impl Store {
         tx.execute("DELETE FROM launcher", [])?;
         {
             let mut stmt = tx.prepare(
-                "INSERT OR REPLACE INTO launcher (id, name, icon, item_type, value, color, sort_order)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                "INSERT OR REPLACE INTO launcher (id, name, icon, item_type, value, color, sort_order, pinned, launch_count, last_launched_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
             )?;
             for (i, item) in items.iter().enumerate() {
                 stmt.execute(rusqlite::params![
@@ -621,7 +629,10 @@ impl Store {
                     item.item_type,
                     item.value,
                     item.color,
-                    i as i64
+                    i as i64,
+                    item.pinned as i64,
+                    item.launch_count as i64,
+                    item.last_launched_at as i64
                 ])?;
             }
         }
@@ -1251,6 +1262,9 @@ mod tests {
                 item_type: "url".into(),
                 value: "https://github.com".into(),
                 color: "#409eff".into(),
+                pinned: false,
+                launch_count: 0,
+                last_launched_at: 0,
             },
             LauncherItem {
                 id: "l2".into(),
@@ -1259,10 +1273,52 @@ mod tests {
                 item_type: "app".into(),
                 value: "Terminal".into(),
                 color: "#67c23a".into(),
+                pinned: true,
+                launch_count: 3,
+                last_launched_at: 1_700_000_000_000,
             },
         ];
         store.save_launcher(&items).unwrap();
         assert_eq!(store.get_launcher().unwrap().items, items);
+    }
+
+    #[test]
+    fn legacy_launcher_db_migrates_stats_columns() {
+        let dir = tempfile::tempdir().unwrap();
+        // 预置旧版库：launcher 表没有 pinned/launch_count/last_launched_at 三列
+        let db_path = dir.path().join("deskpet.db");
+        {
+            let conn = rusqlite::Connection::open(&db_path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE launcher (
+                    id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    icon TEXT NOT NULL DEFAULT '',
+                    item_type TEXT NOT NULL DEFAULT 'app',
+                    value TEXT NOT NULL,
+                    color TEXT NOT NULL DEFAULT '#909399',
+                    sort_order INTEGER NOT NULL DEFAULT 0
+                );
+                INSERT INTO launcher (id, name, icon, item_type, value, color, sort_order)
+                    VALUES ('l1', 'GitHub', 'G', 'url', 'https://github.com', '#409eff', 0);",
+            )
+            .unwrap();
+        }
+        // 打开即迁移：旧数据可读，统计列取默认值
+        let store = Store::open(dir.path()).unwrap();
+        let items = store.get_launcher().unwrap().items;
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].name, "GitHub");
+        assert_eq!(items[0].pinned, false);
+        assert_eq!(items[0].launch_count, 0);
+        assert_eq!(items[0].last_launched_at, 0);
+        // 迁移后新列可写可读
+        let mut updated = items;
+        updated[0].pinned = true;
+        updated[0].launch_count = 5;
+        updated[0].last_launched_at = 1_700_000_000_000;
+        store.save_launcher(&updated).unwrap();
+        assert_eq!(store.get_launcher().unwrap().items, updated);
     }
 
     #[test]

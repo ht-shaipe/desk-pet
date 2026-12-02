@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { nextTick, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { ElMessage } from "element-plus";
 import { CopyDocument, DocumentChecked, Download, Picture, Upload } from "@element-plus/icons-vue";
+import { convertFileSrc } from "@tauri-apps/api/core";
 import QRCode from "qrcode";
 import jsQR from "jsqr";
-import { copyToClipboard } from "@/api/clipboard";
+import { useUiStore } from "@/stores/ui";
+import { copyToClipboard, getClipImageDir } from "@/api/clipboard";
 import { getClipboardImage, saveQrPng, setClipboardImage } from "@/api/toolbox";
 import type { ImagePayload } from "@/types";
 
@@ -165,6 +167,59 @@ async function copyResult() {
   await copyToClipboard(parseResult.value);
   ElMessage.success(t("toolbox.tools.qr.textCopied"));
 }
+
+/* ---------- 剪贴板感知推荐：消费 ui.toolSeed 预填 ---------- */
+
+/** 从 URL（含 asset 协议）加载图片并解码：预览 + jsQR 识别。 */
+function decodeFromUrl(url: string): void {
+  const image = new Image();
+  image.onload = () => {
+    const off = document.createElement("canvas");
+    off.width = image.naturalWidth;
+    off.height = image.naturalHeight;
+    const ctx = off.getContext("2d");
+    if (!ctx) {
+      return;
+    }
+    ctx.drawImage(image, 0, 0);
+    const data = ctx.getImageData(0, 0, off.width, off.height);
+    drawPreview(image, off.width, off.height);
+    parseLoaded.value = true;
+    void decodeImageData(data);
+  };
+  image.onerror = () => ElMessage.error(t("toolbox.tools.qr.loadFail"));
+  image.src = url;
+}
+
+/** 解析剪贴板历史图片（文件位于 $APPDATA 剪贴板图片目录，asset 协议读取）。 */
+async function decodeFromClipFile(filename: string): Promise<void> {
+  const dir = await getClipImageDir();
+  decodeFromUrl(convertFileSrc(`${dir}/${filename}`));
+}
+
+onMounted(async () => {
+  const seed = useUiStore().toolSeed;
+  if (!seed || seed.tool !== "qr") {
+    return;
+  }
+  useUiStore().toolSeed = null;
+  if (seed.kind === "text") {
+    // 网址等内容 → 生成模式预填并直接出码
+    mode.value = "generate";
+    qrText.value = seed.data.slice(0, 500);
+    await nextTick();
+    void generate();
+  } else if (seed.kind === "image" && seed.data) {
+    // 剪贴板图片 → 解析模式自动识别
+    mode.value = "parse";
+    await nextTick();
+    try {
+      await decodeFromClipFile(seed.data);
+    } catch (e) {
+      ElMessage.error(String(e));
+    }
+  }
+});
 </script>
 
 <template>

@@ -34,7 +34,7 @@ futures-util = { version = "0.3", default-features = false, features = ["std"] }
 [target.'cfg(target_os = "macos")'.dependencies]
 core-graphics = "0.25"
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSPasteboard", "NSStatusBar", "NSStatusItem", "NSButton", "NSControl", "NSResponder", "NSStatusBarButton", "NSView", "NSWindow", "NSScreen", "NSFont", "NSImage", "objc2-core-foundation"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSPasteboard", "NSStatusBar", "NSStatusItem", "NSButton", "NSControl", "NSResponder", "NSStatusBarButton", "NSView", "NSWindow", "NSScreen", "NSFont", "NSImage", "NSApplication", "objc2-core-foundation"] }
 objc2-core-foundation = "0.3"
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSData"] }
 

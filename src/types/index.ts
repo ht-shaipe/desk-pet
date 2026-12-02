@@ -177,6 +177,10 @@ export interface AppSettings {
   monitor_menubar_show_icon?: boolean | null;
   /** 监控刷新间隔（毫秒，1000/2000/5000）：工具页、悬浮条、菜单栏共用 */
   monitor_refresh_ms?: number | null;
+  /** 主面板显隐全局快捷键（Tauri accelerator，空串 = 禁用，null = 默认 Cmd/Ctrl+Shift+P） */
+  shortcut_panel?: string | null;
+  /** 快捷搜索呼出全局快捷键（空串 = 禁用，null = 平台默认） */
+  shortcut_search?: string | null;
 }
 
 export type FavType = "repo" | "article" | "video" | "product" | "social" | "image" | "bookmark" | "note";
@@ -209,6 +213,12 @@ export interface LauncherItem {
   item_type: LaunchType;
   value: string;
   color: string;
+  /** 置顶：列表与快捷搜索中优先展示 */
+  pinned?: boolean;
+  /** 累计启动次数（快捷搜索排序权重之一） */
+  launch_count?: number;
+  /** 最近一次启动时间（Unix 毫秒，0 = 从未） */
+  last_launched_at?: number;
 }
 
 export interface LauncherConfig {

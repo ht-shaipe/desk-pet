@@ -440,7 +440,7 @@ under the license indicated. Refer to each repository for the full license text.
 | zune-core | 0.5.3 | MIT OR Apache-2.0 OR Zlib | https://github.com/etemesi254/zune-image |
 | zune-jpeg | 0.5.15 | MIT OR Apache-2.0 OR Zlib | https://github.com/etemesi254/zune-image/tree/dev/crates/zune-jpeg |
 
-## npm 依赖（105）
+## npm 依赖（106）
 
 | 组件 | 版本 | 许可证 | 源码 |
 | --- | --- | --- | --- |
@@ -514,6 +514,7 @@ under the license indicated. Refer to each repository for the full license text.
 | lodash-es | 4.18.1 | MIT | lodash/lodash |
 | lodash-unified | 1.0.3 | MIT |  |
 | magic-string | 0.30.21 | MIT | git+https://github.com/Rich-Harris/magic-string.git |
+| pinyin-pro | 3.29.5 | MIT | git+https://github.com/zh-lx/pinyin-pro.git |
 | markdown-it | 15.0.3 | MIT | markdown-it/markdown-it |
 | mdurl | 2.1.0 | MIT | git+https://github.com/markdown-it/mdurl.git |
 | memoize-one | 6.0.0 | MIT | https://github.com/alexreardon/memoize-one.git |

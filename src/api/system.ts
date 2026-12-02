@@ -21,6 +21,9 @@ export const mainOpen = (view?: string, tool?: string, tab?: string) =>
 /** 退出整个应用（清理后台资源后走 Tauri 退出流程）。 */
 export const appExit = () => invoke<void>("app_exit");
 
+/** 呼出 / 隐藏全局快捷搜索窗（设置页测试等入口用，快捷键由 Rust 侧直接分发）。 */
+export const quicksearchToggle = () => invoke<void>("quicksearch_toggle");
+
 /** 设置是否在 Dock 中显示（仅 macOS）。 */
 export const setShowDock = (visible: boolean) =>
   invoke<void>("set_show_dock", { visible });

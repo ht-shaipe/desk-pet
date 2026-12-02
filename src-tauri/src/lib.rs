@@ -150,6 +150,8 @@ pub fn run() {
             tauri_cmds::monitor_cmds::app_terminate,
             tauri_cmds::monitor_cmds::status_popover_toggle,
             tauri_cmds::monitor_cmds::status_popover_close,
+            tauri_cmds::quicksearch_cmds::quicksearch_toggle,
+            tauri_cmds::shortcut_cmds::set_shortcuts,
             tauri_cmds::system_cmds::system_state_get,
             tauri_cmds::system_cmds::system_state_set,
             tauri_cmds::system_cmds::main_open,
@@ -257,16 +259,26 @@ pub fn run() {
 
             handle.plugin(
                 tauri_plugin_global_shortcut::Builder::new()
-                    .with_handler(|app, _shortcut, event| {
+                    .with_handler(|app, shortcut, event| {
                         if event.state == tauri_plugin_global_shortcut::ShortcutState::Pressed {
-                            tray::toggle_main(app);
+                            // 命中面板/快捷搜索快捷键已分发；未命中（理论不会发生）静默忽略
+                            if !tauri_cmds::shortcut_cmds::handle_shortcut(app, shortcut) {
+                                tray::toggle_main(app);
+                            }
                         }
                     })
                     .build(),
             )?;
 
-            use tauri_plugin_global_shortcut::GlobalShortcutExt;
-            app.global_shortcut().register("CmdOrCtrl+Shift+P")?;
+            // 注册全局快捷键（设置中可自定义；面板默认 Cmd/Ctrl+Shift+P）。
+            // 启动时注册失败不阻断应用（如默认键被其他应用占用），设置页可改键重试。
+            if let Err(err) = tauri_cmds::shortcut_cmds::apply_shortcuts(
+                handle,
+                settings.shortcut_panel.as_deref(),
+                settings.shortcut_search.as_deref(),
+            ) {
+                eprintln!("[desk-pet] 全局快捷键注册失败: {err}");
+            }
 
             Ok(())
         })

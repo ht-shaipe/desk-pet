@@ -29,8 +29,8 @@ src-tauri/
 | crate | 关键模块 | 职责 |
 | --- | --- | --- |
 | `deskpet-store` | `store.rs`、`settings.rs`、`avatar.rs`、`gallery.rs`、`docs.rs`、`ai_usage.rs`、`opencode.rs` | 打开 SQLite（WAL）、建表 / 补列 / 迁移、设置读写、头像落盘、图库 / 文档 / 用量查询 |
-| `deskpet-os` | `apps.rs`、`launch.rs`、`actions.rs`、`clipboard.rs`、`files.rs`、`icons.rs`、`imaging.rs`、`watermark.rs`、`monitor.rs`、`menubar.rs`、`window.rs`、`pointer.rs`、`device.rs` | 系统集成与可独立测试的文件 / 图片 / 采样逻辑 |
-| `deskpet-disk` | `scan.rs`、`size.rs`、`classify.rs`、`tree.rs`、`removal.rs`、`treemap.rs`、`insights.rs`、`space.rs`、`pool.rs` | 扫描、硬链接去重、分类、风险与删除护栏、treemap 布局 |
+| `deskpet-os` | `apps.rs`、`launch.rs`、`actions.rs`、`clipboard.rs`、`files.rs`、`icons.rs`、`imaging.rs`、`watermark.rs`、`monitor.rs`、`menubar.rs`、`window.rs`、`pointer.rs`、`device.rs`、`http.rs`、`template.rs`、`proc.rs`、`smc.rs`、`disk.rs`、`animation.rs` | 系统集成与可独立测试的文件 / 图片 / 采样 / HTTP（共享 Cookie jar、SSE）逻辑 |
+| `deskpet-disk` | `scan.rs`、`size.rs`、`classify.rs`、`tree.rs`、`removal.rs`、`treemap.rs`、`insights.rs`、`space.rs`、`pool.rs`、`uninstall.rs` | 扫描、硬链接去重、分类、风险与删除护栏、treemap 布局、应用卸载残留扫描 / 清理 |
 | `channel-client` | `client.rs`、`channel.v1.rs`、`proto/channel.proto` | tonic 客户端：Hello、心跳、重连、任务确认 / 进度、用户资料上报 |
 
 `deskpet-*` 不依赖 Tauri，是补充单元测试的首选位置。协议契约以 `crates/channel-client/proto/channel.proto`
@@ -54,6 +54,7 @@ workspace 根 `Cargo.toml` 对 release 开启 `lto = true`、`codegen-units = 1`
 | `image_tasks` | `Mutex<HashMap<i64, Arc<AtomicBool>>>` | 图库扫描 key 为 `dir_id`，去重为 `-1` |
 | `doc_tasks` | `Mutex<HashMap<i64, Arc<AtomicBool>>>` | 文档扫描取消标志，key 为 `doc_dir.id` |
 | `monitor` | `Mutex<Monitor>` | 跨调用保存 CPU / 网络采样计数，用于算速率 |
+| `keep_awake` | `Mutex<Option<KeepAwakeGuard>>` | `caffeinate -i` 子进程句柄；`Drop` 时自动 kill，`app_exit` 显式清理 |
 
 并发规则：
 
@@ -64,7 +65,7 @@ workspace 根 `Cargo.toml` 对 release 开启 `lto = true`、`codegen-units = 1`
 
 ## 3. Tauri 命令目录
 
-共 **108** 个命令，全部在 `src-tauri/src/lib.rs` 的 `generate_handler!` 注册。前端封装在 `src/api/*.ts`。
+共 **140** 个命令，全部在 `src-tauri/src/lib.rs` 的 `generate_handler!` 注册。前端封装在 `src/api/*.ts`。
 参数列按 Rust 侧 `snake_case` 展示；前端 `invoke` 的 key 用 camelCase（`data_url` → `dataUrl`）。
 
 ### 3.1 设置与头像（`settings_cmds.rs`）
@@ -130,6 +131,10 @@ workspace 根 `Cargo.toml` 对 release 开启 `lto = true`、`codegen-units = 1`
 | --- | --- | --- | --- |
 | `get_platform` | — | `String` | `std::env::consts::OS`（`macos` / `windows`） |
 | `quick_action` | `action` | `()` | 深浅模式、静音、锁屏、睡眠、打开系统设置页 |
+| `system_state_get` | `name` | `Result<bool>` | 查询开关状态：`dark` / `mute` / `monitorbar` / `keep-awake`（`dark`、`mute`、`keep-awake` 仅 macOS） |
+| `system_state_set` | `name`、`on` | `Result<bool>` | set 语义设置上述开关；`keep-awake` 起停 `caffeinate -i` 子进程 |
+| `main_open` | `view?`、`tool?`、`tab?` | `()` | 唤起主窗口并深链视图 / 工具箱工具 / 设置 tab，发 `app://open-view` 到 `main` |
+| `app_exit` | — | `()` | 清理 keep-awake 子进程后退出整个应用 |
 | `set_show_dock` | `visible` | `()` | 仅 macOS；切换后重新拉起主窗口 |
 | `debug_log` | `scope`、`message` | `String` | 追加到 `debug.log`，返回文件路径 |
 | `pointer_state` | — | `PointerState` | 全局光标坐标 + 左键状态，macOS 手动 resize 用 |
@@ -233,6 +238,11 @@ workspace 根 `Cargo.toml` 对 release 开启 `lto = true`、`codegen-units = 1`
 | `monitor_sample` | — | `SystemSample` | CPU / 内存 / 网络上下行 / 磁盘卷 |
 | `monitorbar_toggle` | — | `bool` | 打开 / 关闭悬浮条，广播 `monitorbar://state` |
 | `monitor_menubar_set` | `sample?`、`show_icon`、`sections?` | `()` | macOS 菜单栏芯片图；`sample = null` 清除 |
+| `app_memory_top` | `limit?` | `Vec<AppMemory>` | 按应用聚合的内存占用排行（默认 12，夹取 1–50），状态浮层「清理释放」用 |
+| `memory_release` | — | `bool` | macOS `purge` 释放非活跃内存（需管理员授权）；用户取消授权返回 `false` |
+| `app_terminate` | `bundle` | `bool` | 结束 `.app` 包全部进程；拒绝非法路径与 Desk Pet 自身 |
+| `status_popover_toggle` | — | `()` | 切换菜单栏芯片下方的状态浮层（`statuspop` 窗口，336 × 480） |
+| `status_popover_close` | — | `()` | 前端失焦 / Esc 关闭浮层；记录时间戳防芯片点击误重开 |
 
 `sections` 为 `{ cpu, mem, net }`，与悬浮条共用同一组开关。
 
@@ -279,9 +289,66 @@ workspace 根 `Cargo.toml` 对 release 开启 `lto = true`、`codegen-units = 1`
 
 `language` 为 `null`、`"plain"` 或未知值时按纯文本处理。
 
+### 3.17 快捷搜索与全局快捷键（`quicksearch_cmds.rs`、`shortcut_cmds.rs`）
+
+| 命令 | 参数 | 返回 | 说明 |
+| --- | --- | --- | --- |
+| `quicksearch_toggle` | — | `()` | 呼出 / 隐藏 `quicksearch` 窗口（设置页测试按钮入口；全局快捷键走 `toggle_quicksearch` 内部函数，不经命令） |
+| `set_shortcuts` | `panel?`、`search?` | `Result<(), String>` | 热更新全局快捷键；`None` 用默认值，空串表示禁用；任一注册失败自动回滚已注册项 |
+
+快捷键常量（`shortcut_cmds.rs`）：面板默认 `CmdOrCtrl+Shift+P`；快捷搜索默认 macOS `Alt+Space`
+（Windows 的 Alt+Space 撞系统窗口菜单，用 `Alt+Z`）。当前生效组合保存在进程内静态槽，
+持久化由前端 `settings.json`（`shortcut_panel` / `shortcut_search`）负责，启动时
+`apply_shortcuts` 按设置注册（失败只记日志，不阻断启动）。
+
+`quicksearch` 窗口 640 × 460、无边框透明、置顶、不进任务栏；首次创建后**常驻隐藏复用**，
+呼出时定位到光标所在显示器顶部约 18% 处居中，macOS 先 `activate_app` 再 `show` + `set_focus`
+（否则后台应用抢不到键盘焦点），随后定向发 `quicksearch://shown`。
+
+### 3.18 接口请求存储（`http_store_cmds.rs`）
+
+`http` 窗口的收藏 / 历史 / 环境 / Cookie / SSE 持久化与流式命令（请求发送本体在 §3.7 的 `http_request`）。
+
+| 命令 | 参数 | 返回 | 说明 |
+| --- | --- | --- | --- |
+| `list_http_saved` | — | `Vec<HttpSaved>` | 全部接口收藏，默认分组在前、组内按 `sort` 升序 |
+| `upsert_http_saved` | `item` | `()` | 新增 / 更新收藏；`id` 为空时生成 `s-<uuid>` |
+| `delete_http_saved` | `id` | `usize` | 删除单条收藏 |
+| `rename_http_group` | `old`、`new` | `usize` | 分组重命名 |
+| `delete_http_group` | `group` | `usize` | 删除整组收藏 |
+| `list_http_history` | — | `Vec<HttpHistory>` | 最近请求历史 |
+| `clear_http_history` | — | `()` | 清空历史 |
+| `list_http_envs` | — | `Vec<HttpEnv>` | 环境变量集列表 |
+| `upsert_http_env` | `item` | `()` | 新增 / 更新环境 |
+| `delete_http_env` | `id` | `usize` | 删除环境 |
+| `set_active_http_env` | `id?` | `()` | 启用指定环境；`null` 取消启用 |
+| `list_http_responses` | `spec_key` | `Vec<HttpRespRecord>` | 按请求签名查历史响应体 |
+| `clear_http_responses` | `spec_key?` | `usize` | 清响应缓存；`null` 清全部 |
+| `http_cookie_list` | — | `Vec<CookieEntry>` | 共享 Cookie jar 全部 Cookie |
+| `http_cookie_clear` | — | `()` | 清空共享 Cookie jar |
+| `http_sse_start` | `spec` | `String` | 启动 SSE 流式请求，返回 `streamId`；事件走 `http-sse` / `http-sse-done` |
+| `http_sse_stop` | `id` | `()` | 中止 SSE 任务 |
+
+启用环境的变量在发送时注入请求（`active_env_vars`），等价于环境变量模板展开。
+
+### 3.19 卸载提示（`uninstall_cmds.rs`）
+
+后台线程每 3 秒轮询 `~/.Trash`（启动时已存在的 `.app` 为基线，不提示）；发现新移入的 `.app`
+弹出 `uninstall` 提示窗（348 × 430，右上角、不抢焦点）列出关联残留，确认后逐项移入废纸篓。
+应用被移出废纸篓（恢复 / 清倒）时自动关闭提示。
+
+| 命令 | 参数 | 返回 | 说明 |
+| --- | --- | --- | --- |
+| `uninstall_rescan` | `bundle_path` | `AppTraces` | 重新扫描一个 `.app` 包的关联残留 |
+| `uninstall_current` | — | `Option<UninstallPayload>` | 当前提示内容；前端挂载后补偿拉取（提示窗创建早于监听注册，事件可能丢） |
+| `uninstall_clean` | `bundle_path`、`paths` | `UninstallCleanOutcome` | 清除选中的残留路径（护栏在 `deskpet-disk`：只接受最新扫描结果内的路径）；完成发 `uninstall://cleaned` 到 `main` |
+| `uninstall_close` | — | `()` | 关闭提示窗并清空进行中状态 |
+
+`UninstallCleanOutcome` 为 `{ removed, freed }`。
+
 ## 4. 事件
 
-Rust → 前端的 Tauri 事件。定向事件用 `emit_to("<label>")`，其余为广播。
+Tauri 事件清单。定向事件用 `emit_to("<label>")`，其余为广播；个别事件由前端发出（见「触发」列）。
 
 | 事件 | 目标 | 载荷 | 触发 |
 | --- | --- | --- | --- |
@@ -302,6 +369,14 @@ Rust → 前端的 Tauri 事件。定向事件用 `emit_to("<label>")`，其余�
 | `channel://push` | 全部 | `{ message_id, message_type, payload, server_time }` | `notify` 窗口创建失败时的回退提示 |
 | `channel://push-notice` | `notify` | `{ title, message, time }` | 服务端推送通知 |
 | `pomodoro://session-done` | `notify` | `{ title, message, time? }` | 番茄钟阶段完成 |
+| `quicksearch://shown` | `quicksearch` | `()` | 搜索窗每次呼出，前端清空输入并聚焦 |
+| `app://open-view` | `main` | `{ view?, tool?, tab? }` | `main_open` 唤起主窗口后的深链跳转 |
+| `http-sse` | 全部 | `{ streamId, event }` | SSE 流式请求的每个事件 |
+| `http-sse-done` | 全部 | `{ streamId, stats }` | SSE 流式请求结束 / 出错 |
+| `uninstall://app` | `uninstall` | `UninstallPayload` | 废纸篓发现新移入的 `.app` |
+| `uninstall://dismissed` | `uninstall` | `()` | 应用被移出废纸篓（恢复 / 清倒） |
+| `uninstall://cleaned` | `main` | `{ removed, freed }` | 卸载残留清理完成 |
+| `theme://changed` | 全部 | `{ theme, accent_color }` | **前端发出**：主窗口改主题 / 主题色后广播，常驻窗口（快捷搜索等）实时跟随 |
 | `i18n://locale-changed` | Rust | `string` | 语言切换，重建托盘 |
 | `app://name-changed` | Rust | `string` | 应用名变更，重建托盘提示 |
 
@@ -341,7 +416,7 @@ Rust → 前端的 Tauri 事件。定向事件用 `emit_to("<label>")`，其余�
 | --- | --- | --- |
 | `notes` | 旧版独立便签（兼容保留） | `id`、`content`、`color`、`updated_at` |
 | `clipboard` | 剪贴板历史 | `id` PK、`text`、`kind`（`text` / `image`）、`copy_count`、`sig`、`updated_at` |
-| `launcher` | 启动项 | `id` PK、`name`、`icon`、`item_type`、`value`、`color`、`sort_order` |
+| `launcher` | 启动项 | `id` PK、`name`、`icon`、`item_type`、`value`、`color`、`sort_order`、`pinned`、`launch_count`、`last_launched_at` |
 | `chat_message` | AI 对话 | 自增 `id`、`role`、`content`、`tool_calls`、`tool_call_id`、`created_at` |
 | `favorite` | 收藏 / 便签 | `url` PK、`name`、`description`、`fav_type`、`payload`、`languages`、`stars`、`forks`、`tags`、`category`、`category_name`、`create_time`、`update_time` |
 | `image_dir` | 图库目录 | 自增 `id`、`path` UNIQUE、`full_disk`、`added_at`、`last_scan_at` |
@@ -352,6 +427,10 @@ Rust → 前端的 Tauri 事件。定向事件用 `emit_to("<label>")`，其余�
 | `doc_item` | 文档条目 | 自增 `id`、`dir_id`、`path` UNIQUE、`name`、`ext`、`size`、`mtime`、`added_at` |
 | `ai_usage_event` | AI 用量事件 | 自增 `id`、`tool`、`ts`、`model`、`project`、`input_tokens`、`output_tokens`、`cache_read`、`cache_write`、`cost_usd`、`dedup_key` UNIQUE |
 | `ai_usage_file_state` | 日志增量状态 | 主键 `(path, tool)`、`size`、`mtime`、`parsed_lines`、`last_*` |
+| `http_saved` | 接口请求收藏 | `id` PK、`group_name`、`name`、`spec`、`sort`、`pinned`、`create_time`、`update_time`；索引 `(group_name, sort)` |
+| `http_history` | 请求历史 | `id` PK、`method`、`url`、`spec`、`status`、`duration_ms`、`create_time`；索引 `create_time` |
+| `http_env` | 接口环境变量集 | `id` PK、`name`、`vars`（JSON 数组）、`is_active`、`sort` |
+| `http_response` | 历史响应体 | `id` PK、`spec_key`、`method`、`url`、`status`、`duration_ms`、`content_type`、`body`、`create_time`；索引 `(spec_key, create_time)` |
 
 索引：`image_item(taken_at DESC, id DESC)`、`image_item(dir_id)`、`image_item(hash)`、
 `doc_item(dir_id)`、`doc_item(name)`、`ai_usage_event(ts)`、`ai_usage_event(tool, ts)`。
@@ -362,7 +441,8 @@ Rust → 前端的 Tauri 事件。定向事件用 `emit_to("<label>")`，其余�
 
 1. 建表（`CREATE TABLE IF NOT EXISTS`）。
 2. 幂等补列（`ALTER TABLE ... ADD COLUMN`，忽略「已存在」错误）：
-   `clipboard.kind/copy_count/sig`、`chat_message.tool_calls/tool_call_id`、`ai_usage_event.cost_usd`。
+   `clipboard.kind/copy_count/sig`、`chat_message.tool_calls/tool_call_id`、
+   `ai_usage_event.cost_usd`、`launcher.pinned/launch_count/last_launched_at`、`http_saved.pinned`。
 3. 旧 JSON 迁移：`notes.json`（并入收藏）、`clipboard.json`、`launcher.json`，原文件重命名为 `.json.bak`。
 4. 清理历史文档索引与孤儿图库条目。
 5. 旧版聊天历史从 `settings.json` 迁入 `chat_message`。
@@ -400,6 +480,8 @@ Rust → 前端的 Tauri 事件。定向事件用 `emit_to("<label>")`，其余�
 | `pomo_long_min` | `number?` | `15` | 1–120 |
 | `pet_clock` | `bool?` | `true` | 收起时显示时钟 |
 | `pet_ai_usage` | `bool?` | `false` | 收起时显示今日 token |
+| `shortcut_panel` | `string?` | `CmdOrCtrl+Shift+P` | 面板显隐全局快捷键；空串为禁用，空值用默认 |
+| `shortcut_search` | `string?` | macOS `Alt+Space` / Windows `Alt+Z` | 快捷搜索呼出键；空串为禁用，空值用默认 |
 | `mcp_servers` | `McpServerConfig[]` | `[]` | `id`、`name`、`transport`、`command`、`args`、`env`、`url`、`enabled` |
 | `monitor_bar_open` | `bool?` | `false` | 悬浮条是否显示 |
 | `monitor_bar_click_through` | `bool?` | `false` | 鼠标穿透 |
@@ -415,6 +497,7 @@ Rust → 前端的 Tauri 事件。定向事件用 `emit_to("<label>")`，其余�
 | 任务 | 启动位置 | 周期 / 触发 | 产物 |
 | --- | --- | --- | --- |
 | 剪贴板轮询 | `lib.rs` setup → `clipboard_cmds::start_poll` | 每 1 秒 | 更新内存 + SQLite，`clipboard://changed` |
+| 废纸篓轮询 | `lib.rs` setup → `uninstall_cmds::start_trash_watcher` | 每 3 秒 | 新移入 `.app` 弹卸载提示窗 |
 | AI 用量扫描 | `lib.rs` setup → `ai_usage_cmds::start_poll` | 每 5 分钟 | 增量写 `ai_usage_event`，有增量时发事件 |
 | MCP 自动连接 | `lib.rs` setup → `mcp::connect_enabled_at_startup` | 启动一次 | 连接 `enabled` 的服务器，失败只记日志 |
 | gRPC 通道 | 前端 `channel_start` | 长连接 + 心跳 / 重连 | Hello、任务、推送 |

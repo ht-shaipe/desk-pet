@@ -164,7 +164,7 @@ const methodClass = computed(() => {
 <template>
   <section class="flex flex-col min-h-0 min-w-0 gap-2.5">
     <!-- 方法 / 地址 / 发送 -->
-    <div class="flex items-center gap-2">
+    <div class="flex items-center gap-2 overflow-x-auto overflow-y-hidden">
       <el-select
         v-model="spec.method"
         size="default"
@@ -238,12 +238,12 @@ const methodClass = computed(() => {
           <div v-for="row in activeRows" :key="row.uid" class="flex items-center gap-1.5 min-w-0">
             <el-input
               v-model="row.name"
-              placeholder="key"
+              :placeholder="t('toolbox.tools.http.keyPh')"
               class="w-[38%] shrink-0 [&_.el-input\_\_inner]:text-[12px] [&_.el-input\_\_inner]:select-text"
             />
             <el-input
               v-model="row.value"
-              placeholder="value"
+              :placeholder="t('toolbox.tools.http.valuePh')"
               class="flex-1 min-w-0 [&_.el-input\_\_inner]:text-[12px] [&_.el-input\_\_inner]:select-text"
             />
             <el-button size="small" text :icon="Close" class="shrink-0" @click="removeRow(row.uid)" />
@@ -286,12 +286,12 @@ const methodClass = computed(() => {
             <div v-for="row in formRows" :key="row.uid" class="flex items-center gap-1.5 min-w-0">
               <el-input
                 v-model="row.name"
-                placeholder="field"
+                :placeholder="t('toolbox.tools.http.fieldPh')"
                 class="w-[38%] shrink-0 [&_.el-input\_\_inner]:text-[12px] [&_.el-input\_\_inner]:select-text"
               />
               <el-input
                 v-model="row.value"
-                placeholder="value"
+                :placeholder="t('toolbox.tools.http.valuePh')"
                 class="flex-1 min-w-0 [&_.el-input\_\_inner]:text-[12px] [&_.el-input\_\_inner]:select-text"
               />
               <el-button size="small" text :icon="Close" class="shrink-0" @click="removeRow(row.uid)" />
@@ -299,7 +299,7 @@ const methodClass = computed(() => {
             <div v-for="row in fileRows" :key="row.uid" class="flex items-center gap-1.5 min-w-0">
               <el-input
                 v-model="row.name"
-                placeholder="field"
+                :placeholder="t('toolbox.tools.http.fieldPh')"
                 class="w-[38%] shrink-0 [&_.el-input\_\_inner]:text-[12px] [&_.el-input\_\_inner]:select-text"
               />
               <span
@@ -362,8 +362,8 @@ const methodClass = computed(() => {
           </template>
           <template v-if="auth.type === 'apikey'">
             <el-radio-group v-model="auth.in" size="small">
-              <el-radio-button value="header">header</el-radio-button>
-              <el-radio-button value="query">query</el-radio-button>
+              <el-radio-button value="header">{{ t('toolbox.tools.http.apiKeyInHeader') }}</el-radio-button>
+              <el-radio-button value="query">{{ t('toolbox.tools.http.apiKeyInQuery') }}</el-radio-button>
             </el-radio-group>
             <el-input
               v-model="auth.key"

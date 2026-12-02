@@ -38,10 +38,12 @@ async function bootstrap() {
                 : view === "monitorbar"
                   ? (await import("./FloatingMonitorApp.vue")).default
                   : view === "statuspop"
-                  ? (await import("./StatusPopoverApp.vue")).default
-                  : view === "uninstall"
-                    ? (await import("./UninstallApp.vue")).default
-                    : App;
+                    ? (await import("./StatusPopoverApp.vue")).default
+                    : view === "quicksearch"
+                      ? (await import("./QuickSearchApp.vue")).default
+                      : view === "uninstall"
+                        ? (await import("./UninstallApp.vue")).default
+                        : App;
   createApp(Root).use(createPinia()).use(i18n).use(ElementPlus).mount("#app");
 }
 

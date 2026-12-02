@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { ElMessage } from "element-plus";
+import { convertFileSrc } from "@tauri-apps/api/core";
 import {
   CopyDocument,
   Download,
@@ -11,6 +12,8 @@ import {
   Upload,
 } from "@element-plus/icons-vue";
 import { getClipboardImage, saveImage, setClipboardImage, compressImageData } from "@/api/toolbox";
+import { getClipImageDir } from "@/api/clipboard";
+import { useUiStore } from "@/stores/ui";
 import { imagesOpen } from "@/api/images";
 import type { CompressImageParams } from "@/types";
 
@@ -273,6 +276,32 @@ watch(paramsSig, () => {
   if (loaded.value) {
     clearTimeout(compressTimer);
     compressTimer = setTimeout(() => void compress(), 200);
+  }
+});
+
+/* ---------- 剪贴板感知推荐：消费 ui.toolSeed（剪贴板图片文件直接载入压缩） ---------- */
+
+onMounted(async () => {
+  const ui = useUiStore();
+  const seed = ui.toolSeed;
+  if (!seed || seed.tool !== "imgcompress" || seed.kind !== "image" || !seed.data) {
+    return;
+  }
+  ui.toolSeed = null;
+  try {
+    // 剪贴板历史图片在 $APPDATA 图片目录内：asset 协议读字节，等效上传载入
+    const dir = await getClipImageDir();
+    const blob = await (await fetch(convertFileSrc(`${dir}/${seed.data}`))).blob();
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result ?? ""));
+      reader.onerror = () => reject(new Error("read fail"));
+      reader.readAsDataURL(blob);
+    });
+    const image = await decodeImage(dataUrl);
+    loadSource(image.naturalWidth, image.naturalHeight, { bytes: blob.size, dataUrl });
+  } catch (e) {
+    ElMessage.error(String(e));
   }
 });
 </script>

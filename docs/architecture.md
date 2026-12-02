@@ -77,6 +77,9 @@ Desk Pet 是**单进程、多 WebView 窗口**的 Tauri 2 应用：
 | `textdiff` | `index.html?view=textdiff` | `TextDiffApp.vue` | `textdiff_open` |
 | `monitorbar` | `index.html?view=monitorbar` | `FloatingMonitorApp.vue` | `monitorbar_toggle` |
 | `updater` | `index.html?view=updater` | `UpdaterWindow.vue` | `updater_open` |
+| `quicksearch` | `index.html?view=quicksearch` | `QuickSearchApp.vue` | `quicksearch_toggle` / 全局快捷键 |
+| `statuspop` | `index.html?view=statuspop` | `StatusPopoverApp.vue` | `status_popover_toggle`（菜单栏芯片点击） |
+| `uninstall` | `index.html?view=uninstall` | `UninstallApp.vue` | 废纸篓轮询发现新 `.app` 时自动弹出 |
 | `notify` | `notify.html` | `notify-main.ts` | `tauri.conf.json` 预创建 |
 
 共同行为：
@@ -85,6 +88,8 @@ Desk Pet 是**单进程、多 WebView 窗口**的 Tauri 2 应用：
 - 窗口已存在时聚焦并 `unminimize`，不重复创建；部分窗口支持事件切换内部视图（如 `images://set-view`）。
 - 隐藏 Dock（accessory 模式）下新窗口不会自动前置，创建后显式 `show` + `set_focus`。
 - 独立窗口启动时会读取 `settings.json` 同步主题、主题色与语言，不依赖主窗口状态。
+- `quicksearch` 与其他窗口不同：**常驻隐藏复用**（首次创建后不再销毁），因此主窗口改主题 / 主题色 /
+  语言时通过广播事件（`theme://changed`、`i18n://locale-changed`）让它实时跟随，而不是只在挂载时读一次设置。
 
 > 独立窗口不加载精灵 / 剪贴板 / 托盘逻辑，避免重复轮询与状态分叉。前端入口分流在
 > `src/main.ts` 的 `bootstrap()`。
@@ -103,7 +108,7 @@ Desk Pet 是**单进程、多 WebView 窗口**的 Tauri 2 应用：
 ### 3.1 Rust 侧（`src-tauri/src/lib.rs`）
 
 1. 注册插件：单实例、通知、HTTP、自启动、文件对话框、更新器、进程。
-2. 注册全部 Tauri 命令（108 个，清单见 [backend.md](backend.md)）。
+2. 注册全部 Tauri 命令（140 个，清单见 [backend.md](backend.md)）。
 3. 注册 `img://` 异步协议：在主线程回调中只取 URI，实际解码 / 读盘丢到阻塞线程池。
 4. `setup`：
    1. 解析并创建应用数据目录；
@@ -115,11 +120,12 @@ Desk Pet 是**单进程、多 WebView 窗口**的 Tauri 2 应用：
    6. 根据设置初始化 Dock 可见性（仅 macOS）与置顶状态；
    7. 强制隐藏 `notify` 窗口；
    8. 创建托盘；
-   9. 启动剪贴板轮询线程；
-   10. 启动 AI 用量后台轮询（每 5 分钟增量扫描）；
-   11. 静默连接启用的 MCP 服务器；
-   12. 监听 `i18n://locale-changed` 与 `app://name-changed` 重建托盘；
-   13. 注册全局快捷键 `CmdOrCtrl+Shift+P`。
+    9. 启动剪贴板轮询线程；
+    10. 启动 AI 用量后台轮询（每 5 分钟增量扫描）；
+    11. 静默连接启用的 MCP 服务器；
+    12. 启动废纸篓轮询线程（每 3 秒，发现新移入 `.app` 弹卸载提示窗）；
+    13. 监听 `i18n://locale-changed` 与 `app://name-changed` 重建托盘；
+    14. 按设置注册全局快捷键（面板显隐 + 快捷搜索，`shortcut_cmds::apply_shortcuts`，失败只记日志）。
 5. `run` 进入事件循环。
 
 ### 3.2 前端主窗口（`src/App.vue`）
@@ -233,6 +239,11 @@ Rust → 前端的 Tauri 事件按域命名，前端在对应 store / 根组件�
 | `channel://push` | Rust → 主窗口 | 服务端推送消息 |
 | `channel://push-notice` | Rust → notify | 推送提醒浮层 |
 | `pomodoro://session-done` | 主窗口 → notify | 番茄钟阶段完成 |
+| `quicksearch://shown` | Rust → quicksearch | 搜索窗呼出，前端清空输入并聚焦 |
+| `app://open-view` | Rust → main | `main_open` 唤起主窗口后的深链跳转 |
+| `uninstall://app` / `uninstall://dismissed` / `uninstall://cleaned` | Rust → uninstall / main | 卸载提示窗生命周期（发现 / 移出废纸篓 / 清理完成） |
+| `http-sse` / `http-sse-done` | Rust → 全部 | `http` 窗口 SSE 流式请求事件与结束 |
+| `theme://changed` | 主窗口 → 全部窗口 | 主题 / 主题色变更，常驻窗口实时跟随 |
 | `i18n://locale-changed` | 前端 → Rust | 语言切换，重建托盘 |
 | `app://name-changed` | 前端 → Rust | 应用名变更，重建托盘提示 |
 

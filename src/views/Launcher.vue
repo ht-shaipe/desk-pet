@@ -4,13 +4,14 @@ import { computed, reactive, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { ElMessage } from "element-plus";
 import {
-  Bell, Connection, Delete, EditPen, Lock, Monitor, Moon, MoonNight, Mute, Plus, Setting,
+  Bell, Connection, Delete, EditPen, Lock, Monitor, Moon, MoonNight, Mute, Plus, Search, Setting, Top,
 } from "@element-plus/icons-vue";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { getAppIcon, getAppIconPath, launchItem, listApps } from "@/api/launcher";
 import { quickAction } from "@/api/system";
 import { useLauncherStore } from "@/stores/launcher";
 import { useConfigStore } from "@/stores/config";
+import { fuzzyMatch } from "@/lib/search";
 import type { AppEntry, LaunchType, LauncherItem } from "@/types";
 
 const { t } = useI18n();
@@ -19,6 +20,7 @@ const config = useConfigStore();
 const editMode = ref(false);
 const dialogVisible = ref(false);
 const editingId = ref<string | null>(null);
+const keyword = ref("");
 
 // ---------- 快捷操作（原 QuickSettings 视图并入，子 tab 切换） ----------
 
@@ -81,12 +83,24 @@ const typeOptions = computed<Array<{ label: string; value: LaunchType }>>(() => 
   { label: t("launcher.typeCmd"), value: "command" },
 ]);
 
+/** 搜索时按拼音模糊过滤展示列表（置顶/最近启动排序基础上）。 */
+const searching = computed(() => keyword.value.trim().length > 0);
+
+const visibleItems = computed(() => {
+  const base = editMode.value ? store.items : store.orderedItems;
+  const k = keyword.value.trim();
+  if (!k) {
+    return base;
+  }
+  return base.filter((item) => fuzzyMatch(`${item.name} ${item.value}`, k));
+});
+
 /** 按类型分组；管理态保留空分类，方便直接往该分类里添加。 */
 const groups = computed(() =>
   typeOptions.value
     .map((opt) => ({
       ...opt,
-      items: store.items.filter((item) => item.item_type === opt.value),
+      items: visibleItems.value.filter((item) => item.item_type === opt.value),
     }))
     .filter((group) => group.items.length > 0 || editMode.value),
 );
@@ -109,6 +123,8 @@ async function onLaunch(item: LauncherItem) {
   }
   try {
     await launchItem(item);
+    // 记录启动历史：置顶/最近启动排序与快捷搜索频率权重用
+    store.recordLaunch(item.id);
   } catch (e) {
     ElMessage.error(t("launcher.launchFail", { err: String(e) }));
   }
@@ -260,7 +276,17 @@ function confirmDialog() {
           {{ t("tabs.quick") }}
         </button>
       </div>
-      <el-button v-if="tab === 'launch' && !editMode" size="small" text :icon="Setting" @click="editMode = true">
+      <el-input
+        v-if="tab === 'launch' && !editMode"
+        v-model="keyword"
+        size="small"
+        clearable
+        :placeholder="t('launcher.searchPh')"
+        :prefix-icon="Search"
+        class="w-[130px]"
+      />
+      <el-button v-if="tab === 'launch' && !editMode" size="small" text :icon="Setting"
+        @click="editMode = true; keyword = ''">
         {{ t("launcher.manage") }}
       </el-button>
       <el-button v-else-if="tab === 'launch'" size="small" text type="primary" @click="editMode = false">
@@ -268,7 +294,7 @@ function confirmDialog() {
       </el-button>
     </div>
     <el-scrollbar v-if="tab === 'launch'" class="view-scroll">
-      <div v-if="store.items.length > 0 || editMode" class="flex flex-col gap-3.5 pt-2 px-0.5 pb-1">
+      <div v-if="visibleItems.length > 0 || editMode" class="flex flex-col gap-3.5 pt-2 px-0.5 pb-1">
         <section v-for="group in groups" :key="group.value">
           <div class="flex items-center gap-1.5 px-0.5 pb-0.5">
             <span class="text-xs font-semibold tracking-[0.02em] text-dp-secondary">{{ group.label }}</span>
@@ -279,6 +305,7 @@ function confirmDialog() {
               v-for="item in group.items"
               :key="item.id"
               class="relative flex flex-col items-center gap-1.5 min-w-0 py-2 px-0.5 rounded-[10px] cursor-pointer transition-[background] duration-150 ease-[ease] hover:bg-dp-hover-bg"
+              :title="item.name + ((item.launch_count ?? 0) > 0 ? ` · ${t('launcher.launchCount', { n: item.launch_count })}` : '')"
               @click="editMode ? openEdit(item) : onLaunch(item)"
             >
               <span
@@ -287,6 +314,23 @@ function confirmDialog() {
                 @click.stop="store.removeItem(item.id)"
               >
                 <el-icon :size="8"><Delete /></el-icon>
+              </span>
+              <!-- 编辑态：置顶开关（置顶项在启动器与快捷搜索中优先展示） -->
+              <span
+                v-if="editMode"
+                class="absolute top-0.5 left-1.5 inline-flex items-center justify-center w-4 h-4 rounded-full cursor-pointer transition-colors duration-150 ease-[ease]"
+                :class="item.pinned ? 'bg-dp-accent text-white' : 'bg-dp-btn-bg text-dp-tertiary hover:text-dp-secondary'"
+                :title="item.pinned ? t('launcher.unpin') : t('launcher.pin')"
+                @click.stop="store.togglePin(item.id)"
+              >
+                <el-icon :size="9"><Top /></el-icon>
+              </span>
+              <!-- 非编辑态：置顶角标 -->
+              <span
+                v-else-if="item.pinned"
+                class="absolute top-1 left-1.5 text-dp-accent pointer-events-none"
+              >
+                <el-icon :size="10"><Top /></el-icon>
               </span>
               <span
                 class="inline-flex items-center justify-center w-[42px] h-[42px] rounded-full text-white text-[17px] font-semibold overflow-hidden"
@@ -311,8 +355,8 @@ function confirmDialog() {
         </section>
       </div>
       <el-empty
-        v-if="store.items.length === 0 && !editMode"
-        :description="t('launcher.empty')"
+        v-if="visibleItems.length === 0 && !editMode"
+        :description="searching ? t('launcher.noMatch') : t('launcher.empty')"
         :image-size="60"
       />
       <div v-if="editMode" class="flex items-center gap-1 mt-2.5 text-dp-tertiary text-xs">
