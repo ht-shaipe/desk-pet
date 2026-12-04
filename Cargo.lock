@@ -1446,7 +1446,7 @@ dependencies = [
 
 [[package]]
 name = "desk-pet"
-version = "0.1.38"
+version = "0.1.39"
 dependencies = [
  "anydoc",
  "axum",
