@@ -402,7 +402,17 @@ CREATE TABLE IF NOT EXISTS http_response (
     body TEXT NOT NULL DEFAULT '',
     create_time TEXT NOT NULL DEFAULT ''
 );
-CREATE INDEX IF NOT EXISTS idx_http_response_key ON http_response(spec_key, create_time);";
+CREATE INDEX IF NOT EXISTS idx_http_response_key ON http_response(spec_key, create_time);
+CREATE TABLE IF NOT EXISTS title_vector (
+    kind TEXT NOT NULL,
+    item_id INTEGER NOT NULL,
+    dims INTEGER NOT NULL,
+    vec BLOB NOT NULL,
+    embed_model TEXT NOT NULL,
+    title_hash TEXT NOT NULL,
+    PRIMARY KEY (kind, item_id)
+);
+CREATE INDEX IF NOT EXISTS idx_title_vector_model ON title_vector(embed_model);";
 
 /// 本地存储：SQLite（WAL），打开时建表并按需迁移旧 JSON 数据。
 pub struct Store {

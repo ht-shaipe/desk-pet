@@ -31,6 +31,7 @@ src-tauri/
 | `deskpet-store` | `store.rs`、`settings.rs`、`avatar.rs`、`gallery.rs`、`docs.rs`、`ai_usage.rs`、`opencode.rs` | 打开 SQLite（WAL）、建表 / 补列 / 迁移、设置读写、头像落盘、图库 / 文档 / 用量查询 |
 | `deskpet-os` | `apps.rs`、`launch.rs`、`actions.rs`、`clipboard.rs`、`files.rs`、`icons.rs`、`imaging.rs`、`watermark.rs`、`monitor.rs`、`menubar.rs`、`window.rs`、`pointer.rs`、`device.rs`、`http.rs`、`template.rs`、`proc.rs`、`smc.rs`、`disk.rs`、`animation.rs` | 系统集成与可独立测试的文件 / 图片 / 采样 / HTTP（共享 Cookie jar、SSE）逻辑 |
 | `deskpet-disk` | `scan.rs`、`size.rs`、`classify.rs`、`tree.rs`、`removal.rs`、`treemap.rs`、`insights.rs`、`space.rs`、`pool.rs`、`uninstall.rs` | 扫描、硬链接去重、分类、风险与删除护栏、treemap 布局、应用卸载残留扫描 / 清理 |
+| `deskpet-embed` | `tokenizer.rs`、`model.rs`、`api.rs`、`download.rs`、`pipeline.rs` | 语义搜索：WordPiece 分词、candle CPU 推理（bge-small-zh-v1.5）、OpenAI 兼容 `/embeddings`、模型按需下载、向量缓存与对账 / 余弦检索 |
 | `channel-client` | `client.rs`、`channel.v1.rs`、`proto/channel.proto` | tonic 客户端：Hello、心跳、重连、任务确认 / 进度、用户资料上报 |
 
 `deskpet-*` 不依赖 Tauri，是补充单元测试的首选位置。协议契约以 `crates/channel-client/proto/channel.proto`
@@ -55,6 +56,10 @@ workspace 根 `Cargo.toml` 对 release 开启 `lto = true`、`codegen-units = 1`
 | `doc_tasks` | `Mutex<HashMap<i64, Arc<AtomicBool>>>` | 文档扫描取消标志，key 为 `doc_dir.id` |
 | `monitor` | `Mutex<Monitor>` | 跨调用保存 CPU / 网络采样计数，用于算速率 |
 | `keep_awake` | `Mutex<Option<KeepAwakeGuard>>` | `caffeinate -i` 子进程句柄；`Drop` 时自动 kill，`app_exit` 显式清理 |
+| `embed` | `EmbedPipeline` | 语义搜索：模型标签 + 内存向量缓存 + 余弦检索（内部 `Mutex`） |
+| `embed_backfill` | `Mutex<Option<Arc<AtomicBool>>>` | 后台标题向量化取消标志；`None` 空闲 |
+| `embed_backfill_retry` | `AtomicBool` | 向量化进行中又有新触发（扫描完成）时置位，本轮结束补跑一轮 |
+| `embed_download` | `Mutex<Option<Arc<AtomicBool>>>` | 本地模型下载取消标志；`None` 空闲 |
 
 并发规则：
 
@@ -65,7 +70,7 @@ workspace 根 `Cargo.toml` 对 release 开启 `lto = true`、`codegen-units = 1`
 
 ## 3. Tauri 命令目录
 
-共 **140** 个命令，全部在 `src-tauri/src/lib.rs` 的 `generate_handler!` 注册。前端封装在 `src/api/*.ts`。
+共 **148** 个命令，全部在 `src-tauri/src/lib.rs` 的 `generate_handler!` 注册。前端封装在 `src/api/*.ts`。
 参数列按 Rust 侧 `snake_case` 展示；前端 `invoke` 的 key 用 camelCase（`data_url` → `dataUrl`）。
 
 ### 3.1 设置与头像（`settings_cmds.rs`）
@@ -346,6 +351,28 @@ workspace 根 `Cargo.toml` 对 release 开启 `lto = true`、`codegen-units = 1`
 
 `UninstallCleanOutcome` 为 `{ removed, freed }`。
 
+### 3.20 语义搜索（`embed_cmds.rs`）
+
+快捷搜索的标题向量检索。嵌入来源由 `settings.json` 的 `embed.source` 决定（`off` / `api` / `local`），
+向量持久化在 `title_vector` 表（按模型标签隔离），检索走内存缓存余弦。核心逻辑在
+`crates/deskpet-embed`（分词 / candle 推理 / API 调用 / 下载 / 对账管线）。
+
+| 命令 | 参数 | 返回 | 说明 |
+| --- | --- | --- | --- |
+| `embed_get_config` | — | `EmbedConfig` | 读取嵌入配置（未配置返回全默认） |
+| `embed_set_config` | `config` | `Result<(), String>` | 校验（`api` 必填地址与模型名）→ 持久化 → 切换缓存标签并从库重建 → 自动增量向量化 |
+| `embed_status` | — | `EmbedStatusDto` | 来源、模型标签、缓存条数 / 维度、本地模型是否就绪、下载 / 向量化进行中 |
+| `embed_local_download_start` | — | `Result<(), String>` | 后台下载 bge-small-zh-v1.5（已在下载中静默忽略）；完成重置模型句柄并自动向量化 |
+| `embed_local_download_cancel` | — | `()` | 取消下载（已完整文件保留，下次续传） |
+| `embed_backfill_start` | — | `Result<(), String>` | 手动触发一轮全量对账（设置页「立即向量化」） |
+| `embed_backfill_cancel` | — | `()` | 取消向量化（已完成批次保留） |
+| `embed_search` | `query`、`top_k?` | `Result<Vec<SemanticHit>, String>` | 嵌入查询词 → 缓存余弦 top-k（阈值 0.40，默认 top-6）；阻塞嵌入走 `spawn_blocking` |
+
+对账（reconcile）流程：清旧标签 / 孤儿向量 → 找缺失或改名（blake3 标题哈希）条目 →
+分批嵌入写库并同步缓存。触发点：`embed_set_config`、下载完成、文档 / 图库目录扫描完成
+（`auto_reconcile_if_enabled`，未启用时空操作；进行中记 retry 标志结束后补跑）。
+启动时 `startup_prewarm` 只加载本地模型句柄与既有缓存，**不发起嵌入请求**。
+
 ## 4. 事件
 
 Tauri 事件清单。定向事件用 `emit_to("<label>")`，其余为广播；个别事件由前端发出（见「触发」列）。
@@ -376,6 +403,9 @@ Tauri 事件清单。定向事件用 `emit_to("<label>")`，其余为广播；�
 | `uninstall://app` | `uninstall` | `UninstallPayload` | 废纸篓发现新移入的 `.app` |
 | `uninstall://dismissed` | `uninstall` | `()` | 应用被移出废纸篓（恢复 / 清倒） |
 | `uninstall://cleaned` | `main` | `{ removed, freed }` | 卸载残留清理完成 |
+| `embed://download-progress` | 全部 | `{ downloaded, total, file, finished, error? }` | 模型下载按块 + 结束帧（`finished` 且 `error` 为空即成功） |
+| `embed://backfill-progress` | 全部 | `{ done, total, finished, error? }` | 标题向量化每批 + 结束帧 |
+| `embed://config-changed` | 全部 | `()` | 嵌入配置保存生效 |
 | `theme://changed` | 全部 | `{ theme, accent_color }` | **前端发出**：主窗口改主题 / 主题色后广播，常驻窗口（快捷搜索等）实时跟随 |
 | `i18n://locale-changed` | Rust | `string` | 语言切换，重建托盘 |
 | `app://name-changed` | Rust | `string` | 应用名变更，重建托盘提示 |
@@ -425,6 +455,7 @@ Tauri 事件清单。定向事件用 `emit_to("<label>")`，其余为广播；�
 | `image_item_tag` | 条目-标签关系 | 复合主键 `(item_id, tag_id)` |
 | `doc_dir` | 文档目录 | 自增 `id`、`path` UNIQUE、`added_at`、`last_scan_at` |
 | `doc_item` | 文档条目 | 自增 `id`、`dir_id`、`path` UNIQUE、`name`、`ext`、`size`、`mtime`、`added_at` |
+| `title_vector` | 语义搜索标题向量 | 复合主键 `(kind, item_id)`、`dims`、`vec`（小端 f32 BLOB）、`embed_model`（来源标签隔离）、`title_hash`（blake3 改名检测） |
 | `ai_usage_event` | AI 用量事件 | 自增 `id`、`tool`、`ts`、`model`、`project`、`input_tokens`、`output_tokens`、`cache_read`、`cache_write`、`cost_usd`、`dedup_key` UNIQUE |
 | `ai_usage_file_state` | 日志增量状态 | 主键 `(path, tool)`、`size`、`mtime`、`parsed_lines`、`last_*` |
 | `http_saved` | 接口请求收藏 | `id` PK、`group_name`、`name`、`spec`、`sort`、`pinned`、`create_time`、`update_time`；索引 `(group_name, sort)` |
@@ -433,7 +464,8 @@ Tauri 事件清单。定向事件用 `emit_to("<label>")`，其余为广播；�
 | `http_response` | 历史响应体 | `id` PK、`spec_key`、`method`、`url`、`status`、`duration_ms`、`content_type`、`body`、`create_time`；索引 `(spec_key, create_time)` |
 
 索引：`image_item(taken_at DESC, id DESC)`、`image_item(dir_id)`、`image_item(hash)`、
-`doc_item(dir_id)`、`doc_item(name)`、`ai_usage_event(ts)`、`ai_usage_event(tool, ts)`。
+`doc_item(dir_id)`、`doc_item(name)`、`ai_usage_event(ts)`、`ai_usage_event(tool, ts)`、
+`idx_title_vector_model(embed_model)`。
 
 ### 5.1 迁移
 
@@ -489,6 +521,7 @@ Tauri 事件清单。定向事件用 `emit_to("<label>")`，其余为广播；�
 | `monitor_menubar_open` | `bool?` | `false` | macOS 菜单栏监控文字 |
 | `monitor_menubar_show_icon` | `bool?` | `true` | 菜单栏监控期间保留托盘图标 |
 | `monitor_refresh_ms` | `number?` | 前端归一 | 1000 / 2000 / 5000 |
+| `embed` | `EmbedConfig?` | `off` | 语义搜索：`source`（`off` / `api` / `local`）、`api_base_url`、`api_key`、`api_model`、`download_base`（下载镜像前缀） |
 
 `McpServerConfig.transport` 为 `stdio` 或 `http`；stdio 使用 `command` + `args` + `env`，http 使用 `url`。
 
@@ -500,6 +533,8 @@ Tauri 事件清单。定向事件用 `emit_to("<label>")`，其余为广播；�
 | 废纸篓轮询 | `lib.rs` setup → `uninstall_cmds::start_trash_watcher` | 每 3 秒 | 新移入 `.app` 弹卸载提示窗 |
 | AI 用量扫描 | `lib.rs` setup → `ai_usage_cmds::start_poll` | 每 5 分钟 | 增量写 `ai_usage_event`，有增量时发事件 |
 | MCP 自动连接 | `lib.rs` setup → `mcp::connect_enabled_at_startup` | 启动一次 | 连接 `enabled` 的服务器，失败只记日志 |
+| 语义搜索预热 | `lib.rs` setup → `embed_cmds::startup_prewarm` | 启动一次 | 加载本地模型句柄 + 重建向量缓存（不联网嵌入） |
+| 标题向量化 | `embed_set_config` / 下载完成 / 文档 / 图库扫描完成 | 触发式 | 分批嵌入写 `title_vector`，`embed://backfill-progress` 进度 |
 | gRPC 通道 | 前端 `channel_start` | 长连接 + 心跳 / 重连 | Hello、任务、推送 |
 | 图库扫描 / 去重 | `images_scan_start` / `images_dedup_start` | 手动 / 打开窗口 | 索引入库、缩略图、事件进度 |
 | 文档扫描 | `docs_scan_start` | 手动 | 索引入库、事件进度 |

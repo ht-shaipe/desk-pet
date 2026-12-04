@@ -1,0 +1,20 @@
+[package]
+name = "deskpet-embed"
+version = "0.1.0"
+description = "Desk Pet 语义搜索：文档/图片标题嵌入（API / 本地 bge-small-zh）、向量管线与余弦检索"
+edition = "2024"
+
+[dependencies]
+deskpet-store = { path = "../deskpet-store" }
+# rustls 避免系统 OpenSSL 依赖；blocking 供后台线程直用（命令层在独立线程运行）
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "blocking", "json"] }
+candle-core = "0.9"
+candle-nn = "0.9"
+candle-transformers = "0.9"
+thiserror = "2"
+blake3 = "1"
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"

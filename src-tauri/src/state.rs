@@ -32,6 +32,14 @@ pub struct AppState {
     pub monitor: Mutex<Monitor>,
     /// 保持唤醒（caffeinate -i）子进程，开启时存在
     pub keep_awake: Mutex<Option<KeepAwakeGuard>>,
+    /// 语义搜索：标题向量缓存管线（模型标签 + 内存余弦检索）
+    pub embed: deskpet_embed::EmbedPipeline,
+    /// 语义搜索：后台向量化（对账）取消标志，None 表示空闲
+    pub embed_backfill: Mutex<Option<Arc<AtomicBool>>>,
+    /// 向量化进行中又有新触发（如另一目录扫描完成）时置位，本轮结束后补跑一轮
+    pub embed_backfill_retry: AtomicBool,
+    /// 语义搜索：本地模型下载取消标志，None 表示空闲
+    pub embed_download: Mutex<Option<Arc<AtomicBool>>>,
 }
 
 impl AppState {
@@ -45,6 +53,10 @@ impl AppState {
             doc_tasks: Mutex::new(HashMap::new()),
             monitor: Mutex::new(Monitor::new()),
             keep_awake: Mutex::new(None),
+            embed: deskpet_embed::EmbedPipeline::new(),
+            embed_backfill: Mutex::new(None),
+            embed_backfill_retry: AtomicBool::new(false),
+            embed_download: Mutex::new(None),
         }
     }
 }

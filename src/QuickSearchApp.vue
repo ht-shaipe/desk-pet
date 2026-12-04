@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
  * 全局快捷搜索窗（Spotlight / uTools 式）：
- * 聚合启动项、系统应用、收藏、剪贴板历史、工具箱工具，拼音/首字母/子序列模糊匹配，
+ * 聚合启动项、系统应用、收藏、剪贴板历史、工具箱工具，拼音/首字母/子序列模糊匹配；
+ * 另接入文档管理与图库的 SQLite 索引（防抖异步查询，图片行直接展示缩略图）。
  * ↑↓ 选择、Enter 执行、Esc / 失焦隐藏。窗口由 Rust 侧 quicksearch_toggle 创建定位。
  */
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
@@ -16,11 +17,22 @@ import { useClipboardStore } from "@/stores/clipboard";
 import { getSettings } from "@/api/settings";
 import { launchItem, listApps } from "@/api/launcher";
 import { copyImageToClipboard, copyToClipboard } from "@/api/clipboard";
+import { docsQuery } from "@/api/docs";
+import { embedSearch } from "@/api/embed";
+import { imagesOpenPath, imagesQuery, imgSrc } from "@/api/images";
 import { TOOLBOX_TOOLS } from "@/components/toolbox/registry";
 import { setAppLocale } from "@/i18n";
 import { applyAccentColor, applyTheme, normalizeTheme } from "@/lib/theme";
 import { matchScore } from "@/lib/search";
-import type { AppEntry, ClipEntry, Favorite, LauncherItem } from "@/types";
+import type {
+  AppEntry,
+  ClipEntry,
+  DocItemInfo,
+  Favorite,
+  ImageItemInfo,
+  LauncherItem,
+  SemanticHit,
+} from "@/types";
 
 const { t } = useI18n();
 const win = getCurrentWindow();
@@ -52,9 +64,69 @@ async function ensureApps() {
   }
 }
 
+/* ---------- 已索引文档 / 图库图片（SQLite 索引，防抖异步查询） ---------- */
+
+const docResults = ref<DocItemInfo[]>([]);
+const imageResults = ref<ImageItemInfo[]>([]);
+const semanticResults = ref<SemanticHit[]>([]);
+let indexSearchToken = 0;
+let indexSearchTimer: number | undefined;
+
+/** 语义检索独立异步并入（本地模型/在线 API 耗时不定，不阻塞 LIKE 查询）；
+ *  未启用语义搜索时后端直接报错，静默清空即可。 */
+async function runSemanticSearch(token: number, q: string) {
+  try {
+    const hits = await embedSearch(q);
+    if (token === indexSearchToken) {
+      semanticResults.value = hits;
+    }
+  } catch {
+    if (token === indexSearchToken) {
+      semanticResults.value = [];
+    }
+  }
+}
+
+/** 输入变化后防抖查询文档管理与图库索引（后端 name LIKE 模糊），结果并入 rows。
+ *  token 递增丢弃过期响应；查询失败静默（仅影响该来源）。 */
+function scheduleIndexSearch(q: string) {
+  window.clearTimeout(indexSearchTimer);
+  const token = ++indexSearchToken;
+  if (!q) {
+    docResults.value = [];
+    imageResults.value = [];
+    semanticResults.value = [];
+    return;
+  }
+  indexSearchTimer = window.setTimeout(async () => {
+    void runSemanticSearch(token, q);
+    try {
+      const [docPage, imagePage] = await Promise.all([
+        docsQuery({ search: q, limit: 6 }),
+        imagesQuery({ search: q, limit: 6 }),
+      ]);
+      if (token !== indexSearchToken) {
+        return;
+      }
+      docResults.value = docPage.items;
+      imageResults.value = imagePage.items;
+    } catch {
+      if (token !== indexSearchToken) {
+        return;
+      }
+      docResults.value = [];
+      imageResults.value = [];
+    }
+  }, 180);
+}
+
+watch(query, () => {
+  scheduleIndexSearch(query.value.trim());
+});
+
 /* ---------- 结果行模型 ---------- */
 
-type ResultKind = "launcher" | "app" | "tool" | "favorite" | "clipboard";
+type ResultKind = "launcher" | "app" | "tool" | "favorite" | "clipboard" | "doc" | "image";
 
 interface ResultRow {
   key: string;
@@ -66,12 +138,16 @@ interface ResultRow {
   color: string;
   /** 综合得分（score 主导，boost 按来源/频率微调） */
   rank: number;
+  /** 图片缩略图地址（img:// 协议，存在时替代文字图标） */
+  thumb?: string;
   /* 执行载荷 */
   launcherItem?: LauncherItem;
   appValue?: string;
   toolId?: string;
   favorite?: Favorite;
   clip?: ClipEntry;
+  /** 文档/图片条目的磁盘路径（回车用系统默认应用打开） */
+  filePath?: string;
 }
 
 const KIND_LABELS: Record<ResultKind, () => string> = {
@@ -80,6 +156,8 @@ const KIND_LABELS: Record<ResultKind, () => string> = {
   tool: () => t("quicksearch.kindTool"),
   favorite: () => t("quicksearch.kindFavorite"),
   clipboard: () => t("quicksearch.kindClipboard"),
+  doc: () => t("quicksearch.kindDoc"),
+  image: () => t("quicksearch.kindImage"),
 };
 
 /** 空查询默认列表：置顶/最近启动项 + 剪贴板最新 + 常用工具。 */
@@ -135,6 +213,51 @@ function clipboardRow(entry: ClipEntry): ResultRow {
     color: "#00a2ae",
     rank: 0,
     clip: entry,
+  };
+}
+
+/** 文档索引条目行（回车用系统默认应用打开）。 */
+function docRow(item: DocItemInfo): ResultRow {
+  return {
+    key: `d:${item.id}`,
+    kind: "doc",
+    title: item.name,
+    subtitle: item.path,
+    badge: (item.ext || "doc").replace(/^\./, "").slice(0, 4).toUpperCase(),
+    color: "#b37feb",
+    rank: 0,
+    filePath: item.path,
+  };
+}
+
+/** 图库条目行（有缩略图直接展示，回车用系统默认应用打开）。 */
+function imageRow(item: ImageItemInfo): ResultRow {
+  return {
+    key: `i:${item.id}`,
+    kind: "image",
+    title: item.name,
+    subtitle: item.path,
+    badge: (item.ext || "img").replace(/^\./, "").slice(0, 4).toUpperCase(),
+    color: "#f759ab",
+    rank: 0,
+    thumb: item.thumb ? imgSrc("thumb", item.id, item.mtime) : undefined,
+    filePath: item.path,
+  };
+}
+
+/** 语义命中行（标题向量余弦检索，回车用系统默认应用打开）。 */
+function semanticRow(hit: SemanticHit): ResultRow {
+  const isImage = hit.kind === "image";
+  const ext = hit.name.includes(".") ? hit.name.split(".").pop() : undefined;
+  return {
+    key: `s:${hit.kind}:${hit.item_id}`,
+    kind: isImage ? "image" : "doc",
+    title: hit.name,
+    subtitle: t("quicksearch.semanticHint", { pct: Math.round(hit.score * 100) }),
+    badge: (ext || (isImage ? "img" : "doc")).slice(0, 4).toUpperCase(),
+    color: isImage ? "#f759ab" : "#b37feb",
+    rank: hit.score * 80,
+    filePath: hit.path,
   };
 }
 
@@ -208,6 +331,38 @@ const rows = computed<ResultRow[]>(() => {
       out.push(row);
     }
   }
+  // 已索引文档（异步查询结果，回车用系统默认应用打开）
+  for (const item of docResults.value) {
+    const score = matchScore(item.name, q);
+    if (score >= 0) {
+      const row = docRow(item);
+      row.rank = score * 100 + 12;
+      out.push(row);
+    }
+  }
+  // 图库图片（异步查询结果，有缩略图直接展示）
+  for (const item of imageResults.value) {
+    const score = matchScore(item.name, q);
+    if (score >= 0) {
+      const row = imageRow(item);
+      row.rank = score * 100 + 12;
+      out.push(row);
+    }
+  }
+  // 语义命中（向量检索异步并入；与 LIKE 行按条目去重，保留分高者，缩略图沿用）
+  for (const hit of semanticResults.value) {
+    const row = semanticRow(hit);
+    const likeKey = hit.kind === "image" ? `i:${hit.item_id}` : `d:${hit.item_id}`;
+    const idx = out.findIndex((r) => r.key === likeKey);
+    if (idx >= 0) {
+      if (out[idx].rank >= row.rank) {
+        continue;
+      }
+      row.thumb = out[idx].thumb;
+      out.splice(idx, 1);
+    }
+    out.push(row);
+  }
   out.sort((a, b) => b.rank - a.rank);
   return out.slice(0, 20);
 });
@@ -267,6 +422,8 @@ async function execute(row: ResultRow) {
       } else {
         await copyToClipboard(row.clip.text);
       }
+    } else if ((row.kind === "doc" || row.kind === "image") && row.filePath) {
+      await imagesOpenPath(row.filePath);
     }
   } finally {
     await hide();
@@ -374,6 +531,8 @@ onMounted(async () => {
 
 onUnmounted(() => {
   document.removeEventListener("keydown", onDocKeydown);
+  window.clearTimeout(indexSearchTimer);
+  indexSearchToken += 1;
   unlistenShown?.();
   unlistenBlur?.();
   unlistenTheme?.();
@@ -417,7 +576,8 @@ onUnmounted(() => {
               class="inline-flex items-center justify-center w-[30px] h-[30px] rounded-lg text-white text-[13px] font-semibold shrink-0 overflow-hidden"
               :style="{ background: row.color }"
             >
-              {{ row.badge }}
+              <img v-if="row.thumb" :src="row.thumb" class="w-full h-full object-cover" alt="" draggable="false" />
+              <template v-else>{{ row.badge }}</template>
             </span>
             <span class="flex flex-col min-w-0 flex-1">
               <span class="text-[13px] leading-[1.4] text-dp-primary truncate">{{ row.title }}</span>

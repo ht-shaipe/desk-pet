@@ -443,6 +443,8 @@ fn scan_worker(app: AppHandle, dir_id: i64, root: PathBuf, full_disk: bool, canc
     );
     let state = app.state::<AppState>();
     state.image_tasks.lock().unwrap().remove(&dir_id);
+    // 索引新增/删除后触发语义向量增量对账（未启用语义搜索时空操作）
+    crate::tauri_cmds::embed_cmds::auto_reconcile_if_enabled(&app);
 }
 
 /// 缩略图生成完成事件(前端据此刷新对应网格图)。

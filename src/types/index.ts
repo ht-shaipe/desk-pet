@@ -181,6 +181,8 @@ export interface AppSettings {
   shortcut_panel?: string | null;
   /** 快捷搜索呼出全局快捷键（空串 = 禁用，null = 平台默认） */
   shortcut_search?: string | null;
+  /** 语义搜索嵌入配置（整存设置快照时透传，避免后端字段被清掉） */
+  embed?: EmbedConfig | null;
 }
 
 export type FavType = "repo" | "article" | "video" | "product" | "social" | "image" | "bookmark" | "note";
@@ -854,4 +856,59 @@ export interface AiUsageRangeResult {
   by_tool: AiUsageRow[];
   by_model: AiUsageRow[];
   by_project: AiUsageRow[];
+}
+
+/* ---------- 语义搜索 ---------- */
+
+/** 语义搜索嵌入配置（与 Rust deskpet_store::settings::EmbedConfig 对齐，snake_case） */
+export interface EmbedConfig {
+  /** "off" | "api" | "local" */
+  source: string;
+  /** 方案 A：OpenAI 兼容 /embeddings 接口地址（如 https://api.openai.com/v1） */
+  api_base_url: string;
+  api_key: string;
+  api_model: string;
+  /** 方案 B：模型下载镜像前缀，null 用官方 HuggingFace 域 */
+  download_base: string | null;
+}
+
+/** 语义搜索状态（embed_status） */
+export interface EmbedStatus {
+  source: string;
+  modelLabel: string;
+  /** 内存缓存向量条数 */
+  cached: number;
+  dims: number;
+  localModelReady: boolean;
+  backfillRunning: boolean;
+  downloadRunning: boolean;
+}
+
+/** 语义命中行（embed_search） */
+export interface SemanticHit {
+  /** "doc" | "image" */
+  kind: string;
+  item_id: number;
+  name: string;
+  path: string;
+  /** 余弦相似度 0..1 */
+  score: number;
+}
+
+/** 模型下载进度事件（embed://download-progress） */
+export interface EmbedDownloadProgress {
+  downloaded: number;
+  total: number;
+  file: string;
+  /** 结束帧：error 为 null 即成功 */
+  finished: boolean;
+  error: string | null;
+}
+
+/** 向量化进度事件（embed://backfill-progress） */
+export interface EmbedBackfillProgress {
+  done: number;
+  total: number;
+  finished: boolean;
+  error: string | null;
 }

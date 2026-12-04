@@ -6,6 +6,7 @@ pub mod cleanup_cmds;
 pub mod diff_cmds;
 pub mod docs_cmds;
 pub mod clipboard_cmds;
+pub mod embed_cmds;
 pub mod favorite_cmds;
 pub mod http_cmds;
 pub mod http_store_cmds;

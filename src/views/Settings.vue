@@ -1,11 +1,27 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
 import { open } from "@tauri-apps/plugin-dialog";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { appExit, quicksearchToggle } from "@/api/system";
 import { setShortcuts } from "@/api/settings";
+import {
+  embedBackfillCancel,
+  embedBackfillStart,
+  embedGetConfig,
+  embedLocalDownloadCancel,
+  embedLocalDownloadStart,
+  embedSetConfig,
+  embedStatus,
+} from "@/api/embed";
+import type {
+  EmbedBackfillProgress,
+  EmbedConfig,
+  EmbedDownloadProgress,
+  EmbedStatus,
+} from "@/types";
 import ShortcutRecorder from "@/components/ShortcutRecorder.vue";
 import { useConfigStore } from "@/stores/config";
 import { useUiStore } from "@/stores/ui";
@@ -202,6 +218,141 @@ async function resetShortcuts() {
     ElMessage.error(t("settings.shortcutApplyFail", { err: String(e) }));
   }
 }
+
+/* ---------- 语义搜索 ---------- */
+
+const DEFAULT_EMBED_CFG: EmbedConfig = {
+  source: "off",
+  api_base_url: "",
+  api_key: "",
+  api_model: "",
+  download_base: null,
+};
+
+const embedCfg = ref<EmbedConfig>({ ...DEFAULT_EMBED_CFG });
+const embedStat = ref<EmbedStatus | null>(null);
+const embedSaving = ref(false);
+/** 模型下载（0-100；下载中才有意义） */
+const downloadPct = ref(0);
+const downloadFile = ref("");
+const downloadRunning = ref(false);
+/** 向量化进度 */
+const backfillDone = ref(0);
+const backfillTotal = ref(0);
+const backfillRunning = ref(false);
+let embedUnlisteners: UnlistenFn[] = [];
+
+async function refreshEmbedStatus() {
+  try {
+    embedStat.value = await embedStatus();
+    downloadRunning.value = embedStat.value.downloadRunning;
+    backfillRunning.value = embedStat.value.backfillRunning;
+  } catch {
+    embedStat.value = null;
+  }
+}
+
+/** 保存语义搜索配置并立即生效（Rust 侧持久化 + 增量向量化）。 */
+async function saveEmbedConfig() {
+  embedSaving.value = true;
+  try {
+    const cfg: EmbedConfig = { ...embedCfg.value };
+    await embedSetConfig(cfg);
+    // 同步前端设置快照，防止后续整存 settings 时用旧值覆盖 Rust 侧配置
+    config.settings.embed = cfg;
+    ElMessage.success(t("settings.embedSaved"));
+    await refreshEmbedStatus();
+  } catch (e) {
+    ElMessage.error(String(e));
+  } finally {
+    embedSaving.value = false;
+  }
+}
+
+async function startModelDownload() {
+  try {
+    await embedLocalDownloadStart();
+  } catch (e) {
+    ElMessage.error(String(e));
+  }
+}
+
+async function cancelModelDownload() {
+  try {
+    await embedLocalDownloadCancel();
+  } catch {
+    // 忽略
+  }
+}
+
+async function startBackfill() {
+  try {
+    await embedBackfillStart();
+  } catch (e) {
+    ElMessage.error(String(e));
+  }
+}
+
+async function cancelBackfill() {
+  try {
+    await embedBackfillCancel();
+  } catch {
+    // 忽略
+  }
+}
+
+onMounted(async () => {
+  try {
+    embedCfg.value = { ...DEFAULT_EMBED_CFG, ...(await embedGetConfig()) };
+  } catch {
+    embedCfg.value = { ...DEFAULT_EMBED_CFG };
+  }
+  await refreshEmbedStatus();
+  embedUnlisteners.push(
+    await listen<EmbedDownloadProgress>("embed://download-progress", (e) => {
+      const p = e.payload;
+      if (p.finished) {
+        downloadRunning.value = false;
+        downloadPct.value = 0;
+        if (p.error) {
+          ElMessage.error(p.error);
+        } else {
+          ElMessage.success(t("settings.embedModelReady"));
+        }
+        void refreshEmbedStatus();
+      } else {
+        downloadRunning.value = true;
+        downloadFile.value = p.file;
+        downloadPct.value = p.total > 0 ? Math.round((p.downloaded / p.total) * 100) : 0;
+      }
+    }),
+  );
+  embedUnlisteners.push(
+    await listen<EmbedBackfillProgress>("embed://backfill-progress", (e) => {
+      const p = e.payload;
+      if (p.finished) {
+        backfillRunning.value = false;
+        if (p.error) {
+          ElMessage.error(p.error);
+        } else {
+          ElMessage.success(t("settings.embedBackfillDone"));
+        }
+        void refreshEmbedStatus();
+      } else {
+        backfillRunning.value = true;
+        backfillDone.value = p.done;
+        backfillTotal.value = p.total;
+      }
+    }),
+  );
+});
+
+onUnmounted(() => {
+  for (const fn of embedUnlisteners) {
+    fn();
+  }
+  embedUnlisteners = [];
+});
 </script>
 
 <template>
@@ -322,6 +473,102 @@ async function resetShortcuts() {
                 :model-value="config.settings.show_dock ?? true"
                 @change="(v: string | number | boolean) => config.setShowDock(Boolean(v))"
               />
+            </div>
+          </div>
+        </el-scrollbar>
+      </el-tab-pane>
+      <el-tab-pane :label="t('settings.groupSearch')" name="search">
+        <el-scrollbar class="view-scroll">
+          <div class="py-1.5 px-0.5">
+            <div class="px-2.5 py-2">
+              <div class="text-[13px] font-medium text-dp-primary">{{ t("settings.embedTitle") }}</div>
+              <div class="text-xs text-dp-tertiary mt-0.5">{{ t("settings.embedDesc") }}</div>
+            </div>
+            <div class="h-px my-1 bg-dp-divider" />
+            <div class="px-2.5 py-3">
+              <div class="text-[13px] font-medium text-dp-primary">{{ t("settings.embedSource") }}</div>
+              <el-radio-group v-model="embedCfg.source" size="small" class="mt-2">
+                <el-radio-button value="off">{{ t("settings.embedOff") }}</el-radio-button>
+                <el-radio-button value="api">{{ t("settings.embedApi") }}</el-radio-button>
+                <el-radio-button value="local">{{ t("settings.embedLocal") }}</el-radio-button>
+              </el-radio-group>
+            </div>
+            <div v-if="embedCfg.source === 'api'" class="px-2.5 pb-3 space-y-2">
+              <div>
+                <div class="text-xs text-dp-secondary mb-1">{{ t("settings.embedApiUrl") }}</div>
+                <el-input v-model="embedCfg.api_base_url" size="small" :placeholder="t('settings.embedApiUrlPh')" clearable />
+              </div>
+              <div>
+                <div class="text-xs text-dp-secondary mb-1">{{ t("settings.embedApiKey") }}</div>
+                <el-input v-model="embedCfg.api_key" size="small" type="password" show-password clearable />
+              </div>
+              <div>
+                <div class="text-xs text-dp-secondary mb-1">{{ t("settings.embedApiModel") }}</div>
+                <el-input v-model="embedCfg.api_model" size="small" placeholder="text-embedding-3-small" clearable />
+              </div>
+            </div>
+            <div v-else-if="embedCfg.source === 'local'" class="px-2.5 pb-3">
+              <div class="flex items-center gap-2">
+                <template v-if="embedStat?.localModelReady">
+                  <span class="text-xs text-dp-secondary">{{ t("settings.embedModelReadyOk") }}</span>
+                </template>
+                <template v-else-if="downloadRunning">
+                  <span class="text-xs text-dp-secondary mr-auto">
+                    {{ t("settings.embedDownloading", { pct: downloadPct }) }}
+                  </span>
+                  <el-button size="small" text @click="cancelModelDownload">
+                    {{ t("common.cancel") }}
+                  </el-button>
+                </template>
+                <template v-else>
+                  <span class="text-xs text-dp-secondary mr-auto">{{ t("settings.embedModelMissing") }}</span>
+                  <el-button size="small" @click="startModelDownload">
+                    {{ t("settings.embedDownloadBtn") }}
+                  </el-button>
+                </template>
+              </div>
+              <div v-if="downloadRunning" class="mt-2">
+                <el-progress :percentage="downloadPct" :stroke-width="6" :show-text="false" />
+              </div>
+              <div class="mt-2">
+                <div class="text-xs text-dp-secondary mb-1">{{ t("settings.embedMirror") }}</div>
+                <el-input v-model="embedCfg.download_base" size="small" :placeholder="t('settings.embedMirrorPh')" clearable />
+              </div>
+            </div>
+            <div v-if="embedCfg.source !== 'off'" class="px-2.5 py-2 flex justify-end">
+              <el-button size="small" type="primary" :loading="embedSaving" @click="saveEmbedConfig">
+                {{ t("settings.embedSave") }}
+              </el-button>
+            </div>
+            <div v-if="embedStat && embedStat.source !== 'off'" class="h-px my-1 bg-dp-divider" />
+            <div v-if="embedStat && embedStat.source !== 'off'" class="px-2.5 py-3">
+              <div class="text-[13px] font-medium text-dp-primary">{{ t("settings.embedStatusTitle") }}</div>
+              <div class="text-xs text-dp-tertiary mt-1 leading-5">
+                {{ t("settings.embedStatusInfo", { n: embedStat.cached, d: embedStat.dims }) }}
+              </div>
+              <div class="mt-2 flex items-center gap-2">
+                <template v-if="backfillRunning">
+                  <span class="text-xs text-dp-secondary mr-auto">
+                    {{ t("settings.embedBackfilling", { d: backfillDone, n: backfillTotal }) }}
+                  </span>
+                  <el-button size="small" text @click="cancelBackfill">
+                    {{ t("common.cancel") }}
+                  </el-button>
+                </template>
+                <template v-else>
+                  <span class="text-xs text-dp-tertiary mr-auto truncate max-w-[160px]">{{ embedStat.modelLabel }}</span>
+                  <el-button size="small" @click="startBackfill">
+                    {{ t("settings.embedBackfillNow") }}
+                  </el-button>
+                </template>
+              </div>
+              <div v-if="backfillRunning && backfillTotal > 0" class="mt-2">
+                <el-progress
+                  :percentage="Math.round((backfillDone / backfillTotal) * 100)"
+                  :stroke-width="6"
+                  :show-text="false"
+                />
+              </div>
             </div>
           </div>
         </el-scrollbar>

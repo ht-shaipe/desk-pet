@@ -51,6 +51,20 @@ pub struct McpServerConfig {
     pub enabled: Option<bool>,
 }
 
+/// 语义搜索嵌入配置（快捷搜索的文档/图片标题向量检索）。
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct EmbedConfig {
+    /// "off" | "api" | "local"
+    pub source: String,
+    /// 方案 A：OpenAI 兼容 /embeddings 接口
+    pub api_base_url: String,
+    pub api_key: String,
+    pub api_model: String,
+    /// 方案 B：本地模型下载镜像前缀，None 用官方 HuggingFace 域
+    #[serde(default)]
+    pub download_base: Option<String>,
+}
+
 /// 应用设置（settings.json）。
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct AppSettings {
@@ -125,6 +139,9 @@ pub struct AppSettings {
     /// MCP 服务器配置列表（AI 对话可调用的外部工具来源）
     #[serde(default)]
     pub mcp_servers: Vec<McpServerConfig>,
+    /// 语义搜索嵌入配置（快捷搜索标题向量检索）
+    #[serde(default)]
+    pub embed: Option<EmbedConfig>,
     /// 悬浮监控条是否显示（主窗口启动时据此自动恢复）
     #[serde(default)]
     pub monitor_bar_open: Option<bool>,
@@ -184,6 +201,7 @@ impl Default for AppSettings {
             pet_clock: None,
             pet_ai_usage: None,
             mcp_servers: Vec::new(),
+            embed: None,
             monitor_bar_open: None,
             monitor_bar_click_through: None,
             monitor_bar_cpu: None,

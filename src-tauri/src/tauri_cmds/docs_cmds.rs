@@ -286,6 +286,8 @@ fn docs_scan_worker(app: AppHandle, dir_id: i64, root: PathBuf, cancel: Arc<Atom
     );
     let state = app.state::<AppState>();
     state.doc_tasks.lock().unwrap().remove(&dir_id);
+    // 索引新增/删除后触发语义向量增量对账（未启用语义搜索时空操作）
+    crate::tauri_cmds::embed_cmds::auto_reconcile_if_enabled(&app);
 }
 
 fn mtime_secs(meta: &fs::Metadata) -> u64 {
