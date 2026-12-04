@@ -188,6 +188,7 @@ Desk Pet 是**单进程、多 WebView 窗口**的 Tauri 2 应用：
 | `deskpet-store` | 否 | SQLite 持久化、设置读写、旧数据迁移、头像、图库 / 文档 / AI 用量数据层 |
 | `deskpet-os` | 否 | 应用启动、快捷操作、剪贴板、文件落盘、图片压缩 / 水印、系统监控、设备信息、macOS 菜单栏 / 窗口圆角 |
 | `deskpet-disk` | 否 | 磁盘扫描、分配大小计量、分类、删除护栏、treemap 布局、insights |
+| `deskpet-embed` | 否 | 语义搜索：WordPiece 分词、candle CPU 推理（bge-small-zh）、OpenAI 兼容 `/embeddings`、模型按需下载、向量对账 / 余弦检索 |
 | `channel-client` | 否 | gRPC 双向流客户端；proto 副本 + 已提交的生成代码，构建不依赖 protoc |
 
 > 业务逻辑下沉到不依赖 Tauri 的 crate，是这套工程能写单元测试与集成测试的关键。

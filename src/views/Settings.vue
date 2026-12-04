@@ -271,7 +271,15 @@ async function saveEmbedConfig() {
 
 async function startModelDownload() {
   try {
-    await embedLocalDownloadStart();
+    const r = await embedLocalDownloadStart();
+    // 命令返回即已受理：立即切下载中状态，不等首个进度事件，避免无反馈期间被重复点击
+    downloadRunning.value = true;
+    downloadPct.value = 0;
+    if (r.started) {
+      ElMessage.success(t("settings.embedDownloadStarted"));
+    } else {
+      ElMessage.info(t("settings.embedDownloadAlreadyRunning"));
+    }
   } catch (e) {
     ElMessage.error(String(e));
   }
@@ -508,32 +516,40 @@ onUnmounted(() => {
               </div>
             </div>
             <div v-else-if="embedCfg.source === 'local'" class="px-2.5 pb-3">
-              <div class="flex items-center gap-2">
-                <template v-if="embedStat?.localModelReady">
+              <template v-if="embedStat?.localModelReady">
+                <div class="flex items-center gap-2">
                   <span class="text-xs text-dp-secondary">{{ t("settings.embedModelReadyOk") }}</span>
-                </template>
-                <template v-else-if="downloadRunning">
-                  <span class="text-xs text-dp-secondary mr-auto">
-                    {{ t("settings.embedDownloading", { pct: downloadPct }) }}
-                  </span>
-                  <el-button size="small" text @click="cancelModelDownload">
-                    {{ t("common.cancel") }}
-                  </el-button>
-                </template>
-                <template v-else>
-                  <span class="text-xs text-dp-secondary mr-auto">{{ t("settings.embedModelMissing") }}</span>
-                  <el-button size="small" @click="startModelDownload">
-                    {{ t("settings.embedDownloadBtn") }}
-                  </el-button>
-                </template>
-              </div>
-              <div v-if="downloadRunning" class="mt-2">
-                <el-progress :percentage="downloadPct" :stroke-width="6" :show-text="false" />
-              </div>
-              <div class="mt-2">
-                <div class="text-xs text-dp-secondary mb-1">{{ t("settings.embedMirror") }}</div>
-                <el-input v-model="embedCfg.download_base" size="small" :placeholder="t('settings.embedMirrorPh')" clearable />
-              </div>
+                </div>
+                <div class="mt-1.5">
+                  <div class="text-xs text-dp-secondary mb-0.5">{{ t("settings.embedModelPath") }}</div>
+                  <div class="text-xs text-dp-tertiary break-all leading-5">{{ embedStat?.localModelDir ?? "-" }}</div>
+                </div>
+              </template>
+              <template v-else>
+                <div class="flex items-center gap-2">
+                  <template v-if="downloadRunning">
+                    <span class="text-xs text-dp-secondary mr-auto">
+                      {{ t("settings.embedDownloading", { pct: downloadPct }) }}
+                    </span>
+                    <el-button size="small" text @click="cancelModelDownload">
+                      {{ t("common.cancel") }}
+                    </el-button>
+                  </template>
+                  <template v-else>
+                    <span class="text-xs text-dp-secondary mr-auto">{{ t("settings.embedModelMissing") }}</span>
+                    <el-button size="small" @click="startModelDownload">
+                      {{ t("settings.embedDownloadBtn") }}
+                    </el-button>
+                  </template>
+                </div>
+                <div v-if="downloadRunning" class="mt-2">
+                  <el-progress :percentage="downloadPct" :stroke-width="6" :show-text="false" />
+                </div>
+                <div class="mt-2">
+                  <div class="text-xs text-dp-secondary mb-1">{{ t("settings.embedMirror") }}</div>
+                  <el-input v-model="embedCfg.download_base" size="small" :placeholder="t('settings.embedMirrorPh')" clearable />
+                </div>
+              </template>
             </div>
             <div v-if="embedCfg.source !== 'off'" class="px-2.5 py-2 flex justify-end">
               <el-button size="small" type="primary" :loading="embedSaving" @click="saveEmbedConfig">

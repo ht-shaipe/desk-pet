@@ -81,6 +81,13 @@ struct DownloadProgressDto {
     error: Option<String>,
 }
 
+/// 下载启动结果（`embed_local_download_start`）：started=false 表示已有下载在进行中。
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct DownloadStartDto {
+    pub started: bool,
+}
+
 /// 向量化进度（`embed://backfill-progress`）。
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -102,6 +109,8 @@ pub struct EmbedStatusDto {
     pub dims: u32,
     /// 本地模型文件是否已下载齐全
     pub local_model_ready: bool,
+    /// 本地模型文件目录（app data/models/bge-small-zh-v1.5，路径不可得为 None）
+    pub local_model_dir: Option<String>,
     pub backfill_running: bool,
     pub download_running: bool,
 }
@@ -238,26 +247,41 @@ pub fn embed_status(app: AppHandle) -> EmbedStatusDto {
         cached,
         dims,
         local_model_ready,
+        local_model_dir: local_model_dir(&app)
+            .ok()
+            .map(|p| p.to_string_lossy().into_owned()),
         backfill_running: running(&state.embed_backfill),
         download_running: running(&state.embed_download),
     }
 }
 
-/// 启动本地模型下载（已在下载中时静默忽略），进度经
+/// 启动本地模型下载（已在下载中时返回 started=false），进度经
 /// `embed://download-progress` 广播；完成后重置模型缓存并自动向量化。
+/// 线程启动即发一帧 0 进度事件，前端无需等待首次网络探测即可切到下载中状态。
 #[tauri::command]
-pub fn embed_local_download_start(app: AppHandle) -> Result<(), String> {
+pub fn embed_local_download_start(app: AppHandle) -> Result<DownloadStartDto, String> {
     {
         let state = app.state::<AppState>();
         let mut guard = state.embed_download.lock().map_err(|e| e.to_string())?;
         if let Some(prev) = guard.as_ref() {
             if !prev.load(Ordering::Relaxed) {
-                return Ok(());
+                return Ok(DownloadStartDto { started: false });
             }
         }
         *guard = Some(Arc::new(AtomicBool::new(false)));
     }
     std::thread::spawn(move || {
+        // 立即广播首帧（下载中，0 进度）：UI 即时反馈，不等 HEAD 探测
+        let _ = app.emit(
+            "embed://download-progress",
+            DownloadProgressDto {
+                downloaded: 0,
+                total: 0,
+                file: String::new(),
+                finished: false,
+                error: None,
+            },
+        );
         let result: std::result::Result<(), String> = (|| {
             let dir = local_model_dir(&app)?;
             let config = current_config(&app)?;
@@ -314,7 +338,7 @@ pub fn embed_local_download_start(app: AppHandle) -> Result<(), String> {
             auto_reconcile_if_enabled(&app);
         }
     });
-    Ok(())
+    Ok(DownloadStartDto { started: true })
 }
 
 /// 取消本地模型下载（已下载完整的文件保留，下次续传）。

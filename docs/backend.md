@@ -361,8 +361,8 @@ workspace 根 `Cargo.toml` 对 release 开启 `lto = true`、`codegen-units = 1`
 | --- | --- | --- | --- |
 | `embed_get_config` | — | `EmbedConfig` | 读取嵌入配置（未配置返回全默认） |
 | `embed_set_config` | `config` | `Result<(), String>` | 校验（`api` 必填地址与模型名）→ 持久化 → 切换缓存标签并从库重建 → 自动增量向量化 |
-| `embed_status` | — | `EmbedStatusDto` | 来源、模型标签、缓存条数 / 维度、本地模型是否就绪、下载 / 向量化进行中 |
-| `embed_local_download_start` | — | `Result<(), String>` | 后台下载 bge-small-zh-v1.5（已在下载中静默忽略）；完成重置模型句柄并自动向量化 |
+| `embed_status` | — | `EmbedStatusDto` | 来源、模型标签、缓存条数 / 维度、本地模型是否就绪及目录、下载 / 向量化进行中 |
+| `embed_local_download_start` | — | `Result<{ started: bool }, String>` | 后台下载 bge-small-zh-v1.5；已在下载中返回 `started=false`，线程启动即广播首帧 0 进度事件；完成重置模型句柄并自动向量化 |
 | `embed_local_download_cancel` | — | `()` | 取消下载（已完整文件保留，下次续传） |
 | `embed_backfill_start` | — | `Result<(), String>` | 手动触发一轮全量对账（设置页「立即向量化」） |
 | `embed_backfill_cancel` | — | `()` | 取消向量化（已完成批次保留） |

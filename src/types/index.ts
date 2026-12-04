@@ -880,6 +880,8 @@ export interface EmbedStatus {
   cached: number;
   dims: number;
   localModelReady: boolean;
+  /** 本地模型文件目录（app data/models/bge-small-zh-v1.5） */
+  localModelDir: string | null;
   backfillRunning: boolean;
   downloadRunning: boolean;
 }
@@ -893,6 +895,12 @@ export interface SemanticHit {
   path: string;
   /** 余弦相似度 0..1 */
   score: number;
+}
+
+/** 模型下载启动结果（embed_local_download_start） */
+export interface EmbedDownloadStartResult {
+  /** 本次是否真正发起新下载（false = 已有下载进行中） */
+  started: boolean;
 }
 
 /** 模型下载进度事件（embed://download-progress） */
