@@ -536,6 +536,8 @@ const mcpServers = computed<McpServerConfig[]>(() => config.settings.mcp_servers
 const mcpConnectedIds = ref<Set<string>>(new Set());
 const mcpConnectingId = ref<string | null>(null);
 const mcpEditing = ref<McpServerConfig | null>(null);
+/** 表单态（添加/编辑）与列表态切换；关闭弹窗重新打开时回到列表态 */
+const mcpFormVisible = ref(false);
 const mcpForm = ref({
   name: "",
   transport: "stdio" as "stdio" | "http",
@@ -547,6 +549,7 @@ const mcpForm = ref({
 
 watch(showMcp, (open) => {
   if (open) {
+    mcpFormVisible.value = false;
     void refreshMcpStatus();
   }
 });
@@ -580,6 +583,7 @@ function mcpStatusText(server: McpServerConfig): string {
 function openMcpAdd() {
   mcpEditing.value = null;
   mcpForm.value = { name: "", transport: "stdio", command: "", args: "", env: "", url: "" };
+  mcpFormVisible.value = true;
 }
 
 function openMcpEdit(server: McpServerConfig) {
@@ -594,6 +598,13 @@ function openMcpEdit(server: McpServerConfig) {
       .join("\n"),
     url: server.url ?? "",
   };
+  mcpFormVisible.value = true;
+}
+
+/** 关闭表单回到列表态。 */
+function closeMcpForm() {
+  mcpFormVisible.value = false;
+  mcpEditing.value = null;
 }
 
 /** 环境变量文本（每行 KEY=value）解析为对象。 */
@@ -629,10 +640,11 @@ async function saveMcpServer() {
   if (mcpEditing.value) {
     await config.updateMcpServer({ ...payload, id: mcpEditing.value.id, enabled: mcpEditing.value.enabled ?? true });
     ElMessage.success(t("common.saved"));
+    closeMcpForm();
   } else {
     const id = await config.addMcpServer(payload);
     ElMessage.success(t("common.added"));
-    openMcpAdd();
+    closeMcpForm();
     // 新增后立即尝试连接，让用户马上看到状态
     void connectMcp(id);
   }
@@ -682,7 +694,7 @@ async function removeMcpServer(server: McpServerConfig) {
   void disconnectMcp(server.id);
   await config.removeMcpServer(server.id);
   if (mcpEditing.value?.id === server.id) {
-    openMcpAdd();
+    closeMcpForm();
   }
 }
 
@@ -973,61 +985,73 @@ function fillVortex() {
     <!-- MCP 服务器管理：列表 + 添加/编辑表单 -->
     <el-dialog
       v-model="showMcp"
-      :title="t('chat.mcpManager')"
-      width="340px"
+      :title="
+        mcpFormVisible ? (mcpEditing ? t('chat.mcpEditServer') : t('chat.mcpAddServer')) : t('chat.mcpManager')
+      "
+      width="400px"
       class="max-w-[calc(100vw-24px)] [&_.el-dialog\_\_body]:pt-3"
       append-to-body
     >
       <el-scrollbar class="dp-scroll pr-1">
-        <div class="mb-1 text-[11px] font-semibold text-dp-secondary">{{ t("chat.mcpMyServers") }}</div>
-        <el-scrollbar max-height="150px" class="pr-1">
-          <div
-            v-for="s in mcpServers"
-            :key="s.id"
-            class="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-dp-btn-bg"
-          >
-            <span
-              class="w-2 h-2 rounded-full shrink-0"
-              :class="mcpStatus(s) === 'connected' ? 'bg-[#67c23a]' : mcpStatus(s) === 'connecting' ? 'bg-dp-accent animate-pulse' : 'bg-dp-divider'"
-              :title="mcpStatusText(s)"
-            />
-            <div class="flex flex-col min-w-0 mr-auto">
-              <span class="overflow-hidden text-ellipsis whitespace-nowrap text-[13px] text-dp-primary">
-                {{ s.name }}
-                <span class="text-[10px] text-dp-tertiary">({{ s.transport === "http" ? "HTTP" : "stdio" }})</span>
-              </span>
-              <span class="overflow-hidden text-ellipsis whitespace-nowrap text-[11px] text-dp-muted">
-                {{ s.transport === "http" ? s.url : s.command }}
-              </span>
-            </div>
-            <div class="inline-flex items-center shrink-0 gap-1 [&_.el-button+_.el-button]:ml-0.5">
-              <el-switch
-                size="small"
-                :model-value="s.enabled ?? true"
-                :title="t('chat.mcpEnabled')"
-                @change="(v: string | number | boolean) => toggleMcpEnabled(s, Boolean(v))"
-              />
-              <el-button
-                v-if="mcpStatus(s) !== 'connected'"
-                size="small"
-                text
-                type="primary"
-                :loading="mcpConnectingId === s.id"
-                @click="connectMcp(s.id)"
-              >
-                {{ t("chat.mcpConnect") }}
-              </el-button>
-              <el-button v-else size="small" text @click="disconnectMcp(s.id)">
-                {{ t("chat.mcpDisconnect") }}
-              </el-button>
-              <el-button size="small" text :icon="Edit" @click="openMcpEdit(s)" />
-              <el-button size="small" text :icon="Delete" @click="removeMcpServer(s)" />
-            </div>
+        <!-- 列表态：服务器卡片 + 头部添加入口 -->
+        <template v-if="!mcpFormVisible">
+          <div class="mb-1 flex items-center justify-between">
+            <span class="text-[11px] font-semibold text-dp-secondary">{{ t("chat.mcpMyServers") }}</span>
+            <el-button size="small" text type="primary" :icon="Plus" @click="openMcpAdd">
+              {{ t("chat.mcpAddServer") }}
+            </el-button>
           </div>
-          <el-empty v-if="mcpServers.length === 0" :description="t('chat.mcpEmpty')" :image-size="50" />
-        </el-scrollbar>
-        <el-divider class="my-3" />
+          <el-scrollbar max-height="240px" class="pr-1">
+            <div
+              v-for="s in mcpServers"
+              :key="s.id"
+              class="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-dp-btn-bg"
+              :class="{ 'opacity-55': !(s.enabled ?? true) }"
+            >
+              <span
+                class="w-2 h-2 rounded-full shrink-0"
+                :class="mcpStatus(s) === 'connected' ? 'bg-[#67c23a]' : mcpStatus(s) === 'connecting' ? 'bg-dp-accent animate-pulse' : 'bg-dp-divider'"
+                :title="mcpStatusText(s)"
+              />
+              <div class="flex flex-col min-w-0 mr-auto">
+                <span class="overflow-hidden text-ellipsis whitespace-nowrap text-[13px] text-dp-primary">
+                  {{ s.name }}
+                  <span class="text-[10px] text-dp-tertiary">({{ s.transport === "http" ? "HTTP" : "stdio" }})</span>
+                </span>
+                <span class="overflow-hidden text-ellipsis whitespace-nowrap text-[11px] text-dp-muted">
+                  {{ s.transport === "http" ? s.url : s.command }}
+                </span>
+              </div>
+              <div class="inline-flex items-center shrink-0 gap-1 [&_.el-button+_.el-button]:ml-0.5">
+                <el-switch
+                  size="small"
+                  :model-value="s.enabled ?? true"
+                  :title="t('chat.mcpEnabled')"
+                  @change="(v: string | number | boolean) => toggleMcpEnabled(s, Boolean(v))"
+                />
+                <el-button
+                  v-if="mcpStatus(s) !== 'connected'"
+                  size="small"
+                  text
+                  type="primary"
+                  :loading="mcpConnectingId === s.id"
+                  @click="connectMcp(s.id)"
+                >
+                  {{ t("chat.mcpConnect") }}
+                </el-button>
+                <el-button v-else size="small" text @click="disconnectMcp(s.id)">
+                  {{ t("chat.mcpDisconnect") }}
+                </el-button>
+                <el-button size="small" text :icon="Edit" @click="openMcpEdit(s)" />
+                <el-button size="small" text :icon="Delete" @click="removeMcpServer(s)" />
+              </div>
+            </div>
+            <el-empty v-if="mcpServers.length === 0" :description="t('chat.mcpEmpty')" :image-size="50" />
+          </el-scrollbar>
+        </template>
+        <!-- 表单态：添加 / 编辑 -->
         <el-form
+          v-else
           label-width="62px"
           class="[&_.el-form-item]:mb-2.5 [&_.el-form-item]:items-center [&_.el-form-item\_\_label]:p-0 [&_.el-form-item\_\_label]:pr-2 [&_.el-form-item\_\_label]:text-[12px] [&_.el-form-item\_\_label]:font-medium [&_.el-form-item\_\_label]:leading-none [&_.el-form-item\_\_label]:text-dp-secondary"
           @submit.prevent
@@ -1061,7 +1085,7 @@ function fillVortex() {
             <el-input v-model="mcpForm.url" :placeholder="t('chat.mcpUrlPh')" clearable />
           </el-form-item>
           <div class="flex justify-end gap-2">
-            <el-button size="small" @click="openMcpAdd">{{ t("chat.newForm") }}</el-button>
+            <el-button size="small" @click="closeMcpForm">{{ t("common.cancel") }}</el-button>
             <el-button size="small" type="primary" @click="saveMcpServer">
               {{ t("common.confirm") }}
             </el-button>

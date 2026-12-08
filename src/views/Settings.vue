@@ -23,6 +23,7 @@ import type {
   EmbedStatus,
 } from "@/types";
 import ShortcutRecorder from "@/components/ShortcutRecorder.vue";
+import McpServerSettings from "@/components/settings/McpServerSettings.vue";
 import { useConfigStore } from "@/stores/config";
 import { useUiStore } from "@/stores/ui";
 import { useUpdater } from "@/composables/useUpdater";
@@ -586,6 +587,9 @@ onUnmounted(() => {
                 />
               </div>
             </div>
+            <!-- 内置 MCP 服务端开关（AI 客户端只读查询系统状态） -->
+            <div class="h-px my-1 bg-dp-divider" />
+            <McpServerSettings />
           </div>
         </el-scrollbar>
       </el-tab-pane>
@@ -659,16 +663,6 @@ onUnmounted(() => {
               <el-switch
                 :model-value="config.settings.pet_clock ?? true"
                 @change="(v: string | number | boolean) => config.setPetClock(Boolean(v))"
-              />
-            </div>
-            <div class="flex items-center gap-3 py-3 px-2.5 rounded-[10px] transition-[background] duration-150 ease-[ease] hover:bg-dp-hover-bg">
-              <div class="mr-auto">
-                <div class="text-[13px] font-medium text-dp-primary">{{ t("settings.petAiUsage") }}</div>
-                <div class="text-xs text-dp-tertiary mt-0.5">{{ t("settings.petAiUsageDesc") }}</div>
-              </div>
-              <el-switch
-                :model-value="config.settings.pet_ai_usage === true"
-                @change="(v: string | number | boolean) => config.setPetAiUsage(Boolean(v))"
               />
             </div>
           </div>

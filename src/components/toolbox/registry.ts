@@ -1,6 +1,6 @@
 import type { Component } from "vue";
 import { defineAsyncComponent } from "vue";
-import { Coin, Crop, Connection, Cpu, Delete, Document, Lock, MagicStick, Postcard, ScaleToOriginal, Switch } from "@element-plus/icons-vue";
+import { Crop, Connection, Cpu, Delete, Document, Key, Link, MagicStick, Postcard, Switch, FolderOpened } from "@element-plus/icons-vue";
 
 /** 工具箱内一个工具的注册信息。 */
 export interface ToolboxTool {
@@ -31,18 +31,11 @@ export const TOOLBOX_TOOLS: ToolboxTool[] = [
     component: defineAsyncComponent(() => import("./tools/QrTool.vue")),
   },
   {
-    id: "base64",
-    titleKey: "toolbox.tools.base64.title",
-    descKey: "toolbox.tools.base64.desc",
-    icon: ScaleToOriginal,
-    component: defineAsyncComponent(() => import("./tools/Base64Tool.vue")),
-  },
-  {
-    id: "des",
-    titleKey: "toolbox.tools.des.title",
-    descKey: "toolbox.tools.des.desc",
-    icon: Lock,
-    component: defineAsyncComponent(() => import("./tools/DesTool.vue")),
+    id: "codec",
+    titleKey: "toolbox.tools.codec.title",
+    descKey: "toolbox.tools.codec.desc",
+    icon: Key,
+    component: defineAsyncComponent(() => import("./tools/CodecTool.vue")),
   },
   {
     id: "imgcompress",
@@ -80,6 +73,20 @@ export const TOOLBOX_TOOLS: ToolboxTool[] = [
     component: defineAsyncComponent(() => import("./tools/MonitorTool.vue")),
   },
   {
+    id: "filelock",
+    titleKey: "toolbox.tools.filelock.title",
+    descKey: "toolbox.tools.filelock.desc",
+    icon: FolderOpened,
+    component: defineAsyncComponent(() => import("./tools/FileLockTool.vue")),
+  },
+  {
+    id: "port",
+    titleKey: "toolbox.tools.port.title",
+    descKey: "toolbox.tools.port.desc",
+    icon: Link,
+    component: defineAsyncComponent(() => import("./tools/PortTool.vue")),
+  },
+  {
     id: "textdiff",
     titleKey: "toolbox.tools.textdiff.title",
     descKey: "toolbox.tools.textdiff.desc",
@@ -92,12 +99,5 @@ export const TOOLBOX_TOOLS: ToolboxTool[] = [
     descKey: "toolbox.tools.formatter.desc",
     icon: MagicStick,
     component: defineAsyncComponent(() => import("./tools/FormatterTool.vue")),
-  },
-  {
-    id: "aiusage",
-    titleKey: "toolbox.tools.aiusage.title",
-    descKey: "toolbox.tools.aiusage.desc",
-    icon: Coin,
-    component: defineAsyncComponent(() => import("./tools/AiUsageTool.vue")),
   },
 ];

@@ -3,10 +3,10 @@ import { currentMonitor, getCurrentWindow } from "@tauri-apps/api/window";
 import { PhysicalPosition, PhysicalSize } from "@tauri-apps/api/dpi";
 
 export const PET_SIZE = 72;
-export const PANEL_WIDTH = 388;
-export const PANEL_HEIGHT = 588;
-const MIN_PANEL_WIDTH = 300;
-const MIN_PANEL_HEIGHT = 420;
+export const PANEL_WIDTH = 460;
+export const PANEL_HEIGHT = 600;
+const MIN_PANEL_WIDTH = 460;
+const MIN_PANEL_HEIGHT = 600;
 
 const SPRITE_MIN = 32;
 const SPRITE_MAX = 96;
@@ -319,8 +319,15 @@ export async function expandWindow(): Promise<void> {
   const pos = await win.outerPosition();
   savedPetPos = { x: pos.x, y: pos.y };
 
-  const w = savedPanelSize?.width ?? Math.round(PANEL_WIDTH * sf);
-  const h = savedPanelSize?.height ?? Math.round(PANEL_HEIGHT * sf);
+  // 恢复上次尺寸时钳制到当前最小值（旧存档可能小于新下限，避免依赖系统 clamp）
+  const w = Math.max(
+    savedPanelSize?.width ?? Math.round(PANEL_WIDTH * sf),
+    Math.round(MIN_PANEL_WIDTH * sf)
+  );
+  const h = Math.max(
+    savedPanelSize?.height ?? Math.round(PANEL_HEIGHT * sf),
+    Math.round(MIN_PANEL_HEIGHT * sf)
+  );
   let x = pos.x;
   let y = pos.y;
 

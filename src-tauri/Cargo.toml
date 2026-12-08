@@ -4,12 +4,18 @@ version = "0.1.39"
 description = "Desk Pet 桌面精灵：可拖拽的置顶桌面宠物，内置应用启动器与实用小工具"
 authors = ["shaipe"]
 edition = "2024"
+default-run = "desk-pet"
 
 [lib]
 # The `_lib` suffix may seem redundant but is necessary
 # to make the lib name unique and wouldn't conflict with the bin name.
 name = "desk_pet_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
+
+# MCP 服务端独立二进制：AI 客户端作为 stdio MCP server 拉起（设置页「AI 访问」）
+[[bin]]
+name = "desk-pet-mcp"
+path = "src/bin/mcp_server.rs"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

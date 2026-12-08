@@ -224,32 +224,17 @@ onMounted(async () => {
 
 <template>
   <div class="view-root">
-    <div class="flex mb-2.5">
-      <div class="flex gap-1">
-        <button
-          class="text-xs px-3 py-1 rounded-full cursor-pointer transition-all duration-150 ease-[ease]"
-          :class="
-            mode === 'generate'
-              ? 'border-dp-accent bg-dp-accent text-white'
-              : 'border-dp-card-border bg-dp-card-bg text-dp-muted'
-          "
-          @click="mode = 'generate'"
-        >
+    <!-- 模式切换（生成 / 解析）传送到工具箱标题栏右端（与左端标题两端展示） -->
+    <Teleport to="#toolbox-toolbar-extra">
+      <el-radio-group v-model="mode" size="small">
+        <el-radio-button value="generate">
           {{ t("toolbox.tools.qr.generate") }}
-        </button>
-        <button
-          class="text-xs px-3 py-1 rounded-full cursor-pointer transition-all duration-150 ease-[ease]"
-          :class="
-            mode === 'parse'
-              ? 'border-dp-accent bg-dp-accent text-white'
-              : 'border-dp-card-border bg-dp-card-bg text-dp-muted'
-          "
-          @click="mode = 'parse'"
-        >
+        </el-radio-button>
+        <el-radio-button value="parse">
           {{ t("toolbox.tools.qr.parse") }}
-        </button>
-      </div>
-    </div>
+        </el-radio-button>
+      </el-radio-group>
+    </Teleport>
 
     <el-scrollbar v-if="mode === 'generate'" class="view-scroll">
       <el-input

@@ -59,6 +59,6 @@ uno 与 EP 的规则常为同优先级，uno 必须后加载才能在冲突时�
 
 ## 其他约定
 
-- 面板窗口小（388×588，最小 300×420），macOS 为主平台；字号/间距多用任意值（`text-[10.5px]` 等）。
+- 面板窗口（460×600，展开态最小 460×600，自绘 resize 手柄），macOS 为主平台；字号/间距多用任意值（`text-[10.5px]` 等）。
 - 对话框/提示用 Element Plus（ElMessage/ElMessageBox/ElDialog）。
 - Tauri 命令需在 `src-tauri/src/lib.rs` 注册；新权限在 `src-tauri/capabilities/` 声明。

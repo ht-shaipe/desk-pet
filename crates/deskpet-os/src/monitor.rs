@@ -70,6 +70,16 @@ pub struct AppMemory {
     pub bundle: Option<String>,
 }
 
+/// 按应用聚合后的 CPU 占用（%）。同一 `.app` 包内进程合并统计。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppCpu {
+    pub name: String,
+    pub cpu: f32,
+    /// `.app` 包路径；非应用进程为 `None`
+    pub bundle: Option<String>,
+}
+
 /// 有状态采样器：跨两次 `sample` 保存内部计数，
 /// 用于计算 CPU 使用率与网络速率（两者都需要相邻两次采样的差值）。
 pub struct Monitor {
@@ -175,6 +185,61 @@ impl Monitor {
             })
             .collect();
         list.sort_by(|a, b| b.memory.cmp(&a.memory).then_with(|| a.name.cmp(&b.name)));
+        list.truncate(limit);
+        list
+    }
+
+    /// 按应用聚合 CPU 占用（%），返回占用最高的 `limit` 项。
+    /// 聚合模式与 `app_memory_top` 相同（`.app` 包合并、proc: 前缀聚合非应用进程），
+    /// 过滤 <0.5% 的碎片进程。
+    pub fn app_cpu_top(&mut self, limit: usize) -> Vec<AppCpu> {
+        // 进程 CPU 使用率是相邻两次刷新的差值：首次刷新只建立基线（全 0），
+        // 间隔 MINIMUM_CPU_UPDATE_INTERVAL 再刷新一次才有有效读数（与 sample_cpu 的补齐等待同理）
+        self.sys.refresh_processes(ProcessesToUpdate::All, true);
+        std::thread::sleep(MINIMUM_CPU_UPDATE_INTERVAL);
+        self.sys.refresh_processes(ProcessesToUpdate::All, true);
+        // 先拷贝出进程信息，避免聚合过程中再次借用 self.sys
+        let procs: Vec<(String, f32, Option<PathBuf>)> = self
+            .sys
+            .processes()
+            .values()
+            .map(|p| {
+                (
+                    p.name().to_string_lossy().into_owned(),
+                    p.cpu_usage(),
+                    p.exe().map(Path::to_path_buf),
+                )
+            })
+            .collect();
+
+        let mut groups: HashMap<String, (String, f32, Option<PathBuf>)> = HashMap::new();
+        for (name, cpu, exe) in procs {
+            let bundle = exe.as_deref().and_then(app_bundle);
+            let key = bundle
+                .as_ref()
+                .map(|b| b.to_string_lossy().into_owned())
+                .unwrap_or_else(|| format!("proc:{name}"));
+            let display = match &bundle {
+                Some(b) => self.app_display_name(b),
+                None => name,
+            };
+            let entry = groups
+                .entry(key)
+                .or_insert_with(|| (display, 0.0, bundle));
+            entry.1 += cpu;
+        }
+
+        let mut list: Vec<AppCpu> = groups
+            .into_values()
+            .filter(|(_, cpu, _)| *cpu >= 0.5)
+            .map(|(name, cpu, bundle)| AppCpu {
+                name,
+                // 多进程应用聚合后可能超过 100%（多核满载），钳制为总容量百分比
+                cpu: clamp_percent(cpu),
+                bundle: bundle.map(|b| b.to_string_lossy().into_owned()),
+            })
+            .collect();
+        list.sort_by(|a, b| b.cpu.total_cmp(&a.cpu).then_with(|| a.name.cmp(&b.name)));
         list.truncate(limit);
         list
     }
@@ -403,5 +468,17 @@ mod tests {
     fn terminate_unknown_bundle_is_noop() {
         let mut monitor = Monitor::new();
         assert!(!monitor.app_terminate("/definitely/not/exist.app"));
+    }
+
+    #[test]
+    fn app_cpu_top_reports_bounded_values() {
+        let mut monitor = Monitor::new();
+        let top = monitor.app_cpu_top(5);
+        // CI 环境进程可能很少，不硬断言非空，只校验条目数与数值范围
+        assert!(top.len() <= 5, "返回条目数不应超过 limit");
+        assert!(
+            top.iter().all(|a| (0.0..=100.0).contains(&a.cpu)),
+            "每个应用的 CPU 占用应在 0-100：{top:?}"
+        );
     }
 }

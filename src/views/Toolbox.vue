@@ -54,20 +54,29 @@ watch(
 <template>
   <div class="view-root">
     <div class="view-toolbar">
-      <el-button
+      <!-- 左：返回 + 标题 -->
+      <div class="flex min-w-0 flex-1 items-center gap-2">
+        <el-button
+          v-if="activeTool"
+          size="small"
+          text
+          :icon="ArrowLeft"
+          @click="activeId = null"
+        >
+          {{ t("toolbox.back") }}
+        </el-button>
+        <span class="toolbar-title pl-2">
+          {{ activeTool ? t(activeTool.titleKey) : t("toolbox.title") }}
+        </span>
+      </div>
+      <!-- 中：工具详情可通过 Teleport 挂载切换控件（如系统监控 实时/历史） -->
+      <span id="toolbox-toolbar-center" class="flex min-w-0 flex-1 items-center justify-center" />
+      <!-- 右：工具详情可通过 Teleport 补充的紧凑信息/操作（如磁盘占用、暂停按钮） -->
+      <span
         v-if="activeTool"
-        size="small"
-        text
-        :icon="ArrowLeft"
-        @click="activeId = null"
-      >
-        {{ t("toolbox.back") }}
-      </el-button>
-      <span class="toolbar-title pl-2">
-        {{ activeTool ? t(activeTool.titleKey) : t("toolbox.title") }}
-      </span>
-      <!-- 工具详情组件可通过 Teleport 往标题右侧补充紧凑信息（如磁盘占用） -->
-      <span v-if="activeTool" id="toolbox-toolbar-extra" class="flex min-w-0 items-center gap-1.5 pr-2.5" />
+        id="toolbox-toolbar-extra"
+        class="flex min-w-0 flex-1 items-center justify-end gap-1.5 pr-2.5"
+      />
     </div>
 
     <!-- 首页：工具卡片列表 -->

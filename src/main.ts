@@ -6,6 +6,7 @@ import "element-plus/dist/index.css";
 import "element-plus/theme-chalk/dark/css-vars.css";
 import "virtual:uno.css";
 import App from "./App.vue";
+import { installDictationPolyfill } from "./lib/dictation";
 import { shiftToastsDown } from "./lib/toast";
 import "./styles/main.css";
 
@@ -15,6 +16,9 @@ document.addEventListener("contextmenu", (event) => event.preventDefault(), { ca
 
 // ElMessage 默认贴顶会压住宠物/标题区，统一注入下移偏移（详见 lib/toast.ts）
 shiftToastsDown();
+
+// macOS 系统听写在 WKWebView 中以"整句 keydown"注入，默认插入不可靠，兜底手动插入
+installDictationPolyfill();
 
 // 分析/更新/资料库/接口请求窗口复用主入口（index.html?view=analyzer|updater|images|docs|http），
 // 条件挂载独立根组件，不初始化宠物/剪贴板/托盘逻辑；
@@ -39,9 +43,9 @@ async function bootstrap() {
                   ? (await import("./FloatingMonitorApp.vue")).default
                   : view === "statuspop"
                     ? (await import("./StatusPopoverApp.vue")).default
-                    : view === "quicksearch"
-                      ? (await import("./QuickSearchApp.vue")).default
-                      : view === "uninstall"
+                  : view === "quicksearch"
+                    ? (await import("./QuickSearchApp.vue")).default
+                    : view === "uninstall"
                         ? (await import("./UninstallApp.vue")).default
                         : App;
   createApp(Root).use(createPinia()).use(i18n).use(ElementPlus).mount("#app");

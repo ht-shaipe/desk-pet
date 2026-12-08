@@ -6,10 +6,14 @@ import { Monitor, VideoPause, VideoPlay } from "@element-plus/icons-vue";
 import { monitorSample, monitorbarToggle } from "@/api/monitor";
 import { useConfigStore } from "@/stores/config";
 import { fmtBytes, fmtRate, levelOf } from "@/lib/monitorFormat";
+import HistoryPanel from "./monitor/HistoryPanel.vue";
 import type { MonitorSample } from "@/types";
 
 const { t } = useI18n();
 const config = useConfigStore();
+
+/** 工具内页签：实时 / 历史（历史数据来自后台采样器）。 */
+const tab = ref<"realtime" | "history">("realtime");
 
 const paused = ref(false);
 const loaded = ref(false);
@@ -144,22 +148,37 @@ onBeforeUnmount(() => stopPolling());
 
 <template>
   <div class="view-root">
-    <!-- 暂停/继续传送到工具箱标题栏右侧 -->
-    <Teleport to="#toolbox-toolbar-extra">
-      <span v-if="paused" class="text-[10px] text-dp-tertiary">
-        {{ t("toolbox.tools.monitor.paused") }}
-      </span>
-      <el-button
-        size="small"
-        text
-        class="!px-1.5"
-        :icon="paused ? VideoPlay : VideoPause"
-        @click="togglePause"
-      >
-        {{ t(paused ? "toolbox.tools.monitor.resume" : "toolbox.tools.monitor.pause") }}
-      </el-button>
+    <!-- 暂停/继续传送到工具箱标题栏中部（仅实时页） -->
+    <Teleport to="#toolbox-toolbar-center">
+      <template v-if="tab === 'realtime'">
+        <span v-if="paused" class="text-[10px] text-dp-tertiary">
+          {{ t("toolbox.tools.monitor.paused") }}
+        </span>
+        <el-button
+          size="small"
+          text
+          class="!px-1.5"
+          :icon="paused ? VideoPlay : VideoPause"
+          @click="togglePause"
+        >
+          {{ t(paused ? "toolbox.tools.monitor.resume" : "toolbox.tools.monitor.pause") }}
+        </el-button>
+      </template>
     </Teleport>
 
+    <!-- 页签（实时 / 历史）传送到工具箱标题栏右端（与左端标题两端展示） -->
+    <Teleport to="#toolbox-toolbar-extra">
+      <el-radio-group size="small" :model-value="tab" @change="(v: string | number | boolean) => (tab = v as 'realtime' | 'history')">
+        <el-radio-button value="realtime">
+          {{ t("toolbox.tools.monitor.tabRealtime") }}
+        </el-radio-button>
+        <el-radio-button value="history">
+          {{ t("toolbox.tools.monitor.tabHistory") }}
+        </el-radio-button>
+      </el-radio-group>
+    </Teleport>
+
+    <template v-if="tab === 'realtime'">
     <el-scrollbar class="view-scroll">
       <div class="px-2.5 pb-2">
         <!-- 处理器 -->
@@ -395,5 +414,7 @@ onBeforeUnmount(() => stopPolling());
         </section>
       </div>
     </el-scrollbar>
+    </template>
+    <HistoryPanel v-else class="min-h-0 flex-1" />
   </div>
 </template>

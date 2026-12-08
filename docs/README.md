@@ -14,6 +14,9 @@
 | [backend.md](backend.md) | Rust 开发者 | workspace crate 职责、全部 Tauri 命令、事件、SQLite 表、后台任务、外部协议 |
 | [release.md](release.md) | 发布负责人 | Makefile 发布、CI job、签名密钥、更新器、hub 上传、回滚 |
 | [clipboard-sync-api.md](clipboard-sync-api.md) | 服务端 / 同步开发者 | 剪贴板云同步接口契约、表结构、去重与软删除逻辑 |
+| [roadmap.md](roadmap.md) | 所有人 | 进行中 / 计划中 / 已完成的功能路线图 |
+| [../changelog/zh-CN.md](../changelog/zh-CN.md)、[../changelog/en-US.md](../changelog/en-US.md) | 所有用户 | 版本变更记录（Keep a Changelog 风格，双语） |
+| [../PRIVACY.md](../PRIVACY.md) | 所有用户 | 隐私政策：数据存储位置、各功能数据处理、第三方服务、数据删除（中英双语） |
 | [index.html](index.html) | 外部访问者 | 产品展示页（静态站点） |
 
 ## 推荐阅读路径

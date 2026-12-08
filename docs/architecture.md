@@ -19,7 +19,7 @@ Desk Pet 是**单进程、多 WebView 窗口**的 Tauri 2 应用：
 │  │            dialog / updater / process / global-shortcut          │
 │  ├─ invoke_handler: tauri_cmds::*                                   │
 │  ├─ img:// 自定义协议（图库缩略图 / 原图）                          │
-│  └─ setup: Store / AppState / 托盘 / 剪贴板轮询 / AI 用量 / MCP      │
+│  └─ setup: Store / AppState / 托盘 / 剪贴板轮询 / MCP                  │
 └───────────────┬───────────────────────────────┬─────────────────────┘
                 │ IPC (invoke/event)            │ HTTP / SSE / gRPC
 ┌───────────────▼───────────────────┐   ┌───────▼─────────────────────┐
@@ -49,8 +49,8 @@ Desk Pet 是**单进程、多 WebView 窗口**的 Tauri 2 应用：
 
 | 形态 | 尺寸 | 关键行为 |
 | --- | --- | --- |
-| 折叠（精灵） | `petWindowSize(sprite)`，最小 72 | 不可缩放；单击展开；拖拽移动；下方可显示时钟 / AI 用量 |
-| 展开（面板） | 默认 388×588，最小 300×420 | 可缩放；记住用户手动调整的尺寸；超出屏幕时自动钳制 |
+| 折叠（精灵） | `petWindowSize(sprite)`，最小 72 | 不可缩放；单击展开；拖拽移动；下方可显示时钟 |
+| 展开（面板） | 默认 460×600，最小 460×600 | 可缩放；记住用户手动调整的尺寸；超出屏幕时自动钳制 |
 
 几何控制集中在 `src/lib/windowCtl.ts`：
 
@@ -108,7 +108,7 @@ Desk Pet 是**单进程、多 WebView 窗口**的 Tauri 2 应用：
 ### 3.1 Rust 侧（`src-tauri/src/lib.rs`）
 
 1. 注册插件：单实例、通知、HTTP、自启动、文件对话框、更新器、进程。
-2. 注册全部 Tauri 命令（140 个，清单见 [backend.md](backend.md)）。
+2. 注册全部 Tauri 命令（157 个，清单见 [backend.md](backend.md)）。
 3. 注册 `img://` 异步协议：在主线程回调中只取 URI，实际解码 / 读盘丢到阻塞线程池。
 4. `setup`：
    1. 解析并创建应用数据目录；
@@ -121,11 +121,11 @@ Desk Pet 是**单进程、多 WebView 窗口**的 Tauri 2 应用：
    7. 强制隐藏 `notify` 窗口；
    8. 创建托盘；
     9. 启动剪贴板轮询线程；
-    10. 启动 AI 用量后台轮询（每 5 分钟增量扫描）；
-    11. 静默连接启用的 MCP 服务器；
-    12. 启动废纸篓轮询线程（每 3 秒，发现新移入 `.app` 弹卸载提示窗）；
-    13. 监听 `i18n://locale-changed` 与 `app://name-changed` 重建托盘；
-    14. 按设置注册全局快捷键（面板显隐 + 快捷搜索，`shortcut_cmds::apply_shortcuts`，失败只记日志）。
+    10. 静默连接启用的 MCP 服务器；
+    11. 启动废纸篓轮询线程（每 3 秒，发现新移入 `.app` 弹卸载提示窗）；
+    12. 监听 `i18n://locale-changed` 与 `app://name-changed` 重建托盘；
+    13. 按设置注册全局快捷键（面板显隐 + 快捷搜索，`shortcut_cmds::apply_shortcuts`，失败只记日志）；
+    14. 启动历史性能采样线程（`history::start_sampler`，每 30 秒写 SQLite，30 天保留）。
 5. `run` 进入事件循环。
 
 ### 3.2 前端主窗口（`src/App.vue`）
@@ -162,7 +162,7 @@ Desk Pet 是**单进程、多 WebView 窗口**的 Tauri 2 应用：
 | `src/components/toolbox/` | 工具注册表与工具组件 | 新工具只需改 `registry.ts` + `tools/` + i18n |
 | `src/components/pet/` | 精灵渲染、拖拽、时钟 / 徽标 | 位置与尺寸由 `windowCtl` 驱动 |
 | `src/components/layout/` | 面板容器、标签导航、头部拖动 | 标签切换只改 `ui.activeView` |
-| `src/stores/` | Pinia 状态 | 配置、剪贴板、收藏、启动器、番茄钟、AI 用量、UI |
+| `src/stores/` | Pinia 状态 | 配置、剪贴板、收藏、启动器、番茄钟、UI |
 | `src/composables/` | 有副作用的组合逻辑 | 云同步、gRPC 通道、拖拽、更新器 |
 | `src/api/` | `invoke` / HTTP / 事件封装 | 命名与 Rust 命令一一对应，统一返回类型化 Promise |
 | `src/lib/` | 纯逻辑与基础设施 | 窗口控制、主题、stash 格式、AI 工具、日志、toast |
@@ -176,7 +176,9 @@ Desk Pet 是**单进程、多 WebView 窗口**的 Tauri 2 应用：
 | `src-tauri/src/tauri_cmds/` | 按域拆分的命令薄壳 |
 | `src-tauri/src/channel.rs` | gRPC 长连接运行时：Hello、心跳、重连、任务、推送 |
 | `src-tauri/src/mcp.rs` | MCP 客户端：连接、工具缓存、调用、断开 |
-| `src-tauri/src/ai_usage.rs` | Claude Code / Codex CLI / OpenCode 日志增量解析 |
+| `src-tauri/src/history.rs` | 历史性能采样线程：每 30s 采样写库、顺带清理 30 天前超期数据 |
+| `src-tauri/src/mcp_server.rs` | 内置 MCP stdio 服务端协议（JSON-RPC 2.0，`handle_line` 纯函数可测） |
+| `src-tauri/src/bin/mcp_server.rs` | `desk-pet-mcp` 二进制入口：设置页「AI 接入」，AI 客户端 stdio 拉起 |
 | `src-tauri/src/tray.rs` | 托盘菜单、显隐、国际化重建 |
 | `src-tauri/src/state.rs` | `AppState`：Store、剪贴板缓存、通道、MCP、任务取消标志、监控采样器 |
 | `src-tauri/src/paths.rs` | 应用数据目录解析与创建 |
@@ -185,7 +187,7 @@ Desk Pet 是**单进程、多 WebView 窗口**的 Tauri 2 应用：
 
 | crate | 依赖 Tauri | 职责 |
 | --- | --- | --- |
-| `deskpet-store` | 否 | SQLite 持久化、设置读写、旧数据迁移、头像、图库 / 文档 / AI 用量数据层 |
+| `deskpet-store` | 否 | SQLite 持久化、设置读写、旧数据迁移、头像、图库 / 文档数据层 |
 | `deskpet-os` | 否 | 应用启动、快捷操作、剪贴板、文件落盘、图片压缩 / 水印、系统监控、设备信息、macOS 菜单栏 / 窗口圆角 |
 | `deskpet-disk` | 否 | 磁盘扫描、分配大小计量、分类、删除护栏、treemap 布局、insights |
 | `deskpet-embed` | 否 | 语义搜索：WordPiece 分词、candle CPU 推理（bge-small-zh）、OpenAI 兼容 `/embeddings`、模型按需下载、向量对账 / 余弦检索 |
@@ -215,7 +217,7 @@ pub struct AppState {
 - **主线程只做窗口操作**：`WebviewWindowBuilder`、`set_dock_visibility` 等通过
   `app.run_on_main_thread` 调度；CPU 采样、图片解码、文件扫描走 `spawn_blocking`。
 - **取消标志**：长任务（图库扫描、去重、文档扫描）写入 `AtomicBool`，命令侧 `*_task_cancel` 置位。
-- **序号守卫**：前端对可能乱序返回的请求（AI 用量、监控采样、删除计划）使用递增序号丢弃过期响应。
+- **序号守卫**：前端对可能乱序返回的请求（监控采样、删除计划）使用递增序号丢弃过期响应。
 
 ## 6. 事件
 
@@ -224,7 +226,6 @@ Rust → 前端的 Tauri 事件按域命名，前端在对应 store / 根组件�
 | 事件 | 方向 | 载荷 / 用途 |
 | --- | --- | --- |
 | `clipboard://changed` | Rust → 全部窗口 | 剪贴板历史变化，前端刷新列表 |
-| `ai_usage://updated` | Rust → 主窗口 | AI 用量扫描完成，刷新徽标 / 工具页 |
 | `docs://scan-progress` | Rust → docs | 文档扫描进度 |
 | `images://scan-progress` | Rust → images | 图库扫描进度 |
 | `images://thumb-ready` | Rust → images | 单张缩略图生成完成 |
@@ -347,6 +348,31 @@ Rust → 前端的 Tauri 事件按域命名，前端在对应 store / 根组件�
 2. `tree-sitter` 按语言解析并做语法高亮，输出 token 类型；
 3. 返回 `rows`（每行的 old/new 行号与 segments）+ 增删统计，前端只负责渲染。
 
+### 7.7 历史性能采样与回溯
+
+采样端：`lib.rs` setup 启动 `history::start_sampler` 独立线程。线程内自建 `Monitor` 实例
+（与 `AppState` 里命令共用的实例隔离，避免两处采样互相触发 CPU 刷新最小间隔等待）：
+
+1. 每 30 秒 `deskpet-os` 采样系统快照 + Top 5 应用内存，JSON 序列化后写 SQLite `metric_sample`
+   （`ts_ms` 主键，`INSERT OR REPLACE`）；
+2. 写入后顺带 `DELETE` 30 天前超期数据；任一步失败只记日志，循环不退出。
+
+查询端：`history_query` 超过 300 点时按桶聚合降采样（avg/max）；前端 `HistoryPanel` 手写
+SVG 渲染 CPU / 内存 / 网络三张趋势图；`history_apps_at` 取点击时刻 ±60s 内最近一条快照，
+还原「当时谁在忙」的应用内存排行。
+
+### 7.8 内置 MCP 服务端
+
+设置页「AI 接入」开启后，AI 客户端（Claude Desktop / Cursor 等）以 stdio 拉起 `desk-pet-mcp`：
+
+1. 二进制启动即读 `settings.json`，未开启则输出提示并以 0 退出（客户端侧表现为空应答而非崩溃）；
+2. 行分隔的 JSON-RPC 2.0：`initialize` 握手 → `tools/list`（4 只读工具：`monitor_sample` /
+   `app_memory_top` / `app_cpu_top` / `disk_usage`）→ `tools/call` 返回 text content；
+3. 全部工具只读，不做任何写操作；协议核心 `handle_line` 纯函数化，单测覆盖握手 / 清单 /
+   调用 / 错误码（`-32601` / `-32700` / `-32603`）。
+
+与 `mcp.rs`（MCP 客户端，连接外部 MCP 服务器供 AI 对话调用）互为两端，二者独立。
+
 ## 8. 外部协议
 
 | 协议 | 位置 | 说明 |
@@ -356,6 +382,7 @@ Rust → 前端的 Tauri 事件按域命名，前端在对应 store / 根组件�
 | 剪贴板同步 | `src/composables/useClipboardCloud.ts` | `/api/cms/clipboard/*`，裸 token，仅文本 |
 | 实时通道 | `src-tauri/src/channel.rs` | gRPC `channel.v1.ChannelService/Open`，双向流 |
 | MCP | `src-tauri/src/mcp.rs` | `rmcp` 0.8，stdio 子进程 / Streamable HTTP |
+| 内置 MCP 服务端 | `src-tauri/src/mcp_server.rs` + `bin/mcp_server.rs` | `desk-pet-mcp` stdio 二进制，手写 JSON-RPC 2.0，4 只读工具 |
 | 自动更新 | `tauri.conf.json` + `useUpdater.ts` | `tauri-plugin-updater`，签名校验 |
 | 发布上传 | `.github/workflows/hub-upload.yml` | `POST /api/core/release/upload`，multipart |
 

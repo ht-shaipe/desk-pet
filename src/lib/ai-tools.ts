@@ -262,7 +262,7 @@ const BUILTIN_TOOLS: AiTool[] = [
         clipboard: "剪贴板",
         stash: "收藏",
         toolbox: "工具箱",
-        chat: "AI 助手",
+        chat: "AI 接入",
         account: "账户",
         settings: "设置",
       };

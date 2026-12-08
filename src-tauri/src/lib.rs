@@ -1,7 +1,7 @@
-mod ai_usage;
-mod ai_usage_pricing;
 mod channel;
+mod history;
 mod mcp;
+pub mod mcp_server;
 mod paths;
 mod state;
 mod tauri_cmds;
@@ -160,8 +160,9 @@ pub fn run() {
             tauri_cmds::uninstall_cmds::uninstall_current,
             tauri_cmds::uninstall_cmds::uninstall_clean,
             tauri_cmds::uninstall_cmds::uninstall_close,
-            tauri_cmds::ai_usage_cmds::ai_usage_refresh,
-            tauri_cmds::ai_usage_cmds::ai_usage_query,
+            tauri_cmds::net_tools_cmds::port_scan_parse,
+            tauri_cmds::net_tools_cmds::port_scan_single,
+            tauri_cmds::net_tools_cmds::port_scan_local_ip,
             tauri_cmds::embed_cmds::embed_get_config,
             tauri_cmds::embed_cmds::embed_set_config,
             tauri_cmds::embed_cmds::embed_status,
@@ -170,6 +171,14 @@ pub fn run() {
             tauri_cmds::embed_cmds::embed_backfill_start,
             tauri_cmds::embed_cmds::embed_backfill_cancel,
             tauri_cmds::embed_cmds::embed_search,
+            tauri_cmds::history_cmds::history_query,
+            tauri_cmds::history_cmds::history_apps_at,
+            tauri_cmds::net_tools_cmds::file_lock_holders,
+            tauri_cmds::net_tools_cmds::port_connections,
+            tauri_cmds::net_tools_cmds::process_terminate,
+            tauri_cmds::net_tools_cmds::app_cpu_top,
+            tauri_cmds::mcp_server_cmds::mcp_builtin_status,
+            tauri_cmds::mcp_server_cmds::mcp_builtin_set_enabled,
         ])
         // img:// 图片数据源:缩略图与原图按 id 反查 DB,配合 WebView immutable 缓存。
         // 异步注册:协议回调在主线程触发,解码/读盘必须丢到阻塞线程池,否则卡死整个界面
@@ -234,12 +243,12 @@ pub fn run() {
             tauri_cmds::clipboard_cmds::start_poll(handle.clone());
             // 废纸篓轮询：检测新移入的 .app 并弹出卸载残留提示
             tauri_cmds::uninstall_cmds::start_trash_watcher(handle.clone());
-            // AI 编程用量：后台每 5 分钟增量扫描本地日志（无日志目录时为空操作）
-            tauri_cmds::ai_usage_cmds::start_poll(handle.clone());
             // MCP：静默连接启用的外部服务器（失败只记日志）
             mcp::connect_enabled_at_startup(handle);
             // 语义搜索：预热标题向量缓存与本地模型句柄（只读库，不联网嵌入）
             tauri_cmds::embed_cmds::startup_prewarm(handle.clone());
+            // 历史性能采样：每 30s 入库一条，供监控工具「历史」页回溯查询
+            history::start_sampler(handle.clone());
 
             // 界面语言切换时重建托盘菜单
             let h = handle.clone();

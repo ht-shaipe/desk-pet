@@ -8,7 +8,7 @@
 ```text
 Cargo.toml                 # workspace 根：统一依赖版本 + release profile
 crates/
-  deskpet-store/           # SQLite、设置、迁移、头像、图库 / 文档 / AI 用量数据层（不依赖 Tauri）
+  deskpet-store/           # SQLite、设置、迁移、头像、图库 / 文档数据层（不依赖 Tauri）
   deskpet-os/              # 应用启动、快捷操作、剪贴板、文件、图片、监控、菜单栏、窗口圆角
   deskpet-disk/            # 磁盘扫描、大小计量、分类、删除护栏、treemap、insights
   channel-client/          # gRPC 双向流客户端（proto 副本 + 已提交生成代码）
@@ -19,8 +19,6 @@ src-tauri/
   src/paths.rs             # 应用数据目录
   src/channel.rs           # gRPC 通道运行时
   src/mcp.rs               # MCP 客户端
-  src/ai_usage.rs          # Claude Code / Codex CLI / OpenCode 日志增量解析
-  src/ai_usage_pricing.rs  # 模型价格表与成本估算
   src/tray.rs              # 托盘菜单
 ```
 
@@ -28,7 +26,7 @@ src-tauri/
 
 | crate | 关键模块 | 职责 |
 | --- | --- | --- |
-| `deskpet-store` | `store.rs`、`settings.rs`、`avatar.rs`、`gallery.rs`、`docs.rs`、`ai_usage.rs`、`opencode.rs` | 打开 SQLite（WAL）、建表 / 补列 / 迁移、设置读写、头像落盘、图库 / 文档 / 用量查询 |
+| `deskpet-store` | `store.rs`、`settings.rs`、`avatar.rs`、`gallery.rs`、`docs.rs`、`opencode.rs` | 打开 SQLite（WAL）、建表 / 补列 / 迁移、设置读写、头像落盘、图库 / 文档查询 |
 | `deskpet-os` | `apps.rs`、`launch.rs`、`actions.rs`、`clipboard.rs`、`files.rs`、`icons.rs`、`imaging.rs`、`watermark.rs`、`monitor.rs`、`menubar.rs`、`window.rs`、`pointer.rs`、`device.rs`、`http.rs`、`template.rs`、`proc.rs`、`smc.rs`、`disk.rs`、`animation.rs` | 系统集成与可独立测试的文件 / 图片 / 采样 / HTTP（共享 Cookie jar、SSE）逻辑 |
 | `deskpet-disk` | `scan.rs`、`size.rs`、`classify.rs`、`tree.rs`、`removal.rs`、`treemap.rs`、`insights.rs`、`space.rs`、`pool.rs`、`uninstall.rs` | 扫描、硬链接去重、分类、风险与删除护栏、treemap 布局、应用卸载残留扫描 / 清理 |
 | `deskpet-embed` | `tokenizer.rs`、`model.rs`、`api.rs`、`download.rs`、`pipeline.rs` | 语义搜索：WordPiece 分词、candle CPU 推理（bge-small-zh-v1.5）、OpenAI 兼容 `/embeddings`、模型按需下载、向量缓存与对账 / 余弦检索 |
@@ -251,17 +249,7 @@ workspace 根 `Cargo.toml` 对 release 开启 `lto = true`、`codegen-units = 1`
 
 `sections` 为 `{ cpu, mem, net }`，与悬浮条共用同一组开关。
 
-### 3.13 AI 用量（`ai_usage_cmds.rs`）
-
-| 命令 | 参数 | 返回 | 说明 |
-| --- | --- | --- | --- |
-| `ai_usage_refresh` | — | `u64` | 增量扫描 Claude Code / Codex CLI / OpenCode 日志，返回新增事件数 |
-| `ai_usage_query` | `from_ms`、`to_ms` | `AiUsageRangeResult` | 聚合 totals / by_tool / by_model / by_project，含估算成本 |
-
-`AiUsageRangeResult.has_any` 区分「未检测到日志」与「该时段无用量」。任一模型缺价时，相关成本为 `null`，
-前端显示 `—`。
-
-### 3.14 实时通道（`channel_cmds.rs`）
+### 3.13 实时通道（`channel_cmds.rs`）
 
 | 命令 | 参数 | 返回 | 说明 |
 | --- | --- | --- | --- |
@@ -273,7 +261,7 @@ workspace 根 `Cargo.toml` 对 release 开启 `lto = true`、`codegen-units = 1`
 
 `channel_start` 首次生成并持久化 `device_id`；`save_settings` 不会覆盖它。
 
-### 3.15 MCP（`mcp_cmds.rs`）
+### 3.14 MCP（`mcp_cmds.rs`）
 
 | 命令 | 参数 | 返回 | 说明 |
 | --- | --- | --- | --- |
@@ -283,7 +271,7 @@ workspace 根 `Cargo.toml` 对 release 开启 `lto = true`、`codegen-units = 1`
 | `mcp_call_tool` | `server_id`、`tool`、`arguments` | `Value` | `arguments` 为 JSON 对象字符串 |
 | `mcp_server_status` | — | `Vec<String>` | 已连接服务器 id |
 
-### 3.16 文本对比与窗口（`diff_cmds.rs`、`textdiff_cmds.rs`、`http_cmds.rs`、`updater_cmds.rs`）
+### 3.15 文本对比与窗口（`diff_cmds.rs`、`textdiff_cmds.rs`、`http_cmds.rs`、`updater_cmds.rs`）
 
 | 命令 | 参数 | 返回 | 说明 |
 | --- | --- | --- | --- |
@@ -294,7 +282,7 @@ workspace 根 `Cargo.toml` 对 release 开启 `lto = true`、`codegen-units = 1`
 
 `language` 为 `null`、`"plain"` 或未知值时按纯文本处理。
 
-### 3.17 快捷搜索与全局快捷键（`quicksearch_cmds.rs`、`shortcut_cmds.rs`）
+### 3.16 快捷搜索与全局快捷键（`quicksearch_cmds.rs`、`shortcut_cmds.rs`）
 
 | 命令 | 参数 | 返回 | 说明 |
 | --- | --- | --- | --- |
@@ -310,7 +298,7 @@ workspace 根 `Cargo.toml` 对 release 开启 `lto = true`、`codegen-units = 1`
 呼出时定位到光标所在显示器顶部约 18% 处居中，macOS 先 `activate_app` 再 `show` + `set_focus`
 （否则后台应用抢不到键盘焦点），随后定向发 `quicksearch://shown`。
 
-### 3.18 接口请求存储（`http_store_cmds.rs`）
+### 3.17 接口请求存储（`http_store_cmds.rs`）
 
 `http` 窗口的收藏 / 历史 / 环境 / Cookie / SSE 持久化与流式命令（请求发送本体在 §3.7 的 `http_request`）。
 
@@ -336,7 +324,7 @@ workspace 根 `Cargo.toml` 对 release 开启 `lto = true`、`codegen-units = 1`
 
 启用环境的变量在发送时注入请求（`active_env_vars`），等价于环境变量模板展开。
 
-### 3.19 卸载提示（`uninstall_cmds.rs`）
+### 3.18 卸载提示（`uninstall_cmds.rs`）
 
 后台线程每 3 秒轮询 `~/.Trash`（启动时已存在的 `.app` 为基线，不提示）；发现新移入的 `.app`
 弹出 `uninstall` 提示窗（348 × 430，右上角、不抢焦点）列出关联残留，确认后逐项移入废纸篓。
@@ -351,7 +339,7 @@ workspace 根 `Cargo.toml` 对 release 开启 `lto = true`、`codegen-units = 1`
 
 `UninstallCleanOutcome` 为 `{ removed, freed }`。
 
-### 3.20 语义搜索（`embed_cmds.rs`）
+### 3.19 语义搜索（`embed_cmds.rs`）
 
 快捷搜索的标题向量检索。嵌入来源由 `settings.json` 的 `embed.source` 决定（`off` / `api` / `local`），
 向量持久化在 `title_vector` 表（按模型标签隔离），检索走内存缓存余弦。核心逻辑在
@@ -373,6 +361,52 @@ workspace 根 `Cargo.toml` 对 release 开启 `lto = true`、`codegen-units = 1`
 （`auto_reconcile_if_enabled`，未启用时空操作；进行中记 retry 标志结束后补跑）。
 启动时 `startup_prewarm` 只加载本地模型句柄与既有缓存，**不发起嵌入请求**。
 
+### 3.20 历史性能（`history_cmds.rs`）
+
+工具箱「系统监控 → 历史」页的回溯查询。采样由后台线程写入 SQLite（见 [7. 后台任务](#7-后台任务)），
+存储层在 `crates/deskpet-store/src/metrics.rs`（桶降采样、±60s 快照对齐）。
+
+| 命令 | 参数 | 返回 | 说明 |
+| --- | --- | --- | --- |
+| `history_query` | `range`（`1h` / `6h` / `24h` / `7d` / `30d`） | `HistoryQueryResult` | 窗口 `[now-range, now]` 内采样点；超 300 点自动桶聚合降采样（avg/max），含覆盖时长与点数 |
+| `history_apps_at` | `ts_ms` | `Vec<AppMemory>` | `ts_ms ±60s` 内最近一条采样的 Top 应用内存快照（点击图表时刻查「当时谁在忙」） |
+
+### 3.21 系统能力工具（`net_tools_cmds.rs`）
+
+文件占用与端口工具的后端，核心封装在 `crates/deskpet-os/src/lsof.rs`（lsof 解析 + 进程结束护栏）
+与 `crates/deskpet-os/src/portscan.rs`（IP 范围 / 端口列表解析 + TCP connect 扫描 + 解析上限护栏）。
+
+| 命令 | 参数 | 返回 | 说明 |
+| --- | --- | --- | --- |
+| `file_lock_holders` | `path` | `Vec<FileHolder>` | `lsof -n -F pcn` 查占用进程（pid / 进程名 / 命令）；无占用返回空数组 |
+| `port_connections` | `port` | `Vec<PortConnection>` | `lsof -nP -iTCP:<port> -F pcnPTn` 查监听与连接（本/远程地址、连接状态、进程）；无则空 |
+| `process_terminate` | `pid` | `()` | SIGTERM 温和结束进程；拒绝 `pid ≤ 1` 与 Desk Pet 自身，非法 pid 报错 |
+| `app_cpu_top` | `limit?` | `Vec<AppCpu>` | 按应用聚合的 CPU 占用 Top（默认 10，双 refresh 保证非零），监控页「实时」用 |
+| `port_scan_parse` | `ipRange`、`portsStr` | `Vec<PortScanTarget>` | 校验并展开扫描目标（IP × 端口）；上限 IP 4096 / 端口 1024 / 目标总数 8192 |
+| `port_scan_single` | `ip`、`port`、`timeoutMs` | `PortScanItem` | 单目标 TCP connect 扫描（超时下限 50ms）；前端并发 32 调度以支持进度与停止 |
+| `port_scan_local_ip` | — | `String` | 本机出口 IPv4（UDP connect 默认路由探测），扫描页默认网段预填 |
+
+### 3.22 内置 MCP 服务端（`mcp_server_cmds.rs`）
+
+设置页「AI 接入」区块：把 Desk Pet 的只读系统能力以 stdio MCP 服务端暴露给 AI 客户端
+（Claude Desktop / Cursor 等）。协议实现在 `src-tauri/src/mcp_server.rs`（手写 JSON-RPC 2.0 over
+stdio，未引入 MCP SDK），独立二进制 `desk-pet-mcp`（`src-tauri/src/bin/mcp_server.rs`，
+`Cargo.toml [[bin]]`）。与 [3.14](#314-mcp-mcp_cmdsrs) 的 MCP **客户端**（`mcp_cmds.rs`）互为两端。
+
+| 命令 | 参数 | 返回 | 说明 |
+| --- | --- | --- | --- |
+| `mcp_builtin_status` | — | `McpBuiltinStatus` | 是否启用 + 二进制绝对路径；找不到二进制时 `binary_found = false` |
+| `mcp_builtin_set_enabled` | `enabled` | `()` | 校验后写 `settings.json` 的 `mcp_server_enabled` |
+
+`desk-pet-mcp` 暴露 4 个只读工具：`monitor_sample`（系统快照）、`app_memory_top`（内存 Top）、
+`app_cpu_top`（CPU Top）、`disk_usage`（磁盘卷空间）。行为约定：
+
+- 关闭态：启动即输出中文提示并以 `exit 0` 退出（AI 客户端侧表现为空应答而非崩溃）；
+- `initialize` 握手返回 `serverInfo` 与 `capabilities.tools`；`tools/list` 返回清单；`tools/call`
+  返回 `text` content；
+- 错误码：未知方法 `-32601`、JSON 解析失败 `-32700`、工具执行失败 `-32603`；
+- 协议核心 `handle_line` 为纯函数，单测覆盖握手 / 清单 / 调用 / 错误路径。
+
 ## 4. 事件
 
 Tauri 事件清单。定向事件用 `emit_to("<label>")`，其余为广播；个别事件由前端发出（见「触发」列）。
@@ -380,7 +414,6 @@ Tauri 事件清单。定向事件用 `emit_to("<label>")`，其余为广播；�
 | 事件 | 目标 | 载荷 | 触发 |
 | --- | --- | --- | --- |
 | `clipboard://changed` | 全部 | `()` | 剪贴板新增 / 删除 / 合并后 |
-| `ai_usage://updated` | 全部 | `number`（新增事件数） | 每 5 分钟后台扫描有增量 |
 | `docs://scan-progress` | `docs` | `{ dirId, scanned, added, updated, removed, done }` | 文档扫描每 20 条 + 结束 |
 | `images://scan-progress` | `images` | `{ dirId, scanned, added, updated, removed, thumbsDone, thumbsTotal, done }` | 索引每 20 条、缩略图每 4 张 |
 | `images://thumb-ready` | `images` | `{ id }` | 单张缩略图生成完成 |
@@ -456,15 +489,14 @@ Tauri 事件清单。定向事件用 `emit_to("<label>")`，其余为广播；�
 | `doc_dir` | 文档目录 | 自增 `id`、`path` UNIQUE、`added_at`、`last_scan_at` |
 | `doc_item` | 文档条目 | 自增 `id`、`dir_id`、`path` UNIQUE、`name`、`ext`、`size`、`mtime`、`added_at` |
 | `title_vector` | 语义搜索标题向量 | 复合主键 `(kind, item_id)`、`dims`、`vec`（小端 f32 BLOB）、`embed_model`（来源标签隔离）、`title_hash`（blake3 改名检测） |
-| `ai_usage_event` | AI 用量事件 | 自增 `id`、`tool`、`ts`、`model`、`project`、`input_tokens`、`output_tokens`、`cache_read`、`cache_write`、`cost_usd`、`dedup_key` UNIQUE |
-| `ai_usage_file_state` | 日志增量状态 | 主键 `(path, tool)`、`size`、`mtime`、`parsed_lines`、`last_*` |
 | `http_saved` | 接口请求收藏 | `id` PK、`group_name`、`name`、`spec`、`sort`、`pinned`、`create_time`、`update_time`；索引 `(group_name, sort)` |
 | `http_history` | 请求历史 | `id` PK、`method`、`url`、`spec`、`status`、`duration_ms`、`create_time`；索引 `create_time` |
 | `http_env` | 接口环境变量集 | `id` PK、`name`、`vars`（JSON 数组）、`is_active`、`sort` |
 | `http_response` | 历史响应体 | `id` PK、`spec_key`、`method`、`url`、`status`、`duration_ms`、`content_type`、`body`、`create_time`；索引 `(spec_key, create_time)` |
+| `metric_sample` | 历史性能采样 | `ts_ms` PK（毫秒时间戳）、`cpu`、`mem_used` / `mem_total`、`net_up` / `net_down`、`cpu_temp`、`fan_rpm`、`top_apps`（Top 应用内存 JSON 快照，解析失败按空处理） |
 
 索引：`image_item(taken_at DESC, id DESC)`、`image_item(dir_id)`、`image_item(hash)`、
-`doc_item(dir_id)`、`doc_item(name)`、`ai_usage_event(ts)`、`ai_usage_event(tool, ts)`、
+`doc_item(dir_id)`、`doc_item(name)`、
 `idx_title_vector_model(embed_model)`。
 
 ### 5.1 迁移
@@ -474,7 +506,7 @@ Tauri 事件清单。定向事件用 `emit_to("<label>")`，其余为广播；�
 1. 建表（`CREATE TABLE IF NOT EXISTS`）。
 2. 幂等补列（`ALTER TABLE ... ADD COLUMN`，忽略「已存在」错误）：
    `clipboard.kind/copy_count/sig`、`chat_message.tool_calls/tool_call_id`、
-   `ai_usage_event.cost_usd`、`launcher.pinned/launch_count/last_launched_at`、`http_saved.pinned`。
+   `launcher.pinned/launch_count/last_launched_at`、`http_saved.pinned`。
 3. 旧 JSON 迁移：`notes.json`（并入收藏）、`clipboard.json`、`launcher.json`，原文件重命名为 `.json.bak`。
 4. 清理历史文档索引与孤儿图库条目。
 5. 旧版聊天历史从 `settings.json` 迁入 `chat_message`。
@@ -511,7 +543,6 @@ Tauri 事件清单。定向事件用 `emit_to("<label>")`，其余为广播；�
 | `pomo_short_min` | `number?` | `5` | 1–120 |
 | `pomo_long_min` | `number?` | `15` | 1–120 |
 | `pet_clock` | `bool?` | `true` | 收起时显示时钟 |
-| `pet_ai_usage` | `bool?` | `false` | 收起时显示今日 token |
 | `shortcut_panel` | `string?` | `CmdOrCtrl+Shift+P` | 面板显隐全局快捷键；空串为禁用，空值用默认 |
 | `shortcut_search` | `string?` | macOS `Alt+Space` / Windows `Alt+Z` | 快捷搜索呼出键；空串为禁用，空值用默认 |
 | `mcp_servers` | `McpServerConfig[]` | `[]` | `id`、`name`、`transport`、`command`、`args`、`env`、`url`、`enabled` |
@@ -522,6 +553,7 @@ Tauri 事件清单。定向事件用 `emit_to("<label>")`，其余为广播；�
 | `monitor_menubar_show_icon` | `bool?` | `true` | 菜单栏监控期间保留托盘图标 |
 | `monitor_refresh_ms` | `number?` | 前端归一 | 1000 / 2000 / 5000 |
 | `embed` | `EmbedConfig?` | `off` | 语义搜索：`source`（`off` / `api` / `local`）、`api_base_url`、`api_key`、`api_model`、`download_base`（下载镜像前缀） |
+| `mcp_server_enabled` | `bool?` | `false` | 内置 MCP 服务端开关（设置页「AI 接入」，`desk-pet-mcp` 二进制） |
 
 `McpServerConfig.transport` 为 `stdio` 或 `http`；stdio 使用 `command` + `args` + `env`，http 使用 `url`。
 
@@ -531,9 +563,9 @@ Tauri 事件清单。定向事件用 `emit_to("<label>")`，其余为广播；�
 | --- | --- | --- | --- |
 | 剪贴板轮询 | `lib.rs` setup → `clipboard_cmds::start_poll` | 每 1 秒 | 更新内存 + SQLite，`clipboard://changed` |
 | 废纸篓轮询 | `lib.rs` setup → `uninstall_cmds::start_trash_watcher` | 每 3 秒 | 新移入 `.app` 弹卸载提示窗 |
-| AI 用量扫描 | `lib.rs` setup → `ai_usage_cmds::start_poll` | 每 5 分钟 | 增量写 `ai_usage_event`，有增量时发事件 |
 | MCP 自动连接 | `lib.rs` setup → `mcp::connect_enabled_at_startup` | 启动一次 | 连接 `enabled` 的服务器，失败只记日志 |
 | 语义搜索预热 | `lib.rs` setup → `embed_cmds::startup_prewarm` | 启动一次 | 加载本地模型句柄 + 重建向量缓存（不联网嵌入） |
+| 历史性能采样 | `lib.rs` setup → `history::start_sampler` | 每 30 秒 | 写 `metric_sample`（系统快照 + Top 5 应用内存）；顺带删除 30 天前超期数据，失败只记日志循环不退出 |
 | 标题向量化 | `embed_set_config` / 下载完成 / 文档 / 图库扫描完成 | 触发式 | 分批嵌入写 `title_vector`，`embed://backfill-progress` 进度 |
 | gRPC 通道 | 前端 `channel_start` | 长连接 + 心跳 / 重连 | Hello、任务、推送 |
 | 图库扫描 / 去重 | `images_scan_start` / `images_dedup_start` | 手动 / 打开窗口 | 索引入库、缩略图、事件进度 |

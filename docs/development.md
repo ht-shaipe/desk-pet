@@ -41,8 +41,8 @@ Tauri 窗口。只跑 `npm run dev` 时页面能打开，但所有 `invoke` / �
 约定：
 
 - 前端没有独立的单元测试框架，**类型检查与构建就是最低门槛**；行为验证靠手动走查关键路径。
-- Rust 测试主要覆盖 `deskpet-disk` / `deskpet-store` / `deskpet-os` 的纯逻辑，以及 `text_diff`、磁盘计划、
-  AI 用量解析等命令内部函数。新增纯逻辑优先放到不依赖 Tauri 的 crate 或独立函数，便于补测试。
+- Rust 测试主要覆盖 `deskpet-disk` / `deskpet-store` / `deskpet-os` 的纯逻辑，以及 `text_diff`、磁盘计划
+  等命令内部函数。新增纯逻辑优先放到不依赖 Tauri 的 crate 或独立函数，便于补测试。
 - 不要用 `cargo check` 代替 `cargo test --workspace`：测试会编译 `#[cfg(test)]` 模块与 fixture。
 
 ### 2.1 依赖变更
@@ -210,7 +210,7 @@ UnoCSS 与 Element Plus 的样式 chunk 顺序，导致主窗口样式被 EP 反
 2. **给已有表加列**：`CREATE TABLE IF NOT EXISTS` 不会改旧表，必须在 `Store::open` 中追加
    `ALTER TABLE ... ADD COLUMN ... DEFAULT ...`，并像现有代码一样忽略「列已存在」错误以保持幂等。
 3. **不要改已有列的类型或语义**；需要重构时新建表 / 新列，在启动迁移中回填。
-4. 数据访问方法写在 `store.rs` 或同 crate 的模块（`gallery.rs` / `docs.rs` / `ai_usage.rs`），
+4. 数据访问方法写在 `store.rs` 或同 crate 的模块（`gallery.rs` / `docs.rs`），
    返回 `crate::Result<T>`；命令层只做 DTO 转换。
 5. 查询注意分页与索引：图库 / 文档列表都有 `limit` / `offset`，新表按查询条件补索引。
 6. 补迁移测试（参考 `store.rs` 的 `mod tests`），覆盖「旧数据存在」「重复启动」「空数据」三种情况。
@@ -221,7 +221,7 @@ UnoCSS 与 Element Plus 的样式 chunk 顺序，导致主窗口样式被 EP 反
 - 事件名统一 `域://动作`。Rust → 全部窗口用 `app.emit`，定向窗口用 `app.emit_to("label", ...)`。
 - 高频事件要做节流（参考图库扫描每 20 条、缩略图每 4 张推一次），并在窗口关闭后停止发送。
 - 后台线程的取消标志存入 `AppState`，命令侧置位；线程结束时移除标志，避免下次任务被误判为「进行中」。
-- 启动型任务在 `lib.rs` 的 `setup` 中启动（剪贴板轮询、AI 用量每 5 分钟、MCP 自动连接）。
+- 启动型任务在 `lib.rs` 的 `setup` 中启动（剪贴板轮询、MCP 自动连接）。
 
 ### 4.7 i18n
 
@@ -337,8 +337,28 @@ EP 的 `main-*.css` 加载，导致主窗口工具类被 EP 反超。提醒浮�
 | 扫描进度不更新 | 事件监听注册晚于任务启动；或窗口 label 写错导致 `emit_to` 丢包 |
 | 更新检查失败 | 本地未配置签名私钥、`latest.json` 不可达，或版本号未同步（见 [release.md](release.md)） |
 | 图库图片 404 | `img://` 协议按 id 反查失败（条目已删/缩略图缺失），或 Windows 下 `http://img.localhost` 代理未生效 |
+| 双击 Fn 无法听写 | macOS 系统听写只为有 bundle 身份的 .app 激活；`tauri dev` 以裸二进制运行（bundleID=NULL），听写必然无效，属 dev 模式限制。验证听写请用已安装的发布版，或见下方 6.3 的 dev 打包方案 |
 
-### 6.3 前端调试技巧
+### 6.3 需要听写时的 dev 调试方案
+
+macOS 系统听写（双击 Fn / 菜单「开始听写…」）要求目标应用以 .app 包运行（LaunchServices
+需要可解析的 bundleID）。`tauri dev` 直接运行 `target/debug/desk-pet` 裸二进制，
+bundleID 为 NULL，听写激活会被系统静默拒绝（连麦克风浮窗都不出现，Safari 等打包应用正常）。
+与 Accessory 模式、隐藏 Dock 图标、窗口透明等设置均无关。
+
+如需在开发中验证听写：保持 `npm run dev`（vite 1820）运行，把 debug 二进制手工打包再启动
+（`src/lib/dictation.ts` 的前端兜底仍生效，防第三方 AX 听写工具的整句 keydown 注入丢失）：
+
+```bash
+APP=target/DeskPetDev.app
+mkdir -p "$APP/Contents/MacOS" && cp target/debug/desk-pet "$APP/Contents/MacOS/"
+# 写入 Info.plist（CFBundleIdentifier=com.deskpet.desktop、CFBundleExecutable=desk-pet 等）
+open "$APP"
+```
+
+Rust 代码变更后需 `cargo build` 并重新复制二进制；前端改动经 vite 热更新即时生效。
+
+### 6.4 前端调试技巧
 
 - 打开页面时先看 Pinia：配置初始化失败会连带主题、窗口位置、云同步全部异常。
 - Tauri `invoke` 的 reject 是字符串，不是 `Error`；`String(e)` 才能拿到可读信息。
