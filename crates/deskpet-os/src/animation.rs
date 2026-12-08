@@ -8,7 +8,7 @@ use std::io::Cursor;
 use fast_image_resize::FilterType;
 use image::RgbaImage;
 
-use crate::imaging::{resize_rgba, CompressOutcome, CompressParams};
+use crate::imaging::{CompressOutcome, CompressParams, resize_rgba};
 use crate::{OsError, Result};
 
 /// 单帧解码结果:完整合成画布 + 累计起始时间戳。
@@ -176,15 +176,15 @@ pub(crate) fn optimize_animation(
                 .collect();
 
             let mut candidates: Vec<(AnimFmt, Vec<u8>)> = Vec::with_capacity(2);
-            if fmt_filter != AnimFmt::GifOnly {
-                if let Ok(d) = encode_webp_anim(&refs, w, h, q) {
-                    candidates.push((AnimFmt::WebpOnly, d));
-                }
+            if fmt_filter != AnimFmt::GifOnly
+                && let Ok(d) = encode_webp_anim(&refs, w, h, q)
+            {
+                candidates.push((AnimFmt::WebpOnly, d));
             }
-            if fmt_filter != AnimFmt::WebpOnly {
-                if let Ok(d) = encode_gif_anim(&refs, w, h, q) {
-                    candidates.push((AnimFmt::GifOnly, d));
-                }
+            if fmt_filter != AnimFmt::WebpOnly
+                && let Ok(d) = encode_gif_anim(&refs, w, h, q)
+            {
+                candidates.push((AnimFmt::GifOnly, d));
             }
             if let Some((fmt, data)) = candidates.into_iter().min_by_key(|(_, d)| d.len()) {
                 let better = stage_best
@@ -202,9 +202,7 @@ pub(crate) fn optimize_animation(
         if let Some(stage) = stage_best {
             let stage_len = stage.1.len();
             let reached = stage_len <= target;
-            let is_better = best
-                .as_ref()
-                .is_none_or(|(_, b, _, _)| stage_len < b.len());
+            let is_better = best.as_ref().is_none_or(|(_, b, _, _)| stage_len < b.len());
             if is_better {
                 best = Some(stage);
             }
@@ -273,7 +271,9 @@ fn decode_gif_frames(bytes: &[u8]) -> Result<(Vec<AnimFrame>, i32)> {
         .read_next_frame()
         .map_err(|e| OsError::Other(format!("GIF 帧读取失败: {e}")))?
     {
-        if frames.len() >= MAX_FRAMES || (frames.len() as u64 + 1) * u64::from(w * h) > MAX_TOTAL_PIXELS {
+        if frames.len() >= MAX_FRAMES
+            || (frames.len() as u64 + 1) * u64::from(w * h) > MAX_TOTAL_PIXELS
+        {
             break;
         }
         let (fw, fh) = (u32::from(frame.width), u32::from(frame.height));
@@ -355,10 +355,11 @@ fn decode_webp_frames(bytes: &[u8]) -> Result<(Vec<AnimFrame>, i32)> {
             webp::PixelLayout::Rgb => {
                 let src = f.get_image();
                 let mut buf = Vec::with_capacity(src.len() / 3 * 4);
-                for px in src.chunks_exact(3) {
+                for px in src.as_chunks::<3>().0 {
                     buf.extend_from_slice(&[px[0], px[1], px[2], 255]);
                 }
-                RgbaImage::from_raw(w, h, buf).ok_or_else(|| OsError::Other("WebP 帧数据无效".into()))?
+                RgbaImage::from_raw(w, h, buf)
+                    .ok_or_else(|| OsError::Other("WebP 帧数据无效".into()))?
             }
         };
         let end = f.get_time_ms().max(last_end);
@@ -371,7 +372,10 @@ fn decode_webp_frames(bytes: &[u8]) -> Result<(Vec<AnimFrame>, i32)> {
     for (i, (rgba, end)) in raw.into_iter().enumerate() {
         let dur = end - start;
         if i + 1 == total_raw || dur >= 50 {
-            frames.push(AnimFrame { rgba, start_ms: start });
+            frames.push(AnimFrame {
+                rgba,
+                start_ms: start,
+            });
         }
         start = end;
     }
@@ -524,55 +528,59 @@ fn encode_gif_anim(frames: &[PickedFrame], w: u32, h: u32, quality: u8) -> Resul
         enc.set_repeat(gif::Repeat::Infinite)
             .map_err(|e| OsError::Other(format!("GIF 编码失败: {e}")))?;
 
-    for (i, f) in frames.iter().enumerate() {
-        let has_alpha = f.rgba.pixels().any(|p| p[3] < 128);
-        let delay_cs = (f.dur_ms / 10).clamp(2, 6000) as u16;
-        // 不透明帧与上一不透明源帧做变化区域裁剪;透明帧写全帧
-        let prev = if i > 0 { Some(frames[i - 1].rgba) } else { None };
-        let (left, top, sub_w, sub_h, sub, dispose) = if has_alpha {
-            (
-                0,
-                0,
-                w,
-                h,
-                quantize_frame(f.rgba, levels, trans_idx),
-                gif::DisposalMethod::Keep,
-            )
-        } else if let Some(prev) = prev.filter(|p| !p.pixels().any(|q| q[3] < 128)) {
-            let (bx, by, bw, bh) = diff_bbox(prev, f.rgba);
-            let sub_img = crop_rgba(f.rgba, bx, by, bw, bh);
-            (
-                bx,
-                by,
-                bw,
-                bh,
-                quantize_frame(&sub_img, levels, trans_idx),
-                gif::DisposalMethod::Any,
-            )
-        } else {
-            (
-                0,
-                0,
-                w,
-                h,
-                quantize_frame(f.rgba, levels, trans_idx),
-                gif::DisposalMethod::Any,
-            )
-        };
-        let frame = gif::Frame {
-            width: sub_w as u16,
-            height: sub_h as u16,
-            left: left as u16,
-            top: top as u16,
-            buffer: Cow::Owned(sub),
-            transparent: Some(trans_idx).filter(|_| has_alpha),
-            dispose,
-            delay: delay_cs,
-            ..Default::default()
-        };
-        enc.write_frame(&frame)
-            .map_err(|e| OsError::Other(format!("GIF 帧写入失败: {e}")))?;
-    }
+        for (i, f) in frames.iter().enumerate() {
+            let has_alpha = f.rgba.pixels().any(|p| p[3] < 128);
+            let delay_cs = (f.dur_ms / 10).clamp(2, 6000) as u16;
+            // 不透明帧与上一不透明源帧做变化区域裁剪;透明帧写全帧
+            let prev = if i > 0 {
+                Some(frames[i - 1].rgba)
+            } else {
+                None
+            };
+            let (left, top, sub_w, sub_h, sub, dispose) = if has_alpha {
+                (
+                    0,
+                    0,
+                    w,
+                    h,
+                    quantize_frame(f.rgba, levels, trans_idx),
+                    gif::DisposalMethod::Keep,
+                )
+            } else if let Some(prev) = prev.filter(|p| !p.pixels().any(|q| q[3] < 128)) {
+                let (bx, by, bw, bh) = diff_bbox(prev, f.rgba);
+                let sub_img = crop_rgba(f.rgba, bx, by, bw, bh);
+                (
+                    bx,
+                    by,
+                    bw,
+                    bh,
+                    quantize_frame(&sub_img, levels, trans_idx),
+                    gif::DisposalMethod::Any,
+                )
+            } else {
+                (
+                    0,
+                    0,
+                    w,
+                    h,
+                    quantize_frame(f.rgba, levels, trans_idx),
+                    gif::DisposalMethod::Any,
+                )
+            };
+            let frame = gif::Frame {
+                width: sub_w as u16,
+                height: sub_h as u16,
+                left: left as u16,
+                top: top as u16,
+                buffer: Cow::Owned(sub),
+                transparent: if has_alpha { Some(trans_idx) } else { None },
+                dispose,
+                delay: delay_cs,
+                ..Default::default()
+            };
+            enc.write_frame(&frame)
+                .map_err(|e| OsError::Other(format!("GIF 帧写入失败: {e}")))?;
+        }
     }
     Ok(out)
 }
@@ -589,7 +597,9 @@ fn quantize_frame(rgba: &RgbaImage, levels: u32, trans_idx: u8) -> Vec<u8> {
         }
         let d = (BAYER4[(pos / w) % 4][(pos % w) % 4] / 16.0 - 0.5) * step;
         let q = |v: u8| -> u32 {
-            ((f32::from(v) + d) / step).round().clamp(0.0, levels as f32 - 1.0) as u32
+            ((f32::from(v) + d) / step)
+                .round()
+                .clamp(0.0, levels as f32 - 1.0) as u32
         };
         let (r, g, b) = (q(p[0]), q(p[1]), q(p[2]));
         out.push(((r * levels + g) * levels + b) as u8);
@@ -643,7 +653,7 @@ mod tests {
         let mut seed = 0x1234u32;
         for k in 0..3u8 {
             let mut buf = vec![0u8; (dim * dim * 4) as usize];
-            for (i, px) in buf.chunks_exact_mut(4).enumerate() {
+            for (i, px) in buf.as_chunks_mut::<4>().0.iter_mut().enumerate() {
                 seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
                 px[0] = (seed >> 24) as u8 ^ k;
                 px[1] = (seed >> 16) as u8;
@@ -667,7 +677,7 @@ mod tests {
         let mut seed = 0xabcdu32;
         for _ in 0..3 {
             let mut buf = vec![0u8; (dim * dim * 4) as usize];
-            for px in buf.chunks_exact_mut(4) {
+            for px in buf.as_chunks_mut::<4>().0 {
                 seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
                 px[0] = (seed >> 24) as u8;
                 px[1] = (seed >> 16) as u8;
@@ -729,7 +739,7 @@ mod tests {
             .read_info(Cursor::new(&out.data))
             .unwrap();
         let mut frames = 0;
-        while let Some(_) = dec.read_next_frame().unwrap() {
+        while dec.read_next_frame().unwrap().is_some() {
             frames += 1;
         }
         assert_eq!(frames, 3);
@@ -770,9 +780,7 @@ mod tests {
         // 4 帧:前 3 帧间隔 30ms(<50ms 应并入),最后一段 240ms 保留 → 剩 2 帧
         let mut cfg = webp::WebPConfig::new().unwrap();
         cfg.quality = 75.0;
-        let bufs: Vec<Vec<u8>> = (0..4)
-            .map(|k| vec![k as u8; 32 * 32 * 4])
-            .collect();
+        let bufs: Vec<Vec<u8>> = (0..4).map(|k| vec![k as u8; 32 * 32 * 4]).collect();
         let mut enc = webp::AnimEncoder::new(32, 32, &cfg);
         for (i, ts) in [0i32, 30, 60, 300].into_iter().enumerate() {
             enc.add_frame(webp::AnimFrame::from_rgba(&bufs[i], 32, 32, ts));
@@ -829,7 +837,10 @@ mod tests {
             ..CompressParams::default()
         };
         let out = optimize_animation(&original, "gif", &params).unwrap();
-        assert!(!out.kept, "watermarked result must not be replaced by original");
+        assert!(
+            !out.kept,
+            "watermarked result must not be replaced by original"
+        );
         assert_ne!(out.data, original);
     }
 }

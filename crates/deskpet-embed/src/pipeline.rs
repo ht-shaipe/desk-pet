@@ -13,8 +13,12 @@ use std::time::Duration;
 use deskpet_store::{EmbedConfig, Store, TitleSummary, TitleVectorInput};
 
 use crate::model::LocalModel;
-use crate::{api, bytes_to_vec, dot, model_label, title_hash, vec_to_bytes};
 use crate::{EmbedError, Result, SemanticHit};
+use crate::{api, bytes_to_vec, dot, model_label, title_hash, vec_to_bytes};
+
+/// 测试桩的固定映射函数类型（文本批 → 向量批）。
+#[cfg(test)]
+type MockEmbedFn = dyn Fn(&[String]) -> Result<Vec<Vec<f32>>> + Send + Sync;
 
 /// 嵌入来源（由 EmbedConfig 构建，供 reconcile / search 共用）。
 pub enum EmbedSource {
@@ -28,7 +32,7 @@ pub enum EmbedSource {
     Local(Arc<LocalModel>),
     /// 测试桩：固定映射函数
     #[cfg(test)]
-    Mock(Arc<dyn Fn(&[String]) -> Result<Vec<Vec<f32>>> + Send + Sync>),
+    Mock(Arc<MockEmbedFn>),
 }
 
 impl EmbedSource {
@@ -134,18 +138,20 @@ impl EmbedPipeline {
 
     /// 设置当前模型标签；标签变化即清空缓存（换模型后旧向量不可比）。
     pub fn set_model_label(&self, label: &str) {
-        if let Ok(mut inner) = self.lock() {
-            if inner.model_label != label {
-                inner.cache.clear();
-                inner.model_label = label.to_string();
-                inner.dims = 0;
-            }
+        if let Ok(mut inner) = self.lock()
+            && inner.model_label != label
+        {
+            inner.cache.clear();
+            inner.model_label = label.to_string();
+            inner.dims = 0;
         }
     }
 
     /// 当前模型标签。
     pub fn model_label(&self) -> String {
-        self.lock().map(|i| i.model_label.clone()).unwrap_or_default()
+        self.lock()
+            .map(|i| i.model_label.clone())
+            .unwrap_or_default()
     }
 
     /// 缓存条数与维度（状态展示用）。
@@ -364,7 +370,11 @@ impl EmbedPipeline {
             })
             .filter(|h| h.score >= threshold)
             .collect();
-        hits.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal));
+        hits.sort_by(|a, b| {
+            b.score
+                .partial_cmp(&a.score)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
         hits.truncate(top_k);
         Ok(hits)
     }
@@ -459,7 +469,13 @@ mod tests {
         let cfg = config("local");
         let last = std::cell::Cell::new((0usize, 0usize));
         let stats = p
-            .reconcile(&s, &cfg, &mock_source(), &|done, total| last.set((done, total)), &cancel)
+            .reconcile(
+                &s,
+                &cfg,
+                &mock_source(),
+                &|done, total| last.set((done, total)),
+                &cancel,
+            )
             .unwrap();
         assert_eq!(stats.embedded, 2);
         assert_eq!(last.get(), (2, 2));
@@ -559,9 +575,15 @@ mod tests {
         let cancel = AtomicBool::new(false);
         // 第一批（4 条）后取消：mock batch_size = 4
         let cfg = config("local");
-        let result = p.reconcile(&s, &cfg, &mock_source(), &|_, _| {
-            cancel.store(true, Ordering::Relaxed);
-        }, &cancel);
+        let result = p.reconcile(
+            &s,
+            &cfg,
+            &mock_source(),
+            &|_, _| {
+                cancel.store(true, Ordering::Relaxed);
+            },
+            &cancel,
+        );
         assert!(matches!(result, Err(EmbedError::Cancelled)));
         let (cached, _) = p.cache_stats();
         assert_eq!(cached, 4, "已完成批次保留");
@@ -572,8 +594,9 @@ mod tests {
         let s = store();
         let p = EmbedPipeline::new();
         let cancel = AtomicBool::new(false);
-        assert!(p
-            .reconcile(&s, &config("off"), &mock_source(), &|_, _| {}, &cancel)
-            .is_err());
+        assert!(
+            p.reconcile(&s, &config("off"), &mock_source(), &|_, _| {}, &cancel)
+                .is_err()
+        );
     }
 }

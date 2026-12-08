@@ -60,8 +60,7 @@ fn token_kind(name: &str) -> Option<&'static str> {
         n if n.starts_with("keyword") || n == "include" || n == "namespace" => "keyword",
         n if n.starts_with("function") || n.starts_with("method") => "function",
         n if n.starts_with("type") => "type",
-        n
-        if n.starts_with("property")
+        n if n.starts_with("property")
             || n == "variable.other.member"
             || n == "attribute"
             || n == "tag"
@@ -314,10 +313,7 @@ const MAX_WORD_DIFF_LINE: usize = 32 * 1024;
 /// 带长度保护的词级 diff。
 fn line_changed_ranges(old_line: &str, new_line: &str) -> (ByteRanges, ByteRanges) {
     if old_line.len() > MAX_WORD_DIFF_LINE || new_line.len() > MAX_WORD_DIFF_LINE {
-        return (
-            vec![(0, old_line.len())],
-            vec![(0, new_line.len())],
-        );
+        return (vec![(0, old_line.len())], vec![(0, new_line.len())]);
     }
     changed_ranges(old_line, new_line)
 }
@@ -592,10 +588,12 @@ mod tests {
             Some("rust"),
         );
         let comment_row = &result.rows[0];
-        assert!(comment_row
-            .segments
-            .iter()
-            .any(|s| s.token == Some("comment")));
+        assert!(
+            comment_row
+                .segments
+                .iter()
+                .any(|s| s.token == Some("comment"))
+        );
         // 第二行是 delete/insert 对，字符串字面量应有 string token
         let del_row = &result.rows[1];
         assert!(del_row.segments.iter().any(|s| s.token == Some("string")));
@@ -613,10 +611,12 @@ mod tests {
     fn unknown_language_falls_back_to_plain() {
         let result = compute_text_diff("x", "y", Some("nonsense"));
         assert_eq!(result.language, None);
-        assert!(result
-            .rows
-            .iter()
-            .all(|r| r.segments.iter().all(|s| s.token.is_none())));
+        assert!(
+            result
+                .rows
+                .iter()
+                .all(|r| r.segments.iter().all(|s| s.token.is_none()))
+        );
     }
 
     #[test]
@@ -635,14 +635,20 @@ mod tests {
 
     #[test]
     fn multiline_string_token_spans_lines() {
-        let result = compute_text_diff(
-            "let s = \"a\nb\";",
-            "let s = \"a\nb\";",
-            Some("rust"),
-        );
+        let result = compute_text_diff("let s = \"a\nb\";", "let s = \"a\nb\";", Some("rust"));
         // 跨行字符串：两行都应带 string token
-        assert!(result.rows[0].segments.iter().any(|s| s.token == Some("string")));
-        assert!(result.rows[1].segments.iter().any(|s| s.token == Some("string")));
+        assert!(
+            result.rows[0]
+                .segments
+                .iter()
+                .any(|s| s.token == Some("string"))
+        );
+        assert!(
+            result.rows[1]
+                .segments
+                .iter()
+                .any(|s| s.token == Some("string"))
+        );
     }
 
     #[test]

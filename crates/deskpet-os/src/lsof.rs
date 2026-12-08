@@ -56,10 +56,10 @@ fn app_bundles(pids: &[u32]) -> HashMap<u32, String> {
     let targets: Vec<Pid> = pids.iter().map(|pid| Pid::from_u32(*pid)).collect();
     sys.refresh_processes(ProcessesToUpdate::Some(&targets), true);
     for (i, pid) in targets.iter().enumerate() {
-        if let Some(exe) = sys.process(*pid).and_then(|p| p.exe()) {
-            if let Some(bundle) = app_bundle(exe) {
-                map.insert(pids[i], bundle.to_string_lossy().into_owned());
-            }
+        if let Some(exe) = sys.process(*pid).and_then(|p| p.exe())
+            && let Some(bundle) = app_bundle(exe)
+        {
+            map.insert(pids[i], bundle.to_string_lossy().into_owned());
         }
     }
     map
@@ -171,10 +171,10 @@ fn parse_lsof_output(output: &str) -> Vec<LsofProc> {
             }
             // 其余字段归入当前文件集；无打开文件集时丢弃
             _ => {
-                if let Some(proc) = procs.last_mut() {
-                    if let Some(file) = proc.files.last_mut() {
-                        file.fields.push((id, value.to_string()));
-                    }
+                if let Some(proc) = procs.last_mut()
+                    && let Some(file) = proc.files.last_mut()
+                {
+                    file.fields.push((id, value.to_string()));
                 }
             }
         }
@@ -193,10 +193,7 @@ fn split_addr(names: &[&str]) -> (String, String) {
     match first.split_once("->") {
         Some((local, remote)) => (local.to_string(), remote.to_string()),
         None => {
-            let remote = names
-                .get(1)
-                .map(|s| (*s).to_string())
-                .unwrap_or_default();
+            let remote = names.get(1).map(|s| (*s).to_string()).unwrap_or_default();
             (first.to_string(), remote)
         }
     }
@@ -204,7 +201,8 @@ fn split_addr(names: &[&str]) -> (String, String) {
 
 /// 取地址串的端口（`host:port`，IPv6 形如 `[...]:port`）；`*` 等非数字端口返回 `None`。
 fn addr_port(addr: &str) -> Option<u16> {
-    addr.rsplit_once(':').and_then(|(_, port)| port.parse().ok())
+    addr.rsplit_once(':')
+        .and_then(|(_, port)| port.parse().ok())
 }
 
 /// 查询占用 `path` 的进程（文件与目录均可）。
@@ -276,10 +274,11 @@ pub fn port_connections(port: Option<u16>) -> Result<Vec<PortConnection>> {
                 continue;
             };
             // 兜底过滤：本地或远程端口等于目标端口
-            if let Some(p) = port {
-                if addr_port(&conn.local) != Some(p) && addr_port(&conn.remote) != Some(p) {
-                    continue;
-                }
+            if let Some(p) = port
+                && addr_port(&conn.local) != Some(p)
+                && addr_port(&conn.remote) != Some(p)
+            {
+                continue;
             }
             // 同一连接可能挂在多个 fd 上（如 dup/重定向），按字段完全相同去重
             if !conns.contains(&conn) {
@@ -352,7 +351,10 @@ n/private/tmp/held.txt
         assert_eq!(procs[1].pid, 42120);
         assert_eq!(procs[1].pname, "lsof");
         assert_eq!(procs[1].files.len(), 2);
-        assert_eq!(procs[1].files[1].value_of('n'), Some("/private/tmp/held.txt"));
+        assert_eq!(
+            procs[1].files[1].value_of('n'),
+            Some("/private/tmp/held.txt")
+        );
     }
 
     #[test]
@@ -419,7 +421,10 @@ TST=LISTEN
     fn split_addr_handles_two_line_form() {
         // 极端情况：本地、远程分居两行 n 字段
         let (local, remote) = split_addr(&["10.0.0.1:1234", "10.0.0.2:5678"]);
-        assert_eq!((local.as_str(), remote.as_str()), ("10.0.0.1:1234", "10.0.0.2:5678"));
+        assert_eq!(
+            (local.as_str(), remote.as_str()),
+            ("10.0.0.1:1234", "10.0.0.2:5678")
+        );
         // 单行无远程（LISTEN/UDP）
         let (local, remote) = split_addr(&["*:7000"]);
         assert_eq!((local.as_str(), remote.as_str()), ("*:7000", ""));

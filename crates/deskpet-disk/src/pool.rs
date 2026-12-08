@@ -89,6 +89,12 @@ impl<J> JobPool<J> {
     }
 }
 
+impl<J> Default for JobPool<J> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// 扫描线程数：默认 min(8, 可用并行度)，避免扫描把桌面应用卡死。
 pub fn scan_thread_count(threads: usize) -> usize {
     if threads > 0 {
@@ -144,6 +150,6 @@ mod tests {
         cancel.store(true, Ordering::Relaxed);
         // pop 立即返回 None，不会逐个排干
         assert!(pool.pop(&cancel).is_none());
-        assert!(pool.wait_idle(&cancel) == false);
+        assert!(!pool.wait_idle(&cancel));
     }
 }

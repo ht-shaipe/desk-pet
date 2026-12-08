@@ -65,7 +65,10 @@ fn resolve_source(value: &str) -> Option<PathBuf> {
 fn bundle_icon_file(bundle: &Path) -> Option<PathBuf> {
     let plist_path = bundle.join("Contents/Info.plist");
     let value = plist::Value::from_file(&plist_path).ok()?;
-    let name = value.as_dictionary()?.get("CFBundleIconFile")?.as_string()?;
+    let name = value
+        .as_dictionary()?
+        .get("CFBundleIconFile")?
+        .as_string()?;
     let name = if name.ends_with(".icns") {
         name.to_string()
     } else {
@@ -120,11 +123,7 @@ fn resolve_source(value: &str) -> Option<PathBuf> {
     let text = String::from_utf8_lossy(&output.stdout);
     let line = text.lines().map(str::trim).find(|l| !l.is_empty())?;
     let path = PathBuf::from(line);
-    if path.is_file() {
-        Some(path)
-    } else {
-        None
-    }
+    if path.is_file() { Some(path) } else { None }
 }
 
 /// Windows：用 PowerShell + System.Drawing 提取 exe 关联图标。

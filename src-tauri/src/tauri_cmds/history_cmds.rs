@@ -35,7 +35,10 @@ pub async fn history_query(app: AppHandle, range: String) -> Result<HistoryQuery
     // SQLite 查询是阻塞调用，丢到阻塞线程池执行
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
-        let store = state.store.lock().map_err(|_| "存储状态锁异常".to_string())?;
+        let store = state
+            .store
+            .lock()
+            .map_err(|_| "存储状态锁异常".to_string())?;
         store
             .query_metric_range(now - range_ms, now)
             .map_err(|err| err.to_string())
@@ -49,7 +52,10 @@ pub async fn history_query(app: AppHandle, range: String) -> Result<HistoryQuery
 pub async fn history_apps_at(app: AppHandle, ts_ms: i64) -> Result<Vec<AppMemory>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
-        let store = state.store.lock().map_err(|_| "存储状态锁异常".to_string())?;
+        let store = state
+            .store
+            .lock()
+            .map_err(|_| "存储状态锁异常".to_string())?;
         let snaps = store
             .top_metric_apps_at(ts_ms)
             .map_err(|err| err.to_string())?;

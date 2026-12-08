@@ -2,8 +2,8 @@
 
 use rusqlite::params;
 
-use crate::store::{dir_bounds, path_under, Store};
 use crate::Result;
+use crate::store::{Store, dir_bounds, path_under};
 
 /// 文档目录(监控的扫描根目录)。
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -154,9 +154,9 @@ impl Store {
         };
         let (lo, hi) = dir_bounds(&path);
         let victims: Vec<i64> = {
-            let mut stmt = self.conn.prepare(
-                "SELECT id, path FROM doc_item WHERE path >= ?1 AND path < ?2",
-            )?;
+            let mut stmt = self
+                .conn
+                .prepare("SELECT id, path FROM doc_item WHERE path >= ?1 AND path < ?2")?;
             let rows = stmt.query_map(params![lo, hi], |r| {
                 Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
             })?;
@@ -282,7 +282,10 @@ impl Store {
             sql.push_str(" AND name LIKE ? ESCAPE '\\'");
             args.push(Box::new(format!(
                 "%{}%",
-                q.search.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")
+                q.search
+                    .replace('\\', "\\\\")
+                    .replace('%', "\\%")
+                    .replace('_', "\\_")
             )));
         }
     }
@@ -290,11 +293,9 @@ impl Store {
     /// 目录 id → 路径;目录不存在返回 None。
     fn doc_dir_path(&self, id: i64) -> Option<String> {
         self.conn
-            .query_row(
-                "SELECT path FROM doc_dir WHERE id = ?1",
-                params![id],
-                |r| r.get(0),
-            )
+            .query_row("SELECT path FROM doc_dir WHERE id = ?1", params![id], |r| {
+                r.get(0)
+            })
             .ok()
     }
 
@@ -387,8 +388,10 @@ mod tests {
         let d2 = s.add_doc_dir("/tmp/docs").unwrap();
         assert_eq!(d1.id, d2.id, "重复添加返回既有目录");
 
-        s.add_doc_item(&meta(d1.id, "/tmp/docs/a.pdf", "a.pdf")).unwrap();
-        s.add_doc_item(&meta(d1.id, "/tmp/docs/b.pdf", "b.pdf")).unwrap();
+        s.add_doc_item(&meta(d1.id, "/tmp/docs/a.pdf", "a.pdf"))
+            .unwrap();
+        s.add_doc_item(&meta(d1.id, "/tmp/docs/b.pdf", "b.pdf"))
+            .unwrap();
         let dirs = s.list_doc_dirs().unwrap();
         assert_eq!(dirs.len(), 1);
         assert_eq!(dirs[0].item_count, 2);
@@ -491,11 +494,15 @@ mod tests {
         let parent = s.add_doc_dir("/home/u").unwrap();
         let child = s.add_doc_dir("/home/u/docs").unwrap();
         // 父目录先扫描:子目录文件也入索引(归属 parent)
-        s.add_doc_item(&meta(parent.id, "/home/u/a.pdf", "a.pdf")).unwrap();
-        s.add_doc_item(&meta(parent.id, "/home/u/docs/b.pdf", "b.pdf")).unwrap();
-        s.add_doc_item(&meta(parent.id, "/home/u/docs/c.pdf", "c.pdf")).unwrap();
+        s.add_doc_item(&meta(parent.id, "/home/u/a.pdf", "a.pdf"))
+            .unwrap();
+        s.add_doc_item(&meta(parent.id, "/home/u/docs/b.pdf", "b.pdf"))
+            .unwrap();
+        s.add_doc_item(&meta(parent.id, "/home/u/docs/c.pdf", "c.pdf"))
+            .unwrap();
         // 兄弟目录路径(前缀相近)不算成员
-        s.add_doc_item(&meta(parent.id, "/home/u-x/d.pdf", "d.pdf")).unwrap();
+        s.add_doc_item(&meta(parent.id, "/home/u-x/d.pdf", "d.pdf"))
+            .unwrap();
 
         // 计数按前缀:子目录继承已索引文件,兄弟路径不计入
         let dirs = s.list_doc_dirs().unwrap();
@@ -537,7 +544,8 @@ mod tests {
     fn doc_root_dir_matches_all_paths() {
         let s = open();
         let root = s.add_doc_dir("/").unwrap();
-        s.add_doc_item(&meta(root.id, "/Users/u/a.pdf", "a.pdf")).unwrap();
+        s.add_doc_item(&meta(root.id, "/Users/u/a.pdf", "a.pdf"))
+            .unwrap();
         let dirs = s.list_doc_dirs().unwrap();
         assert_eq!(dirs[0].item_count, 1, "根目录按前缀匹配全部路径");
     }

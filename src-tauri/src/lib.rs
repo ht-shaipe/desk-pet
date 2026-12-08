@@ -204,10 +204,10 @@ pub fn run() {
             // 圆角，半径与卡片圆角 + 边距同心（主窗 16+8=24，通知窗卡片贴边 20）。
             #[cfg(target_os = "macos")]
             for (label, radius) in [("main", 24.0), ("notify", 20.0)] {
-                if let Some(win) = handle.get_webview_window(label) {
-                    if let Ok(ptr) = win.ns_window() {
-                        unsafe { deskpet_os::window::round_window(ptr, radius) };
-                    }
+                if let Some(win) = handle.get_webview_window(label)
+                    && let Ok(ptr) = win.ns_window()
+                {
+                    unsafe { deskpet_os::window::round_window(ptr, radius) };
                 }
             }
 
@@ -221,8 +221,14 @@ pub fn run() {
                     let _ = deskpet_store::settings::save(&dir, &settings);
                 }
             }
-            let locale = settings.locale.clone().unwrap_or_else(|| "zh-CN".to_string());
-            let app_name = settings.app_name.clone().unwrap_or_else(|| "Desk Pet".to_string());
+            let locale = settings
+                .locale
+                .clone()
+                .unwrap_or_else(|| "zh-CN".to_string());
+            let app_name = settings
+                .app_name
+                .clone()
+                .unwrap_or_else(|| "Desk Pet".to_string());
 
             // 启动时应用「在 Dock 中显示」设置（仅 macOS；仅在用户明确隐藏时才改激活策略）
             // 切换激活策略会隐藏/降级主窗口，需要重新拉起精灵窗口

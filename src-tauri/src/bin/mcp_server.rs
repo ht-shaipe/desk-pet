@@ -4,4 +4,3 @@
 fn main() {
     std::process::exit(desk_pet_lib::mcp_server::run_stdio());
 }
-

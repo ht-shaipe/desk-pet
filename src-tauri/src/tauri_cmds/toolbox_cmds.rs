@@ -221,8 +221,7 @@ pub async fn compress_image_data(
         let (ext, bytes) =
             deskpet_os::files::decode_data_url(&data_url).map_err(|e| e.to_string())?;
         let original_size = bytes.len() as u64;
-        let outcome =
-            deskpet_os::imaging::optimize(&bytes, ext, &p).map_err(|e| e.to_string())?;
+        let outcome = deskpet_os::imaging::optimize(&bytes, ext, &p).map_err(|e| e.to_string())?;
         Ok(outcome_to_result(outcome, original_size, None, true))
     })
     .await
@@ -272,7 +271,12 @@ pub async fn compress_image_file(
             ),
             None => None,
         };
-        Ok(outcome_to_result(outcome, original_size, out_path, include_data))
+        Ok(outcome_to_result(
+            outcome,
+            original_size,
+            out_path,
+            include_data,
+        ))
     })
     .await
     .map_err(|e| format!("压缩任务失败: {e}"))?
@@ -296,7 +300,10 @@ pub async fn http_request(
     let vars = crate::tauri_cmds::http_store_cmds::active_env_vars(&app);
     let result = deskpet_os::http::send(&spec, &vars).await;
     let (status, duration_ms) = match &result {
-        Ok(resp) => (i64::from(resp.status), i64::try_from(resp.duration_ms).unwrap_or(0)),
+        Ok(resp) => (
+            i64::from(resp.status),
+            i64::try_from(resp.duration_ms).unwrap_or(0),
+        ),
         Err(_) => (0, 0),
     };
     record_http_history(&app, &spec, status, duration_ms);
@@ -402,14 +409,12 @@ pub async fn document_convert(path: String) -> Result<DocumentConvertResult, Str
             page_count: 0,
         }),
         // 枚举 #[non_exhaustive]：变体字段可直接解构，但必须保留通配分支
-        Err(anydoc::ConvertError::NeedsOcr { pages, page_count }) => {
-            Ok(DocumentConvertResult {
-                markdown: String::new(),
-                needs_ocr: true,
-                ocr_pages: pages,
-                page_count,
-            })
-        }
+        Err(anydoc::ConvertError::NeedsOcr { pages, page_count }) => Ok(DocumentConvertResult {
+            markdown: String::new(),
+            needs_ocr: true,
+            ocr_pages: pages,
+            page_count,
+        }),
         Err(e) => Err(format!("文档转换失败：{e}")),
     }
 }

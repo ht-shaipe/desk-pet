@@ -8,7 +8,8 @@
     "build": "vue-tsc --noEmit && vite build",
     "preview": "vite preview",
     "tauri": "tauri",
-    "licenses:generate": "node scripts/gen-third-party-licenses.mjs"
+    "licenses:generate": "node scripts/gen-third-party-licenses.mjs",
+    "check:i18n": "node scripts/check-i18n.mjs"
   },
   "dependencies": {
     "@element-plus/icons-vue": "^2.3.1",

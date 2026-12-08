@@ -715,8 +715,8 @@ mod tests {
 
     fn scan(root: &Path) -> ScanTree {
         scan_tree(
-            &root,
-            &root,
+            root,
+            root,
             None,
             TreeLimits::default(),
             &AtomicBool::new(false),
@@ -841,7 +841,7 @@ mod tests {
         assert_eq!(git, 1, "应发现 1 个 git 仓库");
         // 非可回收 = 源码等（target 整体可再生）；1MB 级别（块对齐后）
         assert!(
-            non_reclaim >= 1024 && non_reclaim < 4 * 1024 * 1024,
+            (1024..4 * 1024 * 1024).contains(&non_reclaim),
             "非可回收字节应只含源码: {non_reclaim}"
         );
         // 纯缓存目录：非可回收为 0

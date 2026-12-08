@@ -494,11 +494,10 @@ fn process_dir(job: ScanJob, shared: &ScanShared, pool: &JobPool<ScanJob>) {
                     shared.complete.store(false, Ordering::Relaxed);
                 }
             } else if let Some(rule) = classify::match_dir(&name, rel_home, &siblings) {
-                if rule.emit {
-                    if let Some(candidate) = measure_dir_candidate(&path, &name, shared, rule, &top)
-                    {
-                        shared.push_candidate(candidate);
-                    }
+                if rule.emit
+                    && let Some(candidate) = measure_dir_candidate(&path, &name, shared, rule, &top)
+                {
+                    shared.push_candidate(candidate);
                 }
                 // 命中的目录（候选或纯剪枝）都不再下钻
             } else if depth < shared.limits.max_depth {
@@ -755,15 +754,15 @@ fn resolve_hardlink_attribution(candidates: &mut [Candidate], occurrences: &[Har
             if occ.path == winner.path {
                 continue;
             }
-            if let Some(from) = &occ.owner {
-                if let Some(candidate) = candidates.iter_mut().find(|item| &item.path == from) {
-                    candidate.bytes = candidate.bytes.saturating_sub(occ.size);
-                }
+            if let Some(from) = &occ.owner
+                && let Some(candidate) = candidates.iter_mut().find(|item| &item.path == from)
+            {
+                candidate.bytes = candidate.bytes.saturating_sub(occ.size);
             }
-            if let Some(to) = &winner.owner {
-                if let Some(candidate) = candidates.iter_mut().find(|item| &item.path == to) {
-                    candidate.bytes = candidate.bytes.saturating_add(occ.size);
-                }
+            if let Some(to) = &winner.owner
+                && let Some(candidate) = candidates.iter_mut().find(|item| &item.path == to)
+            {
+                candidate.bytes = candidate.bytes.saturating_add(occ.size);
             }
         }
     }

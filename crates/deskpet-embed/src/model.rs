@@ -11,7 +11,7 @@ use candle_nn::VarBuilder;
 use candle_transformers::models::bert::{BertModel, Config};
 
 use crate::tokenizer::WordPieceTokenizer;
-use crate::{l2_normalize, EmbedError, Result};
+use crate::{EmbedError, Result, l2_normalize};
 
 /// 单条序列最大 token 数（标题很短，128 足够且推理更快；模型上限 512）。
 pub const MAX_TOKENS: usize = 128;

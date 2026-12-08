@@ -2,8 +2,7 @@
 //! 窗口常驻（首次创建后隐藏复用），失焦 / Esc 由前端隐藏。
 
 use tauri::{
-    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl,
-    WebviewWindowBuilder,
+    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindowBuilder,
 };
 
 pub const QUICKSEARCH_LABEL: &str = "quicksearch";
@@ -66,14 +65,11 @@ fn position_and_show(app: &AppHandle) {
     }
     let monitor = app.cursor_position().ok().and_then(|cursor| {
         let (cx, cy) = (cursor.x as i64, cursor.y as i64);
-        app.available_monitors()
-            .ok()?
-            .into_iter()
-            .find(|m| {
-                let (mx, my) = (m.position().x as i64, m.position().y as i64);
-                let (mw, mh) = (m.size().width as i64, m.size().height as i64);
-                cx >= mx && cx < mx + mw && cy >= my && cy < my + mh
-            })
+        app.available_monitors().ok()?.into_iter().find(|m| {
+            let (mx, my) = (m.position().x as i64, m.position().y as i64);
+            let (mw, mh) = (m.size().width as i64, m.size().height as i64);
+            cx >= mx && cx < mx + mw && cy >= my && cy < my + mh
+        })
     });
     let fallback_scale = window.scale_factor().unwrap_or(1.0);
     let (origin, size, scale) = match &monitor {
@@ -82,7 +78,11 @@ fn position_and_show(app: &AppHandle) {
             (m.size().width as f64, m.size().height as f64),
             m.scale_factor(),
         ),
-        None => ((0.0, 0.0), (1280.0 * fallback_scale, 800.0 * fallback_scale), fallback_scale),
+        None => (
+            (0.0, 0.0),
+            (1280.0 * fallback_scale, 800.0 * fallback_scale),
+            fallback_scale,
+        ),
     };
     let w = QUICKSEARCH_W * scale;
     let h = QUICKSEARCH_H * scale;

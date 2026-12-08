@@ -4,13 +4,13 @@
 
 use std::collections::{HashSet, VecDeque};
 use std::fs;
+use std::io::{BufReader, Read};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::OnceLock;
 use std::sync::atomic::AtomicU64;
-use std::io::{BufReader, Read};
-use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
 
 use fast_image_resize::FilterType;
 use serde::{Deserialize, Serialize};
@@ -49,8 +49,6 @@ const DEDUP_TASK_KEY: i64 = -1;
 /// 协议响应字节类型。
 type CowBytes = std::borrow::Cow<'static, [u8]>;
 
-
-
 /* ---------------- 窗口 ---------------- */
 
 /// 打开(或聚焦)图片管理器窗口,返回是否为新创建。
@@ -66,28 +64,24 @@ pub async fn images_open(app: AppHandle, view: Option<String>) -> Result<bool, S
     let (tx, rx) = tokio::sync::oneshot::channel();
     let app_for_window = app.clone();
     app.run_on_main_thread(move || {
-        let created = WebviewWindowBuilder::new(
-            &app_for_window,
-            "images",
-            WebviewUrl::App(url.into()),
-        )
-        .title("资料库")
-        .inner_size(1100.0, 760.0)
-        .min_inner_size(860.0, 600.0)
-        .resizable(true)
-        .decorations(false)
-        .transparent(true)
-        .shadow(true)
-        .build()
-        .is_ok();
+        let created =
+            WebviewWindowBuilder::new(&app_for_window, "images", WebviewUrl::App(url.into()))
+                .title("资料库")
+                .inner_size(1100.0, 760.0)
+                .min_inner_size(860.0, 600.0)
+                .resizable(true)
+                .decorations(false)
+                .transparent(true)
+                .shadow(true)
+                .build()
+                .is_ok();
         // 窗口已开:按需切换到目标视图
-        if !created {
-            if let Some(window) = app_for_window.get_webview_window("images") {
-                if !tab.is_empty() {
-                    use tauri::Emitter;
-                    let _ = window.emit_to("images", "images://set-view", tab.clone());
-                }
-            }
+        if !created
+            && let Some(window) = app_for_window.get_webview_window("images")
+            && !tab.is_empty()
+        {
+            use tauri::Emitter;
+            let _ = window.emit_to("images", "images://set-view", tab.clone());
         }
         // 隐藏 Dock(accessory)模式下新窗口不会自动前置,显式拉起
         if let Some(window) = app_for_window.get_webview_window("images") {
@@ -110,10 +104,7 @@ pub async fn images_open(app: AppHandle, view: Option<String>) -> Result<bool, S
 /* ---------------- 图库目录 ---------------- */
 
 #[tauri::command]
-pub fn images_add_dir(
-    app: AppHandle,
-    path: String,
-) -> Result<deskpet_store::ImageDir, String> {
+pub fn images_add_dir(app: AppHandle, path: String) -> Result<deskpet_store::ImageDir, String> {
     let trimmed = path.trim().to_string();
     if trimmed.is_empty() {
         return Err("目录不能为空".into());
@@ -142,7 +133,7 @@ pub async fn images_list_dirs(app: AppHandle) -> Result<Vec<deskpet_store::Image
 pub fn images_remove_dir(app: AppHandle, id: i64) -> Result<(), String> {
     let thumbs = {
         let state = app.state::<AppState>();
-    let store = state.store.lock().unwrap();
+        let store = state.store.lock().unwrap();
         store.remove_image_dir(id).map_err(|e| e.to_string())?
     };
     remove_thumb_files(&data_dir(&app).map_err(|e| e.to_string())?, &thumbs);
@@ -156,7 +147,7 @@ pub fn images_remove_dir(app: AppHandle, id: i64) -> Result<(), String> {
 pub async fn images_scan_start(app: AppHandle, dir_id: i64) -> Result<(), String> {
     let (root, full_disk) = {
         let state = app.state::<AppState>();
-    let store = state.store.lock().unwrap();
+        let store = state.store.lock().unwrap();
         let dirs = store.list_image_dirs().map_err(|e| e.to_string())?;
         match dirs.into_iter().find(|d| d.id == dir_id) {
             Some(d) => (d.path, d.full_disk),
@@ -182,7 +173,13 @@ pub async fn images_scan_start(app: AppHandle, dir_id: i64) -> Result<(), String
 /// 取消进行中的任务(扫描/去重共用)。
 #[tauri::command]
 pub fn images_task_cancel(app: AppHandle, task_key: i64) -> Result<(), String> {
-    if let Some(cancel) = app.state::<AppState>().image_tasks.lock().unwrap().get(&task_key) {
+    if let Some(cancel) = app
+        .state::<AppState>()
+        .image_tasks
+        .lock()
+        .unwrap()
+        .get(&task_key)
+    {
         cancel.store(true, Ordering::Relaxed);
     }
     Ok(())
@@ -202,7 +199,13 @@ struct ScanProgress {
     done: bool,
 }
 
-fn scan_worker(app: AppHandle, dir_id: i64, root: PathBuf, full_disk: bool, cancel: Arc<AtomicBool>) {
+fn scan_worker(
+    app: AppHandle,
+    dir_id: i64,
+    root: PathBuf,
+    full_disk: bool,
+    cancel: Arc<AtomicBool>,
+) {
     let data_dir = match data_dir(&app) {
         Ok(d) => d,
         Err(_) => return,
@@ -270,13 +273,14 @@ fn scan_worker(app: AppHandle, dir_id: i64, root: PathBuf, full_disk: bool, canc
         // 增量:size+mtime 未变直接跳过(不解码)
         let stamp = {
             let state = app.state::<AppState>();
-    let store = state.store.lock().unwrap();
+            let store = state.store.lock().unwrap();
             store.get_image_item_stamp(&path_str).ok().flatten()
         };
-        if let Some((_, old_size, old_mtime)) = stamp {
-            if old_size == size && old_mtime == mtime {
-                continue;
-            }
+        if let Some((_, old_size, old_mtime)) = stamp
+            && old_size == size
+            && old_mtime == mtime
+        {
+            continue;
         }
 
         let name = path
@@ -323,7 +327,7 @@ fn scan_worker(app: AppHandle, dir_id: i64, root: PathBuf, full_disk: bool, canc
         queue.lock().unwrap().push_back((item_id, path_str.clone()));
 
         emit_tick += 1;
-        if emit_tick % 20 == 0 {
+        if emit_tick.is_multiple_of(20) {
             let _ = app.emit_to(
                 "images",
                 "images://scan-progress",
@@ -384,43 +388,49 @@ fn scan_worker(app: AppHandle, dir_id: i64, root: PathBuf, full_disk: bool, canc
         let cancel_ref = &cancel;
         std::thread::scope(|s| {
             for _ in 0..workers {
-                s.spawn(move || loop {
-                    if cancel_ref.load(Ordering::Relaxed) {
-                        return;
-                    }
-                    let Some((item_id, path)) = queue_ref.lock().unwrap().pop_front() else {
-                        return;
-                    };
-                    let _ = path;
-                    let item = {
-                        let state = app_ref.state::<AppState>();
-                        let store = state.store.lock().unwrap();
-                        store.get_image_item(item_id).ok().flatten()
-                    };
-                    let Some(item) = item else { continue };
-                    if let Ok(rel) = ensure_thumbnail(data_ref, &item) {
-                        let state = app_ref.state::<AppState>();
-                        let store = state.store.lock().unwrap();
-                        if store.set_image_thumb(item_id, &rel).is_ok() {
-                            let _ = app_ref.emit_to("images", "images://thumb-ready", ThumbReady { id: item_id });
+                s.spawn(move || {
+                    loop {
+                        if cancel_ref.load(Ordering::Relaxed) {
+                            return;
                         }
-                    }
-                    let n = done_ref.fetch_add(1, Ordering::Relaxed) + 1;
-                    if n % 4 == 0 || n == thumbs_total {
-                        let _ = app_ref.emit_to(
-                            "images",
-                            "images://scan-progress",
-                            ScanProgress {
-                                dir_id,
-                                scanned,
-                                added,
-                                updated,
-                                removed: 0,
-                                thumbs_done: n,
-                                thumbs_total,
-                                done: false,
-                            },
-                        );
+                        let Some((item_id, path)) = queue_ref.lock().unwrap().pop_front() else {
+                            return;
+                        };
+                        let _ = path;
+                        let item = {
+                            let state = app_ref.state::<AppState>();
+                            let store = state.store.lock().unwrap();
+                            store.get_image_item(item_id).ok().flatten()
+                        };
+                        let Some(item) = item else { continue };
+                        if let Ok(rel) = ensure_thumbnail(data_ref, &item) {
+                            let state = app_ref.state::<AppState>();
+                            let store = state.store.lock().unwrap();
+                            if store.set_image_thumb(item_id, &rel).is_ok() {
+                                let _ = app_ref.emit_to(
+                                    "images",
+                                    "images://thumb-ready",
+                                    ThumbReady { id: item_id },
+                                );
+                            }
+                        }
+                        let n = done_ref.fetch_add(1, Ordering::Relaxed) + 1;
+                        if n.is_multiple_of(4) || n == thumbs_total {
+                            let _ = app_ref.emit_to(
+                                "images",
+                                "images://scan-progress",
+                                ScanProgress {
+                                    dir_id,
+                                    scanned,
+                                    added,
+                                    updated,
+                                    removed: 0,
+                                    thumbs_done: n,
+                                    thumbs_total,
+                                    done: false,
+                                },
+                            );
+                        }
                     }
                 });
             }
@@ -458,19 +468,19 @@ fn photo_meta(path: &Path, mtime: u64) -> (u32, u32, u64, String) {
     let (mut width, mut height) = (0u32, 0u32);
     if let Ok(file) = fs::File::open(path) {
         // into_dimensions 只读文件头取宽高,不解码像素
-        if let Ok(reader) = image::ImageReader::new(BufReader::new(file)).with_guessed_format() {
-            if let Ok(dims) = reader.into_dimensions() {
-                width = dims.0;
-                height = dims.1;
-            }
+        if let Ok(reader) = image::ImageReader::new(BufReader::new(file)).with_guessed_format()
+            && let Ok(dims) = reader.into_dimensions()
+        {
+            width = dims.0;
+            height = dims.1;
         }
-        if let Ok(file2) = fs::File::open(path) {
-            if let Ok(exif) = exif::Reader::new().read_from_container(&mut BufReader::new(file2)) {
-                if let Some(secs) = exif_taken_at(&exif) {
-                    return (width, height, secs, exif_camera(&exif));
-                }
-                return (width, height, mtime, exif_camera(&exif));
+        if let Ok(file2) = fs::File::open(path)
+            && let Ok(exif) = exif::Reader::new().read_from_container(&mut BufReader::new(file2))
+        {
+            if let Some(secs) = exif_taken_at(&exif) {
+                return (width, height, secs, exif_camera(&exif));
             }
+            return (width, height, mtime, exif_camera(&exif));
         }
     }
     (width, height, mtime, String::new())
@@ -482,9 +492,7 @@ fn exif_taken_at(exif: &exif::Exif) -> Option<u64> {
     let exif::Value::Ascii(parts) = &field.value else {
         return None;
     };
-    let Some(first) = parts.first() else {
-        return None;
-    };
+    let first = parts.first()?;
     let text = String::from_utf8_lossy(first);
     // "YYYY:MM:DD HH:MM:SS"
     let b = text.as_bytes();
@@ -504,9 +512,9 @@ fn exif_camera(exif: &exif::Exif) -> String {
     let get = |tag: exif::Tag| -> String {
         exif.get_field(tag, exif::In::PRIMARY)
             .and_then(|f| match &f.value {
-                exif::Value::Ascii(parts) => {
-                    parts.first().map(|b| String::from_utf8_lossy(b).to_string())
-                }
+                exif::Value::Ascii(parts) => parts
+                    .first()
+                    .map(|b| String::from_utf8_lossy(b).to_string()),
                 _ => None,
             })
             .unwrap_or_default()
@@ -688,7 +696,7 @@ pub async fn images_set_fav(app: AppHandle, id: i64, fav: bool) -> Result<(), St
 pub async fn images_delete_item(app: AppHandle, id: i64) -> Result<(), String> {
     let (path, thumb) = {
         let state = app.state::<AppState>();
-    let store = state.store.lock().unwrap();
+        let store = state.store.lock().unwrap();
         let item = store
             .get_image_item(id)
             .map_err(|e| e.to_string())?
@@ -698,7 +706,7 @@ pub async fn images_delete_item(app: AppHandle, id: i64) -> Result<(), String> {
     trash_delete(Path::new(&path))?;
     let thumbs = {
         let state = app.state::<AppState>();
-    let store = state.store.lock().unwrap();
+        let store = state.store.lock().unwrap();
         store.delete_image_item(id).map_err(|e| e.to_string())?;
         vec![thumb]
     };
@@ -732,7 +740,9 @@ pub async fn images_add_tag(
         }
         let state = app.state::<AppState>();
         let store = state.store.lock().unwrap();
-        store.add_image_tag(&name, &color).map_err(|e| e.to_string())
+        store
+            .add_image_tag(&name, &color)
+            .map_err(|e| e.to_string())
     })
     .await
     .map_err(|e| format!("操作失败: {e}"))?
@@ -834,7 +844,7 @@ pub async fn images_dedup_start(app: AppHandle) -> Result<(), String> {
     std::thread::spawn(move || {
         let candidates = {
             let state = app2.state::<AppState>();
-        let store = state.store.lock().unwrap();
+            let store = state.store.lock().unwrap();
             store.image_hash_candidates().unwrap_or_default()
         };
         let total = candidates.len() as u64;
@@ -845,11 +855,11 @@ pub async fn images_dedup_start(app: AppHandle) -> Result<(), String> {
             }
             if let Ok(hash) = file_blake3(Path::new(&path)) {
                 let state = app2.state::<AppState>();
-        let store = state.store.lock().unwrap();
+                let store = state.store.lock().unwrap();
                 let _ = store.set_image_hash(id, &hash);
             }
             done += 1;
-            if done % 10 == 0 {
+            if done.is_multiple_of(10) {
                 let _ = app2.emit_to(
                     "images",
                     "images://dedup-progress",
@@ -894,7 +904,11 @@ pub async fn images_dup_groups(
 /// 逐个循环会产生连续提示音;delete_all 合并为一次 Finder 删除,只播一次。
 /// 成功后清对应索引与缩略图。
 #[tauri::command]
-pub async fn images_delete_paths(app: AppHandle, paths: Vec<String>, ids: Vec<i64>) -> Result<(), String> {
+pub async fn images_delete_paths(
+    app: AppHandle,
+    paths: Vec<String>,
+    ids: Vec<i64>,
+) -> Result<(), String> {
     let data = data_dir(&app).map_err(|e| e.to_string())?;
     let mut stale_thumbs = Vec::new();
     trash_delete_all(&paths)?;
@@ -975,7 +989,7 @@ pub fn handle_img_protocol(app: &AppHandle, uri: &str) -> tauri::http::Response<
             let thumb = match ensure_thumbnail(&data_dir, &item) {
                 Ok(rel) => {
                     let state = app.state::<AppState>();
-    let store = state.store.lock().unwrap();
+                    let store = state.store.lock().unwrap();
                     let _ = store.set_image_thumb(id, &rel);
                     rel
                 }

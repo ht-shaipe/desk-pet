@@ -71,15 +71,24 @@ mod tests {
         .unwrap();
         let ins = "INSERT INTO message (id, session_id, time_created, time_updated, data) \
                    VALUES (?1, 's', ?2, ?2, ?3)";
-        conn.execute(ins, params!("m1", 100, r#"{"role":"user"}"#)).unwrap();
+        conn.execute(ins, params!("m1", 100, r#"{"role":"user"}"#))
+            .unwrap();
         conn.execute(
             ins,
-            params!("m2", 200, r#"{"role":"assistant","tokens":{"input":10,"output":5}}"#),
+            params!(
+                "m2",
+                200,
+                r#"{"role":"assistant","tokens":{"input":10,"output":5}}"#
+            ),
         )
         .unwrap();
         conn.execute(
             ins,
-            params!("m3", 300, r#"{"role":"assistant","tokens":{"input":7,"output":3}}"#),
+            params!(
+                "m3",
+                300,
+                r#"{"role":"assistant","tokens":{"input":7,"output":3}}"#
+            ),
         )
         .unwrap();
         drop(conn);
@@ -97,9 +106,11 @@ mod tests {
         assert_eq!(rows[0].id, "m3");
 
         // 文件不存在：空
-        assert!(read_opencode_messages(&dir.path().join("nope.db"), 0)
-            .unwrap()
-            .is_empty());
+        assert!(
+            read_opencode_messages(&dir.path().join("nope.db"), 0)
+                .unwrap()
+                .is_empty()
+        );
 
         // 无 message 表：空
         let empty = dir.path().join("empty.db");

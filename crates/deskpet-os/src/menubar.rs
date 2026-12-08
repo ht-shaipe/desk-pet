@@ -74,7 +74,7 @@ mod appkit {
     use super::{CLICK_HANDLER, ChipSections};
     use crate::monitor::SystemSample;
     use crate::watermark::{
-        blend_stamp, render_text_stamp, system_font, WatermarkKind, WatermarkParams,
+        WatermarkKind, WatermarkParams, blend_stamp, render_text_stamp, system_font,
     };
     use crate::{OsError, Result};
 
@@ -100,11 +100,10 @@ mod appkit {
         impl ClickTarget {
             #[unsafe(method(menubarItemClicked:))]
             fn clicked(&self, _sender: &NSStatusBarButton) {
-                if let Ok(slot) = CLICK_HANDLER.lock() {
-                    if let Some(handler) = slot.as_ref() {
+                if let Ok(slot) = CLICK_HANDLER.lock()
+                    && let Some(handler) = slot.as_ref() {
                         handler();
                     }
-                }
             }
         }
     );
@@ -125,7 +124,8 @@ mod appkit {
     const COLOR_DOWN: [u8; 3] = [129, 201, 149];
 
     fn main_thread() -> Result<MainThreadMarker> {
-        MainThreadMarker::new().ok_or_else(|| OsError::Io(std::io::Error::other("必须在主线程调用")))
+        MainThreadMarker::new()
+            .ok_or_else(|| OsError::Io(std::io::Error::other("必须在主线程调用")))
     }
 
     fn value_color(pct: f32) -> [u8; 3] {
@@ -169,7 +169,11 @@ mod appkit {
             v /= 1024.0;
             i += 1;
         }
-        let num = if v >= 100.0 { format!("{v:.0}") } else { format!("{v:.1}") };
+        let num = if v >= 100.0 {
+            format!("{v:.0}")
+        } else {
+            format!("{v:.1}")
+        };
         format!("{num} {}/s", UNITS[i])
     }
 
@@ -237,27 +241,73 @@ mod appkit {
         let l_mem = draw_text(font, "MEM", 13, [255, 255, 255]);
         let a_up = draw_text(font, "↑", 15, COLOR_UP);
         let a_down = draw_text(font, "↓", 15, COLOR_DOWN);
-        let t_up = draw_text(font, &rate_text(sample.network.up_rate as f64), 15, [255, 255, 255]);
-        let t_down = draw_text(font, &rate_text(sample.network.down_rate as f64), 15, [255, 255, 255]);
+        let t_up = draw_text(
+            font,
+            &rate_text(sample.network.up_rate as f64),
+            15,
+            [255, 255, 255],
+        );
+        let t_down = draw_text(
+            font,
+            &rate_text(sample.network.down_rate as f64),
+            15,
+            [255, 255, 255],
+        );
 
         // 数值行在上、标签行在下，各自列内居中
         if sections.cpu {
-            blend_stamp(&mut canvas, &v_cpu, col_x[0] + i64::from(col_w - v_cpu.width()) / 2, i64::from(pad), 1.0);
-            blend_stamp(&mut canvas, &l_cpu, col_x[0] + i64::from(col_w - l_cpu.width()) / 2, i64::from(pad) + i64::from(value_h) + i64::from(row_gap), 0.45);
+            blend_stamp(
+                &mut canvas,
+                &v_cpu,
+                col_x[0] + i64::from(col_w - v_cpu.width()) / 2,
+                i64::from(pad),
+                1.0,
+            );
+            blend_stamp(
+                &mut canvas,
+                &l_cpu,
+                col_x[0] + i64::from(col_w - l_cpu.width()) / 2,
+                i64::from(pad) + i64::from(value_h) + i64::from(row_gap),
+                0.45,
+            );
         }
         if sections.mem {
-            blend_stamp(&mut canvas, &v_mem, col_x[1] + i64::from(col_w - v_mem.width()) / 2, i64::from(pad), 1.0);
-            blend_stamp(&mut canvas, &l_mem, col_x[1] + i64::from(col_w - l_mem.width()) / 2, i64::from(pad) + i64::from(value_h) + i64::from(row_gap), 0.45);
+            blend_stamp(
+                &mut canvas,
+                &v_mem,
+                col_x[1] + i64::from(col_w - v_mem.width()) / 2,
+                i64::from(pad),
+                1.0,
+            );
+            blend_stamp(
+                &mut canvas,
+                &l_mem,
+                col_x[1] + i64::from(col_w - l_mem.width()) / 2,
+                i64::from(pad) + i64::from(value_h) + i64::from(row_gap),
+                0.45,
+            );
         }
         if sections.net {
             // 网络两行整体垂直居中，左对齐固定 x（箭头彩色、数值白色）
             let net_h = i64::from(net_row_h) * 2 + i64::from(row_gap);
             let net_y = (inner_h - net_h) / 2 + i64::from(pad);
             blend_stamp(&mut canvas, &a_up, col_x[2], net_y, 1.0);
-            blend_stamp(&mut canvas, &t_up, col_x[2] + i64::from(arrow_w) + i64::from(arrow_gap), net_y, 0.85);
+            blend_stamp(
+                &mut canvas,
+                &t_up,
+                col_x[2] + i64::from(arrow_w) + i64::from(arrow_gap),
+                net_y,
+                0.85,
+            );
             let down_y = net_y + i64::from(net_row_h) + i64::from(row_gap);
             blend_stamp(&mut canvas, &a_down, col_x[2], down_y, 1.0);
-            blend_stamp(&mut canvas, &t_down, col_x[2] + i64::from(arrow_w) + i64::from(arrow_gap), down_y, 0.85);
+            blend_stamp(
+                &mut canvas,
+                &t_down,
+                col_x[2] + i64::from(arrow_w) + i64::from(arrow_gap),
+                down_y,
+                0.85,
+            );
         }
 
         // 竖向分隔线（白色 10%，贯穿内容区）
@@ -265,7 +315,11 @@ mod appkit {
             for dy in i64::from(pad)..i64::from(pad) + inner_h {
                 for px in 0..dv_w {
                     let cx = dx + i64::from(px);
-                    if cx >= 0 && cx < i64::from(canvas.width()) && dy >= 0 && dy < i64::from(canvas.height()) {
+                    if cx >= 0
+                        && cx < i64::from(canvas.width())
+                        && dy >= 0
+                        && dy < i64::from(canvas.height())
+                    {
                         canvas.put_pixel(cx as u32, dy as u32, image::Rgba([255, 255, 255, 26]));
                     }
                 }
@@ -407,7 +461,10 @@ mod appkit {
             assert!(chip.height() > 20, "芯片过矮: {}", chip.height());
             // 像素内容非空且有白色系数值像素
             assert!(chip.pixels().any(|p| p[3] > 0));
-            assert!(chip.pixels().any(|p| p[3] > 200 && p[0] > 240 && p[1] > 240));
+            assert!(
+                chip.pixels()
+                    .any(|p| p[3] > 200 && p[0] > 240 && p[1] > 240)
+            );
         }
 
         #[test]

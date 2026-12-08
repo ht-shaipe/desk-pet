@@ -63,6 +63,9 @@ mod tests {
         let meta = fs::metadata(&path).unwrap();
         let allocated = allocated_size(&meta);
         assert!(allocated >= 4096, "4K 全写文件至少占一个块：{allocated}");
-        assert!(allocated <= 4096 * 4, "4K 文件不应分配超过几块：{allocated}");
+        assert!(
+            allocated <= 4096 * 4,
+            "4K 文件不应分配超过几块：{allocated}"
+        );
     }
 }

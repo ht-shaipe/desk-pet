@@ -239,9 +239,9 @@ pub async fn http_sse_start(
 /// 停止 SSE 流式请求。
 #[tauri::command]
 pub fn http_sse_stop(id: String) {
-    if let Some(map) = SSE_TASKS.get() {
-        if let Some(handle) = map.lock().unwrap().remove(&id) {
-            handle.abort();
-        }
+    if let Some(map) = SSE_TASKS.get()
+        && let Some(handle) = map.lock().unwrap().remove(&id)
+    {
+        handle.abort();
     }
 }

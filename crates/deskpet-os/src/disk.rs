@@ -50,8 +50,8 @@ mod tests {
 
     #[test]
     fn falls_back_to_parent_for_missing_path() {
-        let usage = disk_usage(Path::new("./no-such-dir/nested"))
-            .expect("不存在的路径应回退到父目录查询");
+        let usage =
+            disk_usage(Path::new("./no-such-dir/nested")).expect("不存在的路径应回退到父目录查询");
         assert!(usage.total > 0);
     }
 }

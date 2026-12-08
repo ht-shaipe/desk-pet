@@ -222,9 +222,17 @@ mod tests {
 
         // bundle id 命中的各类残留
         fs::create_dir_all(home.join("Library/Preferences")).unwrap();
-        fs::write(home.join("Library/Preferences/com.deskpet.stubapp.plist"), "x").unwrap();
+        fs::write(
+            home.join("Library/Preferences/com.deskpet.stubapp.plist"),
+            "x",
+        )
+        .unwrap();
         fs::create_dir_all(home.join("Library/Caches/com.deskpet.stubapp.sub")).unwrap();
-        fs::write(home.join("Library/Caches/com.deskpet.stubapp.sub/blob"), "yyy").unwrap();
+        fs::write(
+            home.join("Library/Caches/com.deskpet.stubapp.sub/blob"),
+            "yyy",
+        )
+        .unwrap();
         fs::create_dir_all(home.join("Library/Containers/com.deskpet.stubapp/Data")).unwrap();
         fs::create_dir_all(home.join("Library/Saved Application State")).unwrap();
         fs::write(
@@ -255,14 +263,38 @@ mod tests {
         let traces = scan_traces_with_home(&home, "com.deskpet.stubapp", "StubApp");
         let paths: Vec<&str> = traces.traces.iter().map(|t| t.path.as_str()).collect();
 
-        assert!(paths.iter().any(|p| p.ends_with("Preferences/com.deskpet.stubapp.plist")));
-        assert!(paths.iter().any(|p| p.ends_with("Caches/com.deskpet.stubapp.sub")));
-        assert!(paths.iter().any(|p| p.ends_with("Containers/com.deskpet.stubapp")));
-        assert!(paths.iter().any(|p| p.ends_with("com.deskpet.stubapp.savedState")));
-        assert!(paths.iter().any(|p| p.ends_with("Application Support/StubApp")));
+        assert!(
+            paths
+                .iter()
+                .any(|p| p.ends_with("Preferences/com.deskpet.stubapp.plist"))
+        );
+        assert!(
+            paths
+                .iter()
+                .any(|p| p.ends_with("Caches/com.deskpet.stubapp.sub"))
+        );
+        assert!(
+            paths
+                .iter()
+                .any(|p| p.ends_with("Containers/com.deskpet.stubapp"))
+        );
+        assert!(
+            paths
+                .iter()
+                .any(|p| p.ends_with("com.deskpet.stubapp.savedState"))
+        );
+        assert!(
+            paths
+                .iter()
+                .any(|p| p.ends_with("Application Support/StubApp"))
+        );
         // 不命中项不应出现
         assert!(!paths.iter().any(|p| p.ends_with("com.other.plist")));
-        assert!(!paths.iter().any(|p| p.ends_with("Preferences/StubApp.plist")));
+        assert!(
+            !paths
+                .iter()
+                .any(|p| p.ends_with("Preferences/StubApp.plist"))
+        );
         assert_eq!(traces.traces.len(), 5);
         assert!(traces.total_size > 0);
         // 按体积降序
@@ -295,19 +327,20 @@ mod tests {
             known.to_string(),
             home.join("Desktop/evil.txt").to_string_lossy().into_owned(),
             "/etc/passwd".to_string(),
-            home.join("Library/Preferences/com.other.plist").to_string_lossy().into_owned(),
+            home.join("Library/Preferences/com.other.plist")
+                .to_string_lossy()
+                .into_owned(),
         ];
         // 用真实 fs 删除（不进系统废纸篓）
-        let (removed, _) =
-            clean_traces_with(&home, &bundle, &requested, &|p| {
-                let meta = fs::symlink_metadata(p);
-                if meta.is_ok_and(|m| m.is_dir()) {
-                    fs::remove_dir_all(p).map_err(|e| e.to_string())
-                } else {
-                    fs::remove_file(p).map_err(|e| e.to_string())
-                }
-            })
-            .expect("清理不应报错");
+        let (removed, _) = clean_traces_with(&home, &bundle, &requested, &|p| {
+            let meta = fs::symlink_metadata(p);
+            if meta.is_ok_and(|m| m.is_dir()) {
+                fs::remove_dir_all(p).map_err(|e| e.to_string())
+            } else {
+                fs::remove_file(p).map_err(|e| e.to_string())
+            }
+        })
+        .expect("清理不应报错");
         // 只有扫描结果内的 1 条会被处理；Library 外/未知路径全部拒绝
         assert_eq!(removed, 1);
         // 被清除项已不在磁盘

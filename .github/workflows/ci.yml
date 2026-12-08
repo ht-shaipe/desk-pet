@@ -1,0 +1,85 @@
+name: CI
+
+# 日常质量门禁（借鉴 Arke 的 CI 纪律：约定不靠人肉，靠每次 push/PR 跑一遍）。
+#
+# 只在发版时才构建的 CI 等于没有 CI：问题最晚在发版才暴露。本 workflow
+# 在每次 push/PR 上跑三类检查，任一失败即红：
+#   1. 前端：i18n 键位对齐（scripts/check-i18n.mjs）+ vue-tsc 类型检查 + vite 构建
+#   2. Rust 格式：cargo fmt --check（防止「谁提交谁格式化不统一」）
+#   3. Rust 质量：cargo clippy -D warnings（workspace lints 的 deny 项与
+#      告警清零纪律）+ cargo test --workspace
+#
+# 缓存：不复用 cache.yml 的 release-* 缓存（那是 --release 预热产物，
+# debug profile 的 clippy/test 命不中），由 rust-cache 按 job 自行维护。
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  frontend:
+    name: frontend (i18n + typecheck + build)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        # v4.2.2，钉到 commit SHA（与 release.yml 一致）
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 20
+
+      - name: Install frontend deps
+        run: npm install
+
+      - name: Check i18n key parity (zh-CN vs en)
+        run: npm run check:i18n
+
+      - name: Build frontend (vue-tsc + vite)
+        run: npm run build
+
+  rust:
+    name: rust (fmt + clippy + test)
+    # macOS 为主平台（AGENTS.md），CI 与开发环境保持一致
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        # v4.2.2，钉到 commit SHA（与 release.yml 一致）
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      - name: Install Rust
+        # stable 分支，钉到 commit SHA（与 cache.yml 一致）
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca
+        with:
+          toolchain: stable
+          components: rustfmt, clippy
+
+      - name: Rust cache
+        # v2.8.0，钉到 commit SHA；debug profile 独立缓存，不与 release-* 混用
+        uses: Swatinem/rust-cache@8cbdedb5103daa674dcf46d3590fe06a76645684
+        with:
+          shared-key: ci
+
+      - name: Placeholder frontend dist
+        # generate_context! 在编译期要求 frontendDist 存在（同 cache.yml 的兜底做法）
+        run: |
+          mkdir -p dist
+          printf '<!doctype html><title>ci</title>' > dist/index.html
+
+      - name: Check formatting
+        run: cargo fmt --all --check
+
+      - name: Clippy (deny warnings)
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Tests
+        run: cargo test --workspace --locked

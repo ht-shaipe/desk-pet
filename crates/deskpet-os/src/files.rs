@@ -77,11 +77,7 @@ pub fn list_images(dir: &Path) -> Result<Vec<ImageFileInfo>> {
         if name.starts_with('.') {
             continue;
         }
-        let ext = name
-            .rsplit('.')
-            .next()
-            .unwrap_or("")
-            .to_ascii_lowercase();
+        let ext = name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
         if image_mime_by_ext(&ext).is_some() {
             files.push(ImageFileInfo {
                 name,
@@ -89,7 +85,7 @@ pub fn list_images(dir: &Path) -> Result<Vec<ImageFileInfo>> {
             });
         }
     }
-    files.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    files.sort_by_key(|a| a.name.to_lowercase());
     Ok(files)
 }
 
@@ -221,10 +217,7 @@ mod tests {
     fn write_compressed_uses_min_naming() {
         let dir = tempfile::tempdir().unwrap();
         let path = write_compressed(dir.path(), "photo-1.jpg", "png", b"png-bytes").unwrap();
-        assert_eq!(
-            path,
-            dir.path().join("compressed").join("photo-1.min.png")
-        );
+        assert_eq!(path, dir.path().join("compressed").join("photo-1.min.png"));
         assert!(path.is_file());
     }
 

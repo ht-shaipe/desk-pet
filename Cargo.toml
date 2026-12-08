@@ -46,3 +46,18 @@ inherits = "release"
 lto = false
 codegen-units = 16
 incremental = true
+
+# ─── Lints（crates 用 `[lints] workspace = true` 引用，借鉴 Arke 的 workspace lint 纪律）───
+# 精选 deny + 逐步加严：当前只 deny 确认不会在存量代码触发的坏味道，
+# 后续再逐项开闸（见每条注释里的「待加严」说明）。
+[workspace.lints.clippy]
+# 调试残留直接 fail；排查请用 eprintln!/hilog 并随提交移除
+dbg_macro = "deny"
+# todo!/unimplemented! 不允许进入主干：未实现的命令要么删掉注册，要么返回明确错误
+todo = "deny"
+unimplemented = "deny"
+
+# 待加严（当前存量代码不满足，先注释说明原因，修完存量再开）：
+# - print_stdout / print_stderr：src-tauri 大量 eprintln! 用作日志，需先引入 log + tauri-plugin-log
+# - unwrap_used：存量 800+ 处（多在测试），需逐 crate 清理
+# - mod_module_files：src-tauri/src/tauri_cmds/mod.rs 等已存在，统一改成 `foo.rs + foo/` 风格后再开

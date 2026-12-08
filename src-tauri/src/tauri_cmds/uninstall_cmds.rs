@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
-use deskpet_disk::uninstall::{clean_traces, scan_app_traces, AppTraces};
+use deskpet_disk::uninstall::{AppTraces, clean_traces, scan_app_traces};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 
@@ -46,21 +46,21 @@ pub fn start_trash_watcher(app: AppHandle) {
             std::thread::sleep(POLL_INTERVAL);
             let current = list_app_bundles();
             for path in &current {
-                if !seen.contains(path) {
-                    if let Err(err) = prompt_uninstall(app.clone(), Path::new(path)) {
-                        eprintln!("[uninstall] 提示失败: {err}");
-                    }
+                if !seen.contains(path)
+                    && let Err(err) = prompt_uninstall(app.clone(), Path::new(path))
+                {
+                    eprintln!("[uninstall] 提示失败: {err}");
                 }
             }
             // 正在提示的应用被移出废纸篓（恢复/清倒废纸篓）→ 关闭提示窗
             let shown = SHOWN_BUNDLE.lock().unwrap().clone();
-            if let Some(shown) = shown {
-                if !current.contains(&shown) {
-                    *SHOWN_BUNDLE.lock().unwrap() = None;
-                    let _ = app.emit_to(UNINSTALL_LABEL, "uninstall://dismissed", ());
-                    if let Some(window) = app.get_webview_window(UNINSTALL_LABEL) {
-                        let _ = window.close();
-                    }
+            if let Some(shown) = shown
+                && !current.contains(&shown)
+            {
+                *SHOWN_BUNDLE.lock().unwrap() = None;
+                let _ = app.emit_to(UNINSTALL_LABEL, "uninstall://dismissed", ());
+                if let Some(window) = app.get_webview_window(UNINSTALL_LABEL) {
+                    let _ = window.close();
                 }
             }
             seen = current;
@@ -207,8 +207,7 @@ pub async fn uninstall_clean(
 ) -> Result<UninstallCleanOutcome, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let home = std::env::var("HOME").map_err(|_| "无法定位用户目录".to_string())?;
-        let outcome =
-            clean_traces(Path::new(&home), Path::new(&bundle_path), &paths).map_err(|e| e)?;
+        let outcome = clean_traces(Path::new(&home), Path::new(&bundle_path), &paths)?;
         let _ = app.emit_to(
             "main",
             "uninstall://cleaned",

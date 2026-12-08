@@ -25,6 +25,12 @@ import sys
 import tarfile
 import tempfile
 
+# Windows runner 的 Python stdout 默认 cp1252，print 中文会 UnicodeEncodeError，
+# 与 check_artifact_size.py 同样强制 UTF-8。
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(encoding="utf-8")
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 RULES_FILE = os.path.join(HERE, "secret-scan-rules.txt")
 ALLOW_FILE = os.path.join(HERE, "secret-scan-allow.txt")

@@ -11,3 +11,6 @@ tonic = { version = "0.14", features = ["tls-ring", "tls-native-roots"] }
 tonic-prost = "0.14"
 tokio-stream = { version = "0.1", features = ["sync"] }
 thiserror = "2"
+
+[lints]
+workspace = true

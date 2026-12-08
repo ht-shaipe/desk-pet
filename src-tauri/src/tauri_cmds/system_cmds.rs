@@ -184,7 +184,8 @@ fn ensure_main_visible(app: &AppHandle) {
 pub fn set_show_dock(app: AppHandle, visible: bool) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
-        app.set_dock_visibility(visible).map_err(|e| e.to_string())?;
+        app.set_dock_visibility(visible)
+            .map_err(|e| e.to_string())?;
         ensure_main_visible(&app);
     }
     #[cfg(not(target_os = "macos"))]

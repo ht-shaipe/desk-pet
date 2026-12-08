@@ -170,7 +170,12 @@ pub(crate) fn render_text_stamp(font: &FontVec, text: &str, wm: &WatermarkParams
             stamp.put_pixel(
                 x,
                 y,
-                Rgba([wm.color[0], wm.color[1], wm.color[2], (c * 255.0).round() as u8]),
+                Rgba([
+                    wm.color[0],
+                    wm.color[1],
+                    wm.color[2],
+                    (c * 255.0).round() as u8,
+                ]),
             );
         }
     }
@@ -189,8 +194,8 @@ fn apply_image(img: &mut RgbaImage, wm: &WatermarkParams) -> Result<()> {
     let host_w = img.width();
     let target_w = ((host_w as f32 * f32::from(wm.image_scale) / 100.0).round() as u32)
         .clamp(8, host_w.max(8));
-    let target_h = ((src.height() as f32 * target_w as f32 / src.width() as f32).round() as u32)
-        .max(1);
+    let target_h =
+        ((src.height() as f32 * target_w as f32 / src.width() as f32).round() as u32).max(1);
     let stamp = resize_rgba(&src, target_w, target_h, FilterType::Bilinear);
     let stamp = rotate_rgba(&stamp, f32::from(wm.rotation));
     layout_blend(img, &stamp, wm);
@@ -296,8 +301,12 @@ pub(crate) fn rotate_rgba(src: &RgbaImage, deg: f32) -> RgbaImage {
     let rad = deg.to_radians();
     let (sin, cos) = rad.sin_cos();
     // 减去小容差再取整,抵消 f32 三角函数误差(如 90° 时 cos≈-4.4e-8)导致的画布多出 1px
-    let nw = (w as f32 * cos.abs() + h as f32 * sin.abs() - 1e-3).ceil().max(1.0) as u32;
-    let nh = (w as f32 * sin.abs() + h as f32 * cos.abs() - 1e-3).ceil().max(1.0) as u32;
+    let nw = (w as f32 * cos.abs() + h as f32 * sin.abs() - 1e-3)
+        .ceil()
+        .max(1.0) as u32;
+    let nh = (w as f32 * sin.abs() + h as f32 * cos.abs() - 1e-3)
+        .ceil()
+        .max(1.0) as u32;
     let mut dst = RgbaImage::new(nw.max(1), nh.max(1));
     let (cx, cy) = (w as f32 / 2.0, h as f32 / 2.0);
     let (ncx, ncy) = (nw as f32 / 2.0, nh as f32 / 2.0);
@@ -324,7 +333,16 @@ pub(crate) fn rotate_rgba(src: &RgbaImage, deg: f32) -> RgbaImage {
 
 /* ---------------- 盲水印(简化实现) ---------------- */
 
-const DCT_POS: [(usize, usize); 8] = [(1, 2), (2, 1), (0, 3), (3, 0), (2, 2), (1, 3), (3, 1), (2, 3)];
+const DCT_POS: [(usize, usize); 8] = [
+    (1, 2),
+    (2, 1),
+    (0, 3),
+    (3, 0),
+    (2, 2),
+    (1, 3),
+    (3, 1),
+    (2, 3),
+];
 
 fn cos_table() -> &'static [[f32; 8]; 8] {
     static TABLE: OnceLock<[[f32; 8]; 8]> = OnceLock::new();

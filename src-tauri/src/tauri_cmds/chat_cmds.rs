@@ -25,7 +25,12 @@ pub fn add_chat_message(
         .store
         .lock()
         .unwrap()
-        .add_chat_message(&role, &content, tool_calls.as_deref(), tool_call_id.as_deref())
+        .add_chat_message(
+            &role,
+            &content,
+            tool_calls.as_deref(),
+            tool_call_id.as_deref(),
+        )
         .map_err(|e| e.to_string())
 }
 

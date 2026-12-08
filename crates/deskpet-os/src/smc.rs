@@ -87,7 +87,13 @@ impl SmcKeyData {
     fn zeroed() -> Self {
         Self {
             key: 0,
-            vers: SmcVersions { major: 0, minor: 0, build: 0, reserved: [0], release: 0 },
+            vers: SmcVersions {
+                major: 0,
+                minor: 0,
+                build: 0,
+                reserved: [0],
+                release: 0,
+            },
             p_limit_data: SmcPLimitData {
                 version: 0,
                 length: 0,
@@ -95,7 +101,11 @@ impl SmcKeyData {
                 gpu_p_limit: 0,
                 mem_p_limit: 0,
             },
-            key_info: SmcKeyInfo { data_size: 0, data_type: 0, data_attributes: 0 },
+            key_info: SmcKeyInfo {
+                data_size: 0,
+                data_type: 0,
+                data_attributes: 0,
+            },
             result: 0,
             status: 0,
             data8: 0,
@@ -162,11 +172,7 @@ impl SmcConnection {
                 &mut std::mem::size_of::<SmcKeyData>(),
             )
         };
-        if result == 0 {
-            Some(output)
-        } else {
-            None
-        }
+        if result == 0 { Some(output) } else { None }
     }
 
     /// 读取一个 SMC 键的原始字节（先查 keyInfo 拿长度，再读值）。
@@ -222,12 +228,11 @@ const THERMO_TTL: Duration = Duration::from_millis(1500);
 
 /// CPU 温度 + 风扇转速快照（带 TTL 缓存）。
 pub fn thermal_snapshot() -> Thermal {
-    if let Ok(guard) = THERMO_CACHE.lock() {
-        if let Some((at, value)) = *guard {
-            if at.elapsed() < THERMO_TTL {
-                return value;
-            }
-        }
+    if let Ok(guard) = THERMO_CACHE.lock()
+        && let Some((at, value)) = *guard
+        && at.elapsed() < THERMO_TTL
+    {
+        return value;
     }
     let value = read_thermal();
     if let Ok(mut guard) = THERMO_CACHE.lock() {

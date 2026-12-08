@@ -12,7 +12,7 @@ pub struct AppEntry {
 /// 枚举系统已安装应用（按名称排序）。
 pub fn list_apps() -> Vec<AppEntry> {
     let mut apps = collect();
-    apps.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    apps.sort_by_key(|a| a.name.to_lowercase());
     apps.dedup_by(|a, b| a.value == b.value);
     apps
 }
@@ -75,7 +75,12 @@ fn collect() -> Vec<AppEntry> {
             let path = entry.path();
             if path.is_dir() {
                 scan_dir(&path, depth - 1, out);
-            } else if path.extension().and_then(|e| e.to_str()).map(|e| e.eq_ignore_ascii_case("lnk")).unwrap_or(false) {
+            } else if path
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(|e| e.eq_ignore_ascii_case("lnk"))
+                .unwrap_or(false)
+            {
                 if let Some(stem) = path.file_stem().and_then(|n| n.to_str()) {
                     if !stem.starts_with('.') {
                         out.push(AppEntry {

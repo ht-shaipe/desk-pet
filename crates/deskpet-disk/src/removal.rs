@@ -404,6 +404,10 @@ pub struct Failure {
     pub error: String,
 }
 
+/// 单目标删除完成回调：`(目标, 是否成功, 释放字节数, 失败原因)`，
+/// 供 [`execute`] 逐项转发 SSE 进度。
+pub type OnDone<'a> = &'a mut dyn FnMut(&Target, bool, u64, Option<&str>);
+
 /// 执行删除计划。
 ///
 /// `on_start`/`on_done` 供上层逐项转发 SSE 进度；被取消时提前返回，
@@ -414,7 +418,7 @@ pub fn execute(
     home: &Path,
     cancel: &AtomicBool,
     on_start: &mut dyn FnMut(&Target),
-    on_done: &mut dyn FnMut(&Target, bool, u64, Option<&str>),
+    on_done: OnDone<'_>,
 ) -> DeleteOutcome {
     let mut outcome = DeleteOutcome {
         removed: 0,
@@ -1038,7 +1042,7 @@ mod tests {
         // 符号链接拒绝
         #[cfg(unix)]
         {
-            std::os::unix::fs::symlink(&root.join("logs"), &root.join("logs-link")).unwrap();
+            std::os::unix::fs::symlink(root.join("logs"), root.join("logs-link")).unwrap();
             let out_plan = plan(&root, &home, &[(root.join("logs-link"), 0, true)]);
             assert_eq!(out_plan.blocked.len(), 1);
             assert_eq!(out_plan.blocked[0].reason, "符号链接");
@@ -1088,7 +1092,7 @@ mod tests {
         // 扫描后目标被替换成符号链接 → 删前复查拒绝
         fs::remove_dir_all(&target).unwrap();
         #[cfg(unix)]
-        std::os::unix::fs::symlink(&root.join("proj"), &target).unwrap();
+        std::os::unix::fs::symlink(root.join("proj"), &target).unwrap();
 
         let outcome = execute(
             &out_plan,

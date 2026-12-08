@@ -59,9 +59,7 @@ pub fn data_dir_standalone() -> Option<PathBuf> {
 /// 服务端开关是否打开（读 settings.json 的 mcp_server_enabled）。
 pub fn is_enabled() -> bool {
     data_dir_standalone()
-        .map(|dir| {
-            deskpet_store::settings::load(&dir).mcp_server_enabled == Some(true)
-        })
+        .map(|dir| deskpet_store::settings::load(&dir).mcp_server_enabled == Some(true))
         .unwrap_or(false)
 }
 
@@ -95,7 +93,13 @@ fn handle_line(line: &str) -> Option<String> {
     let value: Value = match serde_json::from_str(line) {
         Ok(v) => v,
         // JSON 解析失败：id 未知，按规范回 null
-        Err(_) => return Some(error_response(&Value::Null, CODE_PARSE_ERROR, "Parse error")),
+        Err(_) => {
+            return Some(error_response(
+                &Value::Null,
+                CODE_PARSE_ERROR,
+                "Parse error",
+            ));
+        }
     };
     let id = value.get("id").cloned();
     let request: JsonRpcRequest = match serde_json::from_value(value) {
@@ -106,7 +110,7 @@ fn handle_line(line: &str) -> Option<String> {
                 &id.unwrap_or(Value::Null),
                 CODE_METHOD_NOT_FOUND,
                 "Method not found",
-            ))
+            ));
         }
     };
     // 无 id 即通知：按 JSON-RPC 约定不产生任何响应
@@ -123,7 +127,11 @@ fn handle_line(line: &str) -> Option<String> {
         "ping" => Some(ok_response(&id, json!({}))),
         "tools/list" => Some(ok_response(&id, json!({ "tools": tools_definition() }))),
         "tools/call" => Some(handle_tools_call(&id, request.params.as_ref())),
-        _ => Some(error_response(&id, CODE_METHOD_NOT_FOUND, "Method not found")),
+        _ => Some(error_response(
+            &id,
+            CODE_METHOD_NOT_FOUND,
+            "Method not found",
+        )),
     }
 }
 
@@ -205,17 +213,19 @@ fn handle_tools_call(id: &Value, params: Option<&Value>) -> String {
         .and_then(|p| p.get("arguments"))
         .cloned()
         .unwrap_or_else(|| json!({}));
-    let known = ["monitor_sample", "app_memory_top", "app_cpu_top", "disk_usage"];
+    let known = [
+        "monitor_sample",
+        "app_memory_top",
+        "app_cpu_top",
+        "disk_usage",
+    ];
     if !known.contains(&name.as_str()) {
         return error_response(id, CODE_INVALID_PARAMS, &format!("Unknown tool: {name}"));
     }
     match call_tool(&name, &arguments) {
         Ok(data) => {
             let text = serde_json::to_string(&data).unwrap_or_else(|_| "null".into());
-            ok_response(
-                id,
-                json!({ "content": [{ "type": "text", "text": text }] }),
-            )
+            ok_response(id, json!({ "content": [{ "type": "text", "text": text }] }))
         }
         Err(err) => error_response(id, CODE_INTERNAL_ERROR, &format!("工具执行失败: {err}")),
     }
@@ -225,9 +235,7 @@ fn handle_tools_call(id: &Value, params: Option<&Value>) -> String {
 fn call_tool(name: &str, arguments: &Value) -> Result<Value, String> {
     let mut monitor = Monitor::new();
     match name {
-        "monitor_sample" => {
-            serde_json::to_value(monitor.sample()).map_err(|e| e.to_string())
-        }
+        "monitor_sample" => serde_json::to_value(monitor.sample()).map_err(|e| e.to_string()),
         "app_memory_top" => {
             let limit = parse_limit(arguments)?;
             serde_json::to_value(monitor.app_memory_top(limit)).map_err(|e| e.to_string())
@@ -289,12 +297,19 @@ mod tests {
 
     #[test]
     fn tools_list_contains_four_tools() {
-        let resp = parse(handle_line(r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#));
+        let resp = parse(handle_line(
+            r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#,
+        ));
         let tools = resp["result"]["tools"].as_array().expect("tools 应为数组");
         let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
         assert_eq!(
             names,
-            ["monitor_sample", "app_memory_top", "app_cpu_top", "disk_usage"]
+            [
+                "monitor_sample",
+                "app_memory_top",
+                "app_cpu_top",
+                "disk_usage"
+            ]
         );
         for tool in tools {
             assert!(tool["description"].is_string(), "description 缺失");
@@ -308,7 +323,9 @@ mod tests {
             r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"monitor_sample","arguments":{}}}"#,
         ));
         assert_eq!(resp["id"], 3);
-        let content = resp["result"]["content"].as_array().expect("content 应为数组");
+        let content = resp["result"]["content"]
+            .as_array()
+            .expect("content 应为数组");
         assert_eq!(content.len(), 1);
         assert_eq!(content[0]["type"], "text");
         let text = content[0]["text"].as_str().unwrap();
@@ -338,7 +355,9 @@ mod tests {
 
     #[test]
     fn unknown_method_returns_32601() {
-        let resp = parse(handle_line(r#"{"jsonrpc":"2.0","id":4,"method":"no/such/method"}"#));
+        let resp = parse(handle_line(
+            r#"{"jsonrpc":"2.0","id":4,"method":"no/such/method"}"#,
+        ));
         assert_eq!(resp["id"], 4);
         assert_eq!(resp["error"]["code"], -32601);
         assert_eq!(resp["error"]["message"], "Method not found");

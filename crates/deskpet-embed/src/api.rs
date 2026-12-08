@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use crate::{l2_normalize, EmbedError, Result};
+use crate::{EmbedError, Result, l2_normalize};
 
 /// `/embeddings` 响应（OpenAI 兼容格式，仅取需要的字段）。
 #[derive(serde::Deserialize)]
@@ -21,14 +21,15 @@ struct EmbeddingItem {
 fn client() -> Result<reqwest::blocking::Client> {
     static CLIENT: std::sync::OnceLock<std::result::Result<reqwest::blocking::Client, String>> =
         std::sync::OnceLock::new();
-    let cached: &std::result::Result<reqwest::blocking::Client, String> = CLIENT.get_or_init(|| {
-        reqwest::blocking::Client::builder()
-            .user_agent("DeskPet")
-            .timeout(Duration::from_secs(60))
-            .connect_timeout(Duration::from_secs(15))
-            .build()
-            .map_err(|e| e.to_string())
-    });
+    let cached: &std::result::Result<reqwest::blocking::Client, String> =
+        CLIENT.get_or_init(|| {
+            reqwest::blocking::Client::builder()
+                .user_agent("DeskPet")
+                .timeout(Duration::from_secs(60))
+                .connect_timeout(Duration::from_secs(15))
+                .build()
+                .map_err(|e| e.to_string())
+        });
     match cached {
         Ok(c) => Ok(c.clone()),
         Err(msg) => Err(EmbedError::Api(format!("HTTP 客户端初始化失败：{msg}"))),

@@ -31,7 +31,11 @@ pub fn render(input: &str, vars: &Vars) -> String {
 }
 
 /// 单个模板 token 求值：返回 None 表示未识别（原样保留）。
-fn eval_token(name_raw: &str, arg: Option<&str>, vars: &BTreeMap<String, String>) -> Option<String> {
+fn eval_token(
+    name_raw: &str,
+    arg: Option<&str>,
+    vars: &BTreeMap<String, String>,
+) -> Option<String> {
     let name = name_raw.trim();
     let var_name = name.strip_prefix('$').unwrap_or(name);
     if let Some(value) = vars.get(var_name) {
@@ -49,9 +53,9 @@ fn eval_token(name_raw: &str, arg: Option<&str>, vars: &BTreeMap<String, String>
         "sha1" => hex_digest::<Sha1>(arg.as_bytes()),
         "sha256" => hex_digest::<Sha256>(arg.as_bytes()),
         "sha512" => hex_digest::<Sha512>(arg.as_bytes()),
-        "hmacsha256" => hmac_sha_hex(arg, |key| <hmac::Hmac<Sha256>>::new_from_slice(key)),
-        "hmacsha1" => hmac_sha_hex(arg, |key| <hmac::Hmac<Sha1>>::new_from_slice(key)),
-        "hmacsha512" => hmac_sha_hex(arg, |key| <hmac::Hmac<Sha512>>::new_from_slice(key)),
+        "hmacsha256" => hmac_sha_hex(arg, <hmac::Hmac<Sha256>>::new_from_slice),
+        "hmacsha1" => hmac_sha_hex(arg, <hmac::Hmac<Sha1>>::new_from_slice),
+        "hmacsha512" => hmac_sha_hex(arg, <hmac::Hmac<Sha512>>::new_from_slice),
         "base64" => B64.encode(arg.as_bytes()),
         "base64decode" => B64
             .decode(arg.as_bytes())
@@ -139,7 +143,11 @@ fn iso_now() -> String {
 
 /// 从 uuid v4 的 16 字节随机数派生（避免引入 rand）。
 fn random_u32() -> u32 {
-    u32::from_le_bytes(Uuid::new_v4().into_bytes()[..4].try_into().unwrap_or([0; 4]))
+    u32::from_le_bytes(
+        Uuid::new_v4().into_bytes()[..4]
+            .try_into()
+            .unwrap_or([0; 4]),
+    )
 }
 
 fn random_string(len: usize) -> String {
@@ -164,7 +172,10 @@ fn hex_digest<D: Digest>(data: &[u8]) -> String {
 }
 
 /// `text,key` 两段参数的 HMAC-Hex；new_from_slice 接受任意长度 key，失败仅在构造非法时发生。
-fn hmac_sha_hex<D>(arg: &str, new_mac: fn(&[u8]) -> Result<hmac::Hmac<D>, hmac::digest::InvalidLength>) -> String
+fn hmac_sha_hex<D>(
+    arg: &str,
+    new_mac: fn(&[u8]) -> Result<hmac::Hmac<D>, hmac::digest::InvalidLength>,
+) -> String
 where
     D: hmac::EagerHash,
 {
@@ -278,10 +289,7 @@ mod tests {
     fn vars_shadow_functions_and_render_values() {
         let mut vars = BTreeMap::new();
         vars.insert("timestamp".to_string(), "1234567890".to_string());
-        vars.insert(
-            "token".to_string(),
-            "Bearer-{{randomInt}}".to_string(),
-        );
+        vars.insert("token".to_string(), "Bearer-{{randomInt}}".to_string());
         assert_eq!(render("{{timestamp}}", &vars), "1234567890");
         // 变量值里的函数已求值
         let token = render("{{token}}", &vars);

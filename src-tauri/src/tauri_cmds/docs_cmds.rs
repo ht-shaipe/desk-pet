@@ -4,8 +4,8 @@
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
@@ -141,7 +141,13 @@ pub async fn docs_scan_start(app: AppHandle, dir_id: i64) -> Result<(), String> 
 /// 取消进行中的文档扫描。
 #[tauri::command]
 pub fn docs_task_cancel(app: AppHandle, dir_id: i64) -> Result<(), String> {
-    if let Some(cancel) = app.state::<AppState>().doc_tasks.lock().unwrap().get(&dir_id) {
+    if let Some(cancel) = app
+        .state::<AppState>()
+        .doc_tasks
+        .lock()
+        .unwrap()
+        .get(&dir_id)
+    {
         cancel.store(true, Ordering::Relaxed);
     }
     Ok(())
@@ -157,13 +163,9 @@ fn docs_scan_worker(app: AppHandle, dir_id: i64, root: PathBuf, cancel: Arc<Atom
         .into_iter()
         .filter_entry(|e| {
             let p = e.path();
-            if p.file_name()
+            !p.file_name()
                 .and_then(|n| n.to_str())
                 .is_some_and(|n| n.starts_with('.'))
-            {
-                return false;
-            }
-            true
         });
 
     for entry in walker.flatten() {
@@ -233,7 +235,7 @@ fn docs_scan_worker(app: AppHandle, dir_id: i64, root: PathBuf, cancel: Arc<Atom
         }
 
         emit_tick += 1;
-        if emit_tick % 20 == 0 {
+        if emit_tick.is_multiple_of(20) {
             let _ = app.emit_to(
                 "docs",
                 "docs://scan-progress",

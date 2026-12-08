@@ -38,12 +38,18 @@ pub fn parse_ip_range(range: &str) -> Result<Vec<Ipv4Addr>, String> {
         return Err("IP 范围格式错误".to_string());
     }
 
-    let start: Ipv4Addr = parts[0].parse().map_err(|e| format!("无效起始 IP: {}", e))?;
+    let start: Ipv4Addr = parts[0]
+        .parse()
+        .map_err(|e| format!("无效起始 IP: {}", e))?;
     let end: Ipv4Addr = if parts[1].contains('.') {
-        parts[1].parse().map_err(|e| format!("无效结束 IP: {}", e))?
+        parts[1]
+            .parse()
+            .map_err(|e| format!("无效结束 IP: {}", e))?
     } else {
         // 仅末段数字：继承起始 IP 前三段
-        let last: u8 = parts[1].parse().map_err(|e| format!("无效 IP 结束值: {}", e))?;
+        let last: u8 = parts[1]
+            .parse()
+            .map_err(|e| format!("无效 IP 结束值: {}", e))?;
         let mut octets = start.octets();
         octets[3] = last;
         Ipv4Addr::from(octets)

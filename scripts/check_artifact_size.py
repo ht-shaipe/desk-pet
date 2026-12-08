@@ -14,6 +14,12 @@ import json
 import os
 import sys
 
+# Windows runner 的 Python stdout 默认 cp1252，print 中文会 UnicodeEncodeError
+# （v0.1.40 的 Windows 发布即死在「体积门禁通过」这行成功消息上），强制 UTF-8。
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(encoding="utf-8")
+
 BUDGET_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "artifact-size-budget.json")
 
 # 各 target 关心的产物与 bundle 目录下的匹配 glob（与 release.yml

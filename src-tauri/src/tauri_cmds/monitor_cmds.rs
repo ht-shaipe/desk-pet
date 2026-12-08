@@ -153,7 +153,10 @@ pub async fn monitor_menubar_set(
 
 /// 按应用聚合的内存占用排行（点击菜单栏芯片后的「清理释放」页使用）。
 #[tauri::command]
-pub async fn app_memory_top(app: AppHandle, limit: Option<usize>) -> Result<Vec<AppMemory>, String> {
+pub async fn app_memory_top(
+    app: AppHandle,
+    limit: Option<usize>,
+) -> Result<Vec<AppMemory>, String> {
     let limit = limit.unwrap_or(12).clamp(1, 50);
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
@@ -175,7 +178,10 @@ pub async fn memory_release() -> Result<bool, String> {
     {
         tauri::async_runtime::spawn_blocking(|| {
             let output = std::process::Command::new("osascript")
-                .args(["-e", "do shell script \"purge\" with administrator privileges"])
+                .args([
+                    "-e",
+                    "do shell script \"purge\" with administrator privileges",
+                ])
                 .output()
                 .map_err(|err| err.to_string())?;
             if output.status.success() {
@@ -210,10 +216,10 @@ pub async fn app_terminate(app: AppHandle, bundle: String) -> Result<bool, Strin
     if !path.is_absolute() || !path.extension().is_some_and(|ext| ext == "app") {
         return Err("非法的应用包路径".to_string());
     }
-    if let Ok(exe) = std::env::current_exe() {
-        if exe.starts_with(&path) {
-            return Err("不能关闭 Desk Pet 自身".to_string());
-        }
+    if let Ok(exe) = std::env::current_exe()
+        && exe.starts_with(&path)
+    {
+        return Err("不能关闭 Desk Pet 自身".to_string());
     }
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
@@ -235,12 +241,11 @@ pub async fn status_popover_toggle(app: AppHandle) -> Result<(), String> {
         return Ok(());
     }
     // 同一次点击里「失焦关闭」刚发生：不再重新打开
-    if let Ok(slot) = LAST_BLUR_CLOSE.lock() {
-        if let Some(at) = *slot {
-            if at.elapsed() < Duration::from_millis(300) {
-                return Ok(());
-            }
-        }
+    if let Ok(slot) = LAST_BLUR_CLOSE.lock()
+        && let Some(at) = *slot
+        && at.elapsed() < Duration::from_millis(300)
+    {
+        return Ok(());
     }
     open_status_popover(&app).await
 }
@@ -293,8 +298,7 @@ async fn open_status_popover(app: &AppHandle) -> Result<(), String> {
                     let screen_w = f64::from(monitor.size().width) / scale;
                     px = px.clamp(8.0, (screen_w - STATUS_POPOVER_WIDTH - 8.0).max(8.0));
                 }
-                let _ = window
-                    .set_position(tauri::LogicalPosition::new(px.round(), py.round()));
+                let _ = window.set_position(tauri::LogicalPosition::new(px.round(), py.round()));
             }
             #[cfg(target_os = "macos")]
             if let Ok(ns_window) = window.ns_window() {

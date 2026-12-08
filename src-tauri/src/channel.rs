@@ -1,8 +1,8 @@
 use std::time::Duration;
 
 use channel_client::channel::{
+    ClientMessage, DeviceInfo, Heartbeat, Hello, UserInfo,
     client_message::Payload as ClientPayload, server_message::Payload as ServerPayload,
-    ClientMessage, DeviceInfo, Hello, Heartbeat, UserInfo,
 };
 use channel_client::{ChannelClient, ChannelClientConfig};
 use deskpet_os::device;
@@ -255,7 +255,10 @@ fn handle_message(app: &AppHandle, msg: channel_client::channel::ServerMessage) 
             true
         }
         Some(ServerPayload::TaskCancel(cancel)) => {
-            let _ = app.emit("channel://task-cancel", json!({ "task_id": cancel.task_id }));
+            let _ = app.emit(
+                "channel://task-cancel",
+                json!({ "task_id": cancel.task_id }),
+            );
             true
         }
         Some(ServerPayload::Push(push)) => {
@@ -366,10 +369,10 @@ fn parse_notice(payload: &str) -> (String, String) {
                     return extract(&kv, raw, depth + 1);
                 }
                 // 两元素字符串数组：[标题, 内容]
-                if items.len() == 2 {
-                    if let (Some(a), Some(b)) = (items[0].as_str(), items[1].as_str()) {
-                        return (a.to_string(), b.to_string());
-                    }
+                if items.len() == 2
+                    && let (Some(a), Some(b)) = (items[0].as_str(), items[1].as_str())
+                {
+                    return (a.to_string(), b.to_string());
                 }
                 (String::new(), raw.to_string())
             }
@@ -460,7 +463,10 @@ mod tests {
             ("t3".into(), "c3".into())
         );
         // 纯文本
-        assert_eq!(parse_notice("服务器维护通知"), ("".into(), "服务器维护通知".into()));
+        assert_eq!(
+            parse_notice("服务器维护通知"),
+            ("".into(), "服务器维护通知".into())
+        );
         // 数字字段值
         assert_eq!(
             parse_notice(r#"{"title":123,"content":true}"#),

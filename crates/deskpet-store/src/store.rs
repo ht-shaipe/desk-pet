@@ -91,11 +91,12 @@ fn upsert_in_tx(tx: &rusqlite::Transaction, items: &[Favorite], now: &str) -> Re
             } else {
                 f.update_time.trim().to_string()
             };
-            if let Some(local) = prev_update {
-                if !local.is_empty() && update_time < local {
-                    // 本地较新，保留本地记录
-                    continue;
-                }
+            if let Some(local) = prev_update
+                && !local.is_empty()
+                && update_time < local
+            {
+                // 本地较新，保留本地记录
+                continue;
             }
             insert.execute(rusqlite::params![
                 url,
@@ -187,10 +188,13 @@ fn purge_orphan_image_items(conn: &Connection, dir: &Path) {
     let items: Vec<(i64, String, String)> = match conn
         .prepare("SELECT id, path, thumb FROM image_item")
         .and_then(|mut s| {
-            s.query_map(
-                [],
-                |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)),
-            )
+            s.query_map([], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            })
             .map(|rows| rows.filter_map(|r| r.ok()).collect())
         }) {
         Ok(v) => v,
@@ -208,8 +212,14 @@ fn purge_orphan_image_items(conn: &Connection, dir: &Path) {
     // 反过来会造成"行在文件丢"的破图且不会自愈(mtime 未变不重扫)
     if let Ok(tx) = conn.unchecked_transaction() {
         for (id, _) in &victims {
-            let _ = tx.execute("DELETE FROM image_item_tag WHERE item_id = ?1", rusqlite::params![id]);
-            let _ = tx.execute("DELETE FROM image_item WHERE id = ?1", rusqlite::params![id]);
+            let _ = tx.execute(
+                "DELETE FROM image_item_tag WHERE item_id = ?1",
+                rusqlite::params![id],
+            );
+            let _ = tx.execute(
+                "DELETE FROM image_item WHERE id = ?1",
+                rusqlite::params![id],
+            );
         }
         let _ = tx.commit();
     }
@@ -412,20 +422,41 @@ impl Store {
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.execute_batch(DDL)?;
         // 旧表无 kind 列时补加（ALTER TABLE ADD COLUMN 幂等性：列已存在则报错，忽略）
-        let _ = conn.execute("ALTER TABLE clipboard ADD COLUMN kind TEXT NOT NULL DEFAULT 'text'", []);
+        let _ = conn.execute(
+            "ALTER TABLE clipboard ADD COLUMN kind TEXT NOT NULL DEFAULT 'text'",
+            [],
+        );
         // 旧表无 copy_count 列时补加（同上，幂等）
-        let _ = conn.execute("ALTER TABLE clipboard ADD COLUMN copy_count INTEGER NOT NULL DEFAULT 1", []);
+        let _ = conn.execute(
+            "ALTER TABLE clipboard ADD COLUMN copy_count INTEGER NOT NULL DEFAULT 1",
+            [],
+        );
         // 旧表无 sig 列时补加（同上，幂等；图片内容签名）
-        let _ = conn.execute("ALTER TABLE clipboard ADD COLUMN sig TEXT NOT NULL DEFAULT ''", []);
+        let _ = conn.execute(
+            "ALTER TABLE clipboard ADD COLUMN sig TEXT NOT NULL DEFAULT ''",
+            [],
+        );
         // 旧 chat_message 表无工具调用列时补加（同上，幂等；AI 工具调用持久化）
         let _ = conn.execute("ALTER TABLE chat_message ADD COLUMN tool_calls TEXT", []);
         let _ = conn.execute("ALTER TABLE chat_message ADD COLUMN tool_call_id TEXT", []);
         // 旧 http_saved 表无 pinned 列时补加（同上，幂等；接口请求置顶）
-        let _ = conn.execute("ALTER TABLE http_saved ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0", []);
+        let _ = conn.execute(
+            "ALTER TABLE http_saved ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0",
+            [],
+        );
         // 旧 launcher 表无置顶/使用统计列时补加（同上，幂等；启动器置顶与频率排序）
-        let _ = conn.execute("ALTER TABLE launcher ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0", []);
-        let _ = conn.execute("ALTER TABLE launcher ADD COLUMN launch_count INTEGER NOT NULL DEFAULT 0", []);
-        let _ = conn.execute("ALTER TABLE launcher ADD COLUMN last_launched_at INTEGER NOT NULL DEFAULT 0", []);
+        let _ = conn.execute(
+            "ALTER TABLE launcher ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0",
+            [],
+        );
+        let _ = conn.execute(
+            "ALTER TABLE launcher ADD COLUMN launch_count INTEGER NOT NULL DEFAULT 0",
+            [],
+        );
+        let _ = conn.execute(
+            "ALTER TABLE launcher ADD COLUMN last_launched_at INTEGER NOT NULL DEFAULT 0",
+            [],
+        );
         migrate_json(&conn, dir)?;
         purge_doc_items(&conn, dir);
         purge_orphan_image_items(&conn, dir);
@@ -513,7 +544,14 @@ impl Store {
                 "INSERT OR REPLACE INTO clipboard (id, text, kind, copy_count, sig, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
             )?;
             for e in entries {
-                stmt.execute(rusqlite::params![e.id, e.text, e.kind, e.copy_count, e.sig, e.updated_at as i64])?;
+                stmt.execute(rusqlite::params![
+                    e.id,
+                    e.text,
+                    e.kind,
+                    e.copy_count,
+                    e.sig,
+                    e.updated_at as i64
+                ])?;
             }
         }
         tx.commit()?;
@@ -704,9 +742,9 @@ impl Store {
         if messages.is_empty() {
             return Ok(0);
         }
-        let count: i64 =
-            self.conn
-                .query_row("SELECT COUNT(*) FROM chat_message", [], |r| r.get(0))?;
+        let count: i64 = self
+            .conn
+            .query_row("SELECT COUNT(*) FROM chat_message", [], |r| r.get(0))?;
         if count > 0 {
             return Ok(0);
         }
@@ -750,8 +788,16 @@ impl Store {
     /// 新增或更新接口收藏（id 主键查重）；时间缺省时补当前，返回受影响条数。
     pub fn upsert_http_saved(&self, item: &HttpSaved) -> Result<usize> {
         let now = iso_now();
-        let create_time = if item.create_time.trim().is_empty() { &now } else { &item.create_time };
-        let update_time = if item.update_time.trim().is_empty() { &now } else { &item.update_time };
+        let create_time = if item.create_time.trim().is_empty() {
+            &now
+        } else {
+            &item.create_time
+        };
+        let update_time = if item.update_time.trim().is_empty() {
+            &now
+        } else {
+            &item.update_time
+        };
         let count = self.conn.execute(
             "INSERT INTO http_saved (id, group_name, name, spec, sort, pinned, create_time, update_time)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
@@ -778,7 +824,9 @@ impl Store {
 
     /// 删除接口收藏（按 id），返回受影响条数。
     pub fn delete_http_saved(&self, id: &str) -> Result<usize> {
-        Ok(self.conn.execute("DELETE FROM http_saved WHERE id = ?1", [id])?)
+        Ok(self
+            .conn
+            .execute("DELETE FROM http_saved WHERE id = ?1", [id])?)
     }
 
     /// 重命名集合（整组迁移），返回受影响条数。
@@ -822,7 +870,11 @@ impl Store {
     /// 并裁剪至 `HTTP_HISTORY_CAP` 条。失败请求（status=0）同样记录。
     pub fn record_http_history(&self, item: &HttpHistory) -> Result<()> {
         let now = iso_now();
-        let create_time = if item.create_time.trim().is_empty() { &now } else { &item.create_time };
+        let create_time = if item.create_time.trim().is_empty() {
+            &now
+        } else {
+            &item.create_time
+        };
         let tx = self.conn.unchecked_transaction()?;
         tx.execute(
             "DELETE FROM http_history WHERE method = ?1 AND url = ?2 AND spec = ?3",
@@ -900,7 +952,9 @@ impl Store {
 
     /// 删除环境。
     pub fn delete_http_env(&self, id: &str) -> Result<usize> {
-        Ok(self.conn.execute("DELETE FROM http_env WHERE id = ?1", [id])?)
+        Ok(self
+            .conn
+            .execute("DELETE FROM http_env WHERE id = ?1", [id])?)
     }
 
     /// 切换启用环境（None 表示不启用任何环境）。
@@ -916,10 +970,7 @@ impl Store {
 
     /// 当前启用环境（若无返回 None）。
     pub fn active_http_env(&self) -> Result<Option<HttpEnv>> {
-        Ok(self
-            .list_http_envs()?
-            .into_iter()
-            .find(|e| e.is_active))
+        Ok(self.list_http_envs()?.into_iter().find(|e| e.is_active))
     }
 
     /* ---------- 接口请求：响应历史 ---------- */
@@ -952,7 +1003,11 @@ impl Store {
     /// 记录一条响应历史；同 spec_key 超出上限时裁剪最旧记录。
     pub fn record_http_response(&self, item: &HttpRespRecord) -> Result<()> {
         let now = iso_now();
-        let create_time = if item.create_time.trim().is_empty() { &now } else { &item.create_time };
+        let create_time = if item.create_time.trim().is_empty() {
+            &now
+        } else {
+            &item.create_time
+        };
         let tx = self.conn.unchecked_transaction()?;
         tx.execute(
             "INSERT INTO http_response (id, spec_key, method, url, status, duration_ms, content_type, body, create_time)
@@ -1040,12 +1095,20 @@ mod tests {
         let s2 = Store::open(&path).unwrap();
         let orphan: i64 = s2
             .conn
-            .query_row("SELECT COUNT(*) FROM image_item WHERE path = '/System/x.jpg'", [], |r| r.get(0))
+            .query_row(
+                "SELECT COUNT(*) FROM image_item WHERE path = '/System/x.jpg'",
+                [],
+                |r| r.get(0),
+            )
             .unwrap();
         assert_eq!(orphan, 0, "孤儿条目被清理");
         let kept: i64 = s2
             .conn
-            .query_row("SELECT COUNT(*) FROM image_item WHERE path IN ('/pics/a.jpg', '/pics/b.jpg')", [], |r| r.get(0))
+            .query_row(
+                "SELECT COUNT(*) FROM image_item WHERE path IN ('/pics/a.jpg', '/pics/b.jpg')",
+                [],
+                |r| r.get(0),
+            )
             .unwrap();
         assert_eq!(kept, 2, "被目录覆盖的条目保留(不管 dir_id 归属)");
     }
@@ -1084,7 +1147,10 @@ mod tests {
 
         // open() 自动完成迁移
         let store = Store::open(dir.path()).unwrap();
-        assert!(store.get_notes().unwrap().is_empty(), "迁移后 notes 表应被清空");
+        assert!(
+            store.get_notes().unwrap().is_empty(),
+            "迁移后 notes 表应被清空"
+        );
 
         let fav = store
             .get_favorites()
@@ -1102,7 +1168,13 @@ mod tests {
         assert_eq!(fav.update_time, "2023-10-25T02:13:20Z");
 
         // 幂等：再次打开（再迁移）返回 0 且无副作用
-        assert_eq!(Store::open(dir.path()).unwrap().migrate_legacy_notes().unwrap(), 0);
+        assert_eq!(
+            Store::open(dir.path())
+                .unwrap()
+                .migrate_legacy_notes()
+                .unwrap(),
+            0
+        );
         assert_eq!(
             store
                 .get_favorites()
@@ -1174,11 +1246,19 @@ mod tests {
             ..Default::default()
         };
         store
-            .upsert_favorites(&[favorite("local", "2026-01-01T00:00:00Z", "2026-10-01T00:00:00Z")])
+            .upsert_favorites(&[favorite(
+                "local",
+                "2026-01-01T00:00:00Z",
+                "2026-10-01T00:00:00Z",
+            )])
             .unwrap();
         // 云端旧数据（update_time 更早）不应覆盖本地较新的编辑
         store
-            .upsert_favorites(&[favorite("stale", "2026-05-01T00:00:00Z", "2026-09-01T00:00:00Z")])
+            .upsert_favorites(&[favorite(
+                "stale",
+                "2026-05-01T00:00:00Z",
+                "2026-09-01T00:00:00Z",
+            )])
             .unwrap();
         let list = store.get_favorites().unwrap();
         assert_eq!(list.len(), 1);
@@ -1186,7 +1266,11 @@ mod tests {
         assert_eq!(list[0].update_time, "2026-10-01T00:00:00Z");
         // 本地更旧的记录可以被更新的数据覆盖
         store
-            .upsert_favorites(&[favorite("newer", "2026-05-01T00:00:00Z", "2026-10-20T00:00:00Z")])
+            .upsert_favorites(&[favorite(
+                "newer",
+                "2026-05-01T00:00:00Z",
+                "2026-10-20T00:00:00Z",
+            )])
             .unwrap();
         let list = store.get_favorites().unwrap();
         assert_eq!(list.len(), 1);
@@ -1208,7 +1292,10 @@ mod tests {
         };
         // 插入两条：a 新 b 旧
         store
-            .upsert_favorites(&[item("b://x", "b", "2026-01-01T00:00:00Z", 1), item("a://x", "a", "2026-10-01T00:00:00Z", 5)])
+            .upsert_favorites(&[
+                item("b://x", "b", "2026-01-01T00:00:00Z", 1),
+                item("a://x", "a", "2026-10-01T00:00:00Z", 5),
+            ])
             .unwrap();
         let list = store.get_favorites().unwrap();
         assert_eq!(list.len(), 2);
@@ -1301,7 +1388,7 @@ mod tests {
         let items = store.get_launcher().unwrap().items;
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].name, "GitHub");
-        assert_eq!(items[0].pinned, false);
+        assert!(!items[0].pinned);
         assert_eq!(items[0].launch_count, 0);
         assert_eq!(items[0].last_launched_at, 0);
         // 迁移后新列可写可读
@@ -1346,7 +1433,8 @@ mod tests {
         assert!(store.list_chat_messages().unwrap().is_empty());
 
         let m1 = store.add_chat_message("user", "你好", None, None).unwrap();
-        let calls = r#"[{"id":"c1","type":"function","function":{"name":"open_app","arguments":"{}"}}]"#;
+        let calls =
+            r#"[{"id":"c1","type":"function","function":{"name":"open_app","arguments":"{}"}}]"#;
         let m2 = store
             .add_chat_message("assistant", "", Some(calls), None)
             .unwrap();
@@ -1376,10 +1464,18 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::open(dir.path()).unwrap();
 
-        let m1 = store.add_chat_message("user", "第一问", None, None).unwrap();
-        let m2 = store.add_chat_message("assistant", "第一答", None, None).unwrap();
-        let m3 = store.add_chat_message("user", "第二问", None, None).unwrap();
-        store.add_chat_message("assistant", "第二答", None, None).unwrap();
+        let m1 = store
+            .add_chat_message("user", "第一问", None, None)
+            .unwrap();
+        let m2 = store
+            .add_chat_message("assistant", "第一答", None, None)
+            .unwrap();
+        let m3 = store
+            .add_chat_message("user", "第二问", None, None)
+            .unwrap();
+        store
+            .add_chat_message("assistant", "第二答", None, None)
+            .unwrap();
 
         let n = store.delete_chat_messages_from(m3.id).unwrap();
         assert_eq!(n, 2);
@@ -1434,12 +1530,22 @@ mod tests {
 
         // 默认分组在前，组内按 sort 升序
         let list = store.list_http_saved().unwrap();
-        assert_eq!(list.iter().map(|i| i.id.as_str()).collect::<Vec<_>>(), ["s2", "s3", "s1"]);
+        assert_eq!(
+            list.iter().map(|i| i.id.as_str()).collect::<Vec<_>>(),
+            ["s2", "s3", "s1"]
+        );
         // 时间缺省自动补
         assert!(list[0].create_time.starts_with("20"));
 
         // 更新：保留首次 create_time（与 favorites 合并语义一致），spec 更新
-        let first_create = store.list_http_saved().unwrap().iter().find(|i| i.id == "s1").unwrap().create_time.clone();
+        let first_create = store
+            .list_http_saved()
+            .unwrap()
+            .iter()
+            .find(|i| i.id == "s1")
+            .unwrap()
+            .create_time
+            .clone();
         let mut edited = saved("s1", "生产", "登录", 1);
         edited.spec = "{\"url\":\"https://y\"}".into();
         store.upsert_http_saved(&edited).unwrap();
@@ -1459,7 +1565,10 @@ mod tests {
         unpinned.pinned = false;
         store.upsert_http_saved(&unpinned).unwrap();
         let list = store.list_http_saved().unwrap();
-        assert_eq!(list.iter().map(|i| i.id.as_str()).collect::<Vec<_>>(), ["s2", "s3", "s1"]);
+        assert_eq!(
+            list.iter().map(|i| i.id.as_str()).collect::<Vec<_>>(),
+            ["s2", "s3", "s1"]
+        );
 
         assert_eq!(store.delete_http_saved("s2").unwrap(), 1);
         assert_eq!(store.list_http_saved().unwrap().len(), 2);

@@ -159,7 +159,7 @@ pub fn download_model(
                 None => {
                     return Err(EmbedError::Api(format!(
                         "模型仓库无权重文件（{MODEL_REPO}）"
-                    )))
+                    )));
                 }
             }
         }
@@ -175,8 +175,7 @@ pub fn download_model(
     let mut total: u64 = 0;
     let mut sizes: Vec<u64> = Vec::with_capacity(files.len());
     for f in &files {
-        let size = probe(&client, &file_url(mirror, f))?
-            .unwrap_or(0);
+        let size = probe(&client, &file_url(mirror, f))?.unwrap_or(0);
         if size > MAX_FILE_BYTES {
             return Err(EmbedError::Api(format!(
                 "远端 {f} 声称 {size} 字节，超过单文件上限 {MAX_FILE_BYTES}（镜像异常？）"
@@ -262,9 +261,15 @@ mod tests {
     #[test]
     fn file_url_joins_mirror_and_repo() {
         let url = file_url(Some("https://mirror.example.com/"), "config.json");
-        assert_eq!(url, "https://mirror.example.com/BAAI/bge-small-zh-v1.5/resolve/main/config.json");
+        assert_eq!(
+            url,
+            "https://mirror.example.com/BAAI/bge-small-zh-v1.5/resolve/main/config.json"
+        );
         let url = file_url(None, "vocab.txt");
-        assert_eq!(url, "https://huggingface.co/BAAI/bge-small-zh-v1.5/resolve/main/vocab.txt");
+        assert_eq!(
+            url,
+            "https://huggingface.co/BAAI/bge-small-zh-v1.5/resolve/main/vocab.txt"
+        );
     }
 
     #[test]

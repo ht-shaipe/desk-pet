@@ -4,9 +4,9 @@
 
 use rusqlite::params;
 
-use crate::models::{ImageDir, ImageItem, ImageTag};
-use crate::store::{dir_bounds, path_under, Store};
 use crate::Result;
+use crate::models::{ImageDir, ImageItem, ImageTag};
+use crate::store::{Store, dir_bounds, path_under};
 
 /// 条目查询过滤条件(与前端视图一一对应)。
 #[derive(Debug, Default, Clone)]
@@ -78,11 +78,11 @@ impl Store {
             "INSERT OR IGNORE INTO image_dir (path, full_disk, added_at) VALUES (?1, ?2, ?3)",
             params![path, full_disk as i64, now as i64],
         )?;
-        let id: i64 = self
-            .conn
-            .query_row("SELECT id FROM image_dir WHERE path = ?1", params![path], |r| {
-                r.get(0)
-            })?;
+        let id: i64 = self.conn.query_row(
+            "SELECT id FROM image_dir WHERE path = ?1",
+            params![path],
+            |r| r.get(0),
+        )?;
         Ok(ImageDir {
             id,
             path: path.to_string(),
@@ -141,9 +141,9 @@ impl Store {
         let (lo, hi) = dir_bounds(&path);
         // (id, path, thumb):只保留不被其他目录覆盖的条目
         let victims: Vec<(i64, String, String)> = {
-            let mut stmt = self.conn.prepare(
-                "SELECT id, path, thumb FROM image_item WHERE path >= ?1 AND path < ?2",
-            )?;
+            let mut stmt = self
+                .conn
+                .prepare("SELECT id, path, thumb FROM image_item WHERE path >= ?1 AND path < ?2")?;
             let rows = stmt.query_map(params![lo, hi], |r| {
                 Ok((
                     r.get::<_, i64>(0)?,
@@ -161,8 +161,10 @@ impl Store {
             .map(|(_, _, t)| t.clone())
             .collect();
         for (vid, _, _) in &victims {
-            self.conn
-                .execute("DELETE FROM image_item_tag WHERE item_id = ?1", params![vid])?;
+            self.conn.execute(
+                "DELETE FROM image_item_tag WHERE item_id = ?1",
+                params![vid],
+            )?;
             self.conn
                 .execute("DELETE FROM image_item WHERE id = ?1", params![vid])?;
         }
@@ -204,11 +206,11 @@ impl Store {
 
     /// 新增或更新条目,返回 (id, 是否新建)。调用方以返回 id 命名缩略图文件。
     pub fn upsert_image_item(&self, m: &ImageItemMeta) -> Result<(i64, bool)> {
-        let existed = self
-            .conn
-            .query_row("SELECT id FROM image_item WHERE path = ?1", params![m.path], |r| {
-                r.get::<_, i64>(0)
-            });
+        let existed = self.conn.query_row(
+            "SELECT id FROM image_item WHERE path = ?1",
+            params![m.path],
+            |r| r.get::<_, i64>(0),
+        );
         match existed {
             Ok(id) => {
                 self.conn.execute(
@@ -299,7 +301,10 @@ impl Store {
             sql.push_str(" AND name LIKE ? ESCAPE '\\'");
             args.push(Box::new(format!(
                 "%{}%",
-                q.search.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")
+                q.search
+                    .replace('\\', "\\\\")
+                    .replace('%', "\\%")
+                    .replace('_', "\\_")
             )));
         }
     }
@@ -371,11 +376,14 @@ impl Store {
 
     /// 删除索引行(不动用户文件),返回其缩略图文件名供上层清缓存。
     pub fn delete_image_item(&self, id: i64) -> Result<Option<String>> {
-        let thumb: Option<String> = self.conn.query_row(
-            "SELECT thumb FROM image_item WHERE id = ?1",
-            params![id],
-            |r| r.get(0),
-        ).ok();
+        let thumb: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT thumb FROM image_item WHERE id = ?1",
+                params![id],
+                |r| r.get(0),
+            )
+            .ok();
         self.conn
             .execute("DELETE FROM image_item_tag WHERE item_id = ?1", params![id])?;
         self.conn

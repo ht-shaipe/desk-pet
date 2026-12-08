@@ -3,11 +3,11 @@
 //! 采样行由 `src-tauri/src/history.rs` 采样器每 30s 写入一条，
 //! 保留 30 天，超期数据在写入时顺带清理。
 
-use rusqlite::{params, Connection};
+use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 
-use crate::store::Store;
 use crate::Result;
+use crate::store::Store;
 
 /// 查询降采样上限：窗口内原始点数超过该值时按时间均匀分桶聚合。
 const MAX_POINTS: usize = 300;
@@ -323,7 +323,10 @@ mod tests {
         assert_eq!(points.len(), 3);
         assert_eq!(points[0].ts_ms, 1000);
         assert_eq!(points[2].ts_ms, 3000);
-        assert!(!points.windows(2).any(|w| w[0].ts_ms >= w[1].ts_ms), "ts 应升序");
+        assert!(
+            !points.windows(2).any(|w| w[0].ts_ms >= w[1].ts_ms),
+            "ts 应升序"
+        );
         // 字段经 SQLite 往返保持
         assert_eq!(points[1].cpu, 20.0);
         assert_eq!(points[1].mem_used, 4 * 1024 * 1024 * 1024);
@@ -344,7 +347,11 @@ mod tests {
         }
         let points = query_range(&conn, 0, 399_000).unwrap().points;
         assert!(!points.is_empty());
-        assert!(points.len() <= 300, "降采样后点数应 ≤ 300，实际 {}", points.len());
+        assert!(
+            points.len() <= 300,
+            "降采样后点数应 ≤ 300，实际 {}",
+            points.len()
+        );
         assert!(points.len() > 1, "分桶聚合应产生多个桶");
         // ts 升序且均为桶内首点（首桶 ts = 0）
         assert_eq!(points[0].ts_ms, 0);

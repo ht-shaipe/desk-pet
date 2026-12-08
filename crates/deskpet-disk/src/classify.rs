@@ -538,20 +538,15 @@ pub fn match_dir<'a>(
     rel_home: Option<&Path>,
     siblings: &dyn Fn(&str) -> bool,
 ) -> Option<&'a Rule> {
-    RULES.iter().find(|rule| {
-        let matched = match &rule.matcher {
-            Matcher::Name(want) => name == *want,
-            Matcher::FileName(_) => false,
-            Matcher::NameWithSibling {
-                name: want,
-                sibling,
-            } => name == *want && siblings(sibling),
-            Matcher::HomeSuffix(suffix) => {
-                rel_home.is_some_and(|rel| home_suffix_matches(rel, suffix))
-            }
-            Matcher::HomeChildrenWithAge { .. } | Matcher::ExtensionWithAge { .. } => false,
-        };
-        matched
+    RULES.iter().find(|rule| match &rule.matcher {
+        Matcher::Name(want) => name == *want,
+        Matcher::FileName(_) => false,
+        Matcher::NameWithSibling {
+            name: want,
+            sibling,
+        } => name == *want && siblings(sibling),
+        Matcher::HomeSuffix(suffix) => rel_home.is_some_and(|rel| home_suffix_matches(rel, suffix)),
+        Matcher::HomeChildrenWithAge { .. } | Matcher::ExtensionWithAge { .. } => false,
     })
 }
 

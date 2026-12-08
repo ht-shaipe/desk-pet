@@ -8,7 +8,9 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
-use sysinfo::{Disks, Networks, Pid, ProcessesToUpdate, Signal, System, MINIMUM_CPU_UPDATE_INTERVAL};
+use sysinfo::{
+    Disks, MINIMUM_CPU_UPDATE_INTERVAL, Networks, Pid, ProcessesToUpdate, Signal, System,
+};
 
 /// CPU 采样：总体使用率与每核使用率（0-100）。
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -169,9 +171,7 @@ impl Monitor {
                 Some(b) => self.app_display_name(b),
                 None => name,
             };
-            let entry = groups
-                .entry(key)
-                .or_insert_with(|| (display, 0, bundle));
+            let entry = groups.entry(key).or_insert_with(|| (display, 0, bundle));
             entry.1 += memory;
         }
 
@@ -223,9 +223,7 @@ impl Monitor {
                 Some(b) => self.app_display_name(b),
                 None => name,
             };
-            let entry = groups
-                .entry(key)
-                .or_insert_with(|| (display, 0.0, bundle));
+            let entry = groups.entry(key).or_insert_with(|| (display, 0.0, bundle));
             entry.1 += cpu;
         }
 
@@ -270,7 +268,8 @@ impl Monitor {
         }
         // 轮询等待退出，存活者强杀（「关闭」承诺直接退出，不能久等）
         for _ in 0..6 {
-            self.sys.refresh_processes(ProcessesToUpdate::Some(&pids), true);
+            self.sys
+                .refresh_processes(ProcessesToUpdate::Some(&pids), true);
             if pids.iter().all(|pid| self.sys.process(*pid).is_none()) {
                 return signaled;
             }
@@ -278,10 +277,10 @@ impl Monitor {
         }
         let mut killed = false;
         for pid in &pids {
-            if let Some(proc) = self.sys.process(*pid) {
-                if proc.kill() {
-                    killed = true;
-                }
+            if let Some(proc) = self.sys.process(*pid)
+                && proc.kill()
+            {
+                killed = true;
             }
         }
         signaled || killed
@@ -410,7 +409,10 @@ mod tests {
         let mut monitor = Monitor::new();
         let sample = monitor.sample();
         assert!(sample.memory.total > 0, "内存总量应大于 0");
-        assert!(sample.memory.used <= sample.memory.total, "已用内存不应超过总量");
+        assert!(
+            sample.memory.used <= sample.memory.total,
+            "已用内存不应超过总量"
+        );
         assert!(!sample.volumes.is_empty(), "至少应有一个磁盘卷");
         assert!(
             sample

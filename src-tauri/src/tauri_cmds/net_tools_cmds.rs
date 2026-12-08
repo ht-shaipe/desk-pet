@@ -50,7 +50,11 @@ pub async fn process_terminate(pid: u32) -> Result<bool, String> {
 pub async fn app_cpu_top(app: AppHandle, limit: Option<usize>) -> Result<Vec<AppCpu>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
-        state.monitor.lock().unwrap().app_cpu_top(limit.unwrap_or(10))
+        state
+            .monitor
+            .lock()
+            .unwrap()
+            .app_cpu_top(limit.unwrap_or(10))
     })
     .await
     .map_err(|err| err.to_string())
@@ -92,7 +96,11 @@ pub fn port_scan_parse(ip_range: String, ports_str: String) -> Result<Vec<PortSc
 
 /// 单目标 TCP connect 扫描（前端并发调度以支持进度与取消）。
 #[tauri::command]
-pub async fn port_scan_single(ip: String, port: u16, timeout_ms: u64) -> Result<PortScanItem, String> {
+pub async fn port_scan_single(
+    ip: String,
+    port: u16,
+    timeout_ms: u64,
+) -> Result<PortScanItem, String> {
     let ip: Ipv4Addr = ip.parse().map_err(|_| format!("无效 IP: {}", ip))?;
     tauri::async_runtime::spawn_blocking(move || {
         let r = portscan::scan_port(ip, port, timeout_ms);

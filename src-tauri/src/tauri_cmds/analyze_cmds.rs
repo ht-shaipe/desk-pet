@@ -270,7 +270,7 @@ pub async fn disk_analyze_insights(
 ) -> Result<Vec<deskpet_disk::insights::Insight>, String> {
     let scan = take_tree(&scan_id).ok_or_else(|| "扫描结果已失效，请重新扫描".to_string())?;
     // 遍历树聚合，放到阻塞线程池避免卡住异步运行时
-    Ok(tauri::async_runtime::spawn_blocking(move || {
+    tauri::async_runtime::spawn_blocking(move || {
         deskpet_disk::insights::insights_from_tree(
             &scan.tree,
             &scan.root,
@@ -279,7 +279,7 @@ pub async fn disk_analyze_insights(
         )
     })
     .await
-    .map_err(|e| e.to_string())?)
+    .map_err(|e| e.to_string())
 }
 
 /// 标记项的当前状态（重扫后刷新大小、检出已消失项）。
@@ -337,8 +337,8 @@ pub struct TargetDanger {
 /// 目标的危险度（来自树节点）；树中定位不到时返回 None。
 /// 定位失败必须按 fail-closed 处理：宁可拦截也不能放行整目录删除。
 fn target_danger(scan: &ScanTree, path: &Path) -> Option<TargetDanger> {
-    let (git_repos, non_reclaimable_bytes) = tree::locate(&scan.tree, &scan.root, path)
-        .map(deskpet_disk::tree::danger_stats)?;
+    let (git_repos, non_reclaimable_bytes) =
+        tree::locate(&scan.tree, &scan.root, path).map(deskpet_disk::tree::danger_stats)?;
     Some(TargetDanger {
         git_repos,
         non_reclaimable_bytes,
@@ -464,14 +464,10 @@ pub async fn disk_analyze_plan(
         return Err("请先标记要清理的目录".to_string());
     }
     let scan = take_tree(&scan_id).ok_or_else(|| "扫描结果已失效，请重新扫描".to_string())?;
-    let home =
-        home_dir().ok_or_else(|| "无法确定家目录，已拒绝生成删除计划".to_string())?;
+    let home = home_dir().ok_or_else(|| "无法确定家目录，已拒绝生成删除计划".to_string())?;
     // plan/危险度检查涉及文件系统访问与子树遍历，放到阻塞线程池
-    let (plan, dangers) =
-        tauri::async_runtime::spawn_blocking(move || -> Result<
-            (deskpet_disk::removal::Plan, HashMap<String, TargetDanger>),
-            String,
-        > {
+    let (plan, dangers) = tauri::async_runtime::spawn_blocking(
+        move || -> Result<(deskpet_disk::removal::Plan, HashMap<String, TargetDanger>), String> {
             let requested = resolve_tree_paths(&scan, &paths)?;
             let mut plan = deskpet_disk::removal::plan(&scan.root, &home, &requested);
             // 复核清单与删除执行使用同一套危险策略：含 git 仓库/非可回收内容的整目录
@@ -484,9 +480,10 @@ pub async fn disk_analyze_plan(
                 }
             }
             Ok((plan, dangers))
-        })
-        .await
-        .map_err(|e| e.to_string())??;
+        },
+    )
+    .await
+    .map_err(|e| e.to_string())??;
     Ok(plan_response(&plan, &dangers))
 }
 

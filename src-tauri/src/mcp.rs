@@ -105,7 +105,10 @@ async fn connect_server(cfg: &McpServerConfig) -> Result<McpServerHandle, String
 }
 
 /// 连接并注册到 AppState（同名旧连接先断开）。返回工具列表。
-pub async fn connect_and_register(app: &AppHandle, cfg: McpServerConfig) -> Result<Vec<McpToolDto>, String> {
+pub async fn connect_and_register(
+    app: &AppHandle,
+    cfg: McpServerConfig,
+) -> Result<Vec<McpToolDto>, String> {
     let handle = connect_server(&cfg).await?;
     let tools = handle.tools.clone();
     let state = app.state::<AppState>();
@@ -118,7 +121,13 @@ pub async fn connect_and_register(app: &AppHandle, cfg: McpServerConfig) -> Resu
 
 /// 断开指定服务器。返回是否原有连接。
 pub fn disconnect(app: &AppHandle, server_id: &str) -> bool {
-    if let Some(old) = app.state::<AppState>().mcp.lock().unwrap().remove(server_id) {
+    if let Some(old) = app
+        .state::<AppState>()
+        .mcp
+        .lock()
+        .unwrap()
+        .remove(server_id)
+    {
         old.cancel.cancel();
         true
     } else {
@@ -128,7 +137,13 @@ pub fn disconnect(app: &AppHandle, server_id: &str) -> bool {
 
 /// 已连接的服务器 id 列表（前端显示状态点）。
 pub fn connected_ids(app: &AppHandle) -> Vec<String> {
-    app.state::<AppState>().mcp.lock().unwrap().keys().cloned().collect()
+    app.state::<AppState>()
+        .mcp
+        .lock()
+        .unwrap()
+        .keys()
+        .cloned()
+        .collect()
 }
 
 /// 调用已连接服务器上的工具，聚合文本内容返回 `{ok, text, structured}`。

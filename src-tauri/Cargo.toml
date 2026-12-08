@@ -78,3 +78,6 @@ tempfile = { workspace = true }
 tauri = { version = "2", features = ["test"] }
 # 测试 fixture：构造 opencode.db 样本（与 deskpet-store 同版本，不引入新 crate）
 rusqlite = { workspace = true }
+
+[lints]
+workspace = true

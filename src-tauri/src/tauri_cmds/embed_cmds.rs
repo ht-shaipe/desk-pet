@@ -21,12 +21,16 @@ use crate::state::AppState;
 /// 当前嵌入配置（settings.embed，未配置时为全默认值）。
 fn current_config(app: &AppHandle) -> Result<EmbedConfig, String> {
     let dir = data_dir(app)?;
-    Ok(deskpet_store::settings::load(&dir).embed.unwrap_or_default())
+    Ok(deskpet_store::settings::load(&dir)
+        .embed
+        .unwrap_or_default())
 }
 
 /// 本地模型产物目录（app data/models/bge-small-zh-v1.5）。
 fn local_model_dir(app: &AppHandle) -> Result<PathBuf, String> {
-    Ok(data_dir(app)?.join("models").join(deskpet_embed::LOCAL_MODEL_DIR_NAME))
+    Ok(data_dir(app)?
+        .join("models")
+        .join(deskpet_embed::LOCAL_MODEL_DIR_NAME))
 }
 
 /// API 来源必填项校验（base_url 与模型名）。
@@ -41,7 +45,10 @@ fn validate_api_fields(config: &EmbedConfig) -> Result<(), String> {
 }
 
 /// 由配置构建嵌入来源（检索与对账共用）。
-fn build_source(app: &AppHandle, config: &EmbedConfig) -> Result<deskpet_embed::EmbedSource, String> {
+fn build_source(
+    app: &AppHandle,
+    config: &EmbedConfig,
+) -> Result<deskpet_embed::EmbedSource, String> {
     match config.source.as_str() {
         "api" => {
             validate_api_fields(config)?;
@@ -121,10 +128,10 @@ pub struct EmbedStatusDto {
 fn try_begin_backfill(app: &AppHandle) -> Option<Arc<AtomicBool>> {
     let state = app.state::<AppState>();
     let mut guard = state.embed_backfill.lock().ok()?;
-    if let Some(prev) = guard.as_ref() {
-        if !prev.load(Ordering::Relaxed) {
-            return None;
-        }
+    if let Some(prev) = guard.as_ref()
+        && !prev.load(Ordering::Relaxed)
+    {
+        return None;
     }
     let flag = Arc::new(AtomicBool::new(false));
     *guard = Some(flag.clone());
@@ -151,7 +158,12 @@ fn run_backfill(app: &AppHandle, config: &EmbedConfig) {
                 &|done, total| {
                     let _ = app.emit(
                         "embed://backfill-progress",
-                        BackfillProgressDto { done, total, finished: false, error: None },
+                        BackfillProgressDto {
+                            done,
+                            total,
+                            finished: false,
+                            error: None,
+                        },
                     );
                 },
                 &cancel,
@@ -167,13 +179,18 @@ fn run_backfill(app: &AppHandle, config: &EmbedConfig) {
     let error = result.as_ref().err().cloned();
     let _ = app.emit(
         "embed://backfill-progress",
-        BackfillProgressDto { done: 0, total: 0, finished: true, error },
+        BackfillProgressDto {
+            done: 0,
+            total: 0,
+            finished: true,
+            error,
+        },
     );
     // 对账期间又有新触发（另一目录扫描完成）→ 正常结束后补跑一轮
     if result.is_ok() {
         let state = app.state::<AppState>();
         if state.embed_backfill_retry.swap(false, Ordering::Relaxed) {
-            drop(state);
+            // state 的借用在上行 swap 处已结束（NLL），无需显式 drop 即可再次借用 app
             auto_reconcile_if_enabled(app);
         }
     }
@@ -182,7 +199,9 @@ fn run_backfill(app: &AppHandle, config: &EmbedConfig) {
 /// 索引变化（扫描完成 / 配置切换 / 下载完成）后的自动增量向量化；
 /// 未启用语义搜索时空操作；已在向量化中则记补跑标记。
 pub fn auto_reconcile_if_enabled(app: &AppHandle) {
-    let Ok(config) = current_config(app) else { return };
+    let Ok(config) = current_config(app) else {
+        return;
+    };
     if deskpet_embed::model_label(&config).is_empty() {
         return;
     }
@@ -220,7 +239,9 @@ pub fn embed_set_config(app: AppHandle, config: EmbedConfig) -> Result<(), Strin
     // 切换模型标签（变化即清缓存）并从库重建
     {
         let state = app.state::<AppState>();
-        state.embed.set_model_label(&deskpet_embed::model_label(&config));
+        state
+            .embed
+            .set_model_label(&deskpet_embed::model_label(&config));
         let _ = state.embed.reload(&state.store);
     }
     auto_reconcile_if_enabled(&app);
@@ -263,10 +284,10 @@ pub fn embed_local_download_start(app: AppHandle) -> Result<DownloadStartDto, St
     {
         let state = app.state::<AppState>();
         let mut guard = state.embed_download.lock().map_err(|e| e.to_string())?;
-        if let Some(prev) = guard.as_ref() {
-            if !prev.load(Ordering::Relaxed) {
-                return Ok(DownloadStartDto { started: false });
-            }
+        if let Some(prev) = guard.as_ref()
+            && !prev.load(Ordering::Relaxed)
+        {
+            return Ok(DownloadStartDto { started: false });
         }
         *guard = Some(Arc::new(AtomicBool::new(false)));
     }
@@ -332,7 +353,13 @@ pub fn embed_local_download_start(app: AppHandle) -> Result<DownloadStartDto, St
         };
         let _ = app.emit(
             "embed://download-progress",
-            DownloadProgressDto { downloaded: 0, total: 0, file: String::new(), finished: true, error },
+            DownloadProgressDto {
+                downloaded: 0,
+                total: 0,
+                file: String::new(),
+                finished: true,
+                error,
+            },
         );
         if result.is_ok() {
             auto_reconcile_if_enabled(&app);
@@ -345,10 +372,10 @@ pub fn embed_local_download_start(app: AppHandle) -> Result<DownloadStartDto, St
 #[tauri::command]
 pub fn embed_local_download_cancel(app: AppHandle) {
     let state = app.state::<AppState>();
-    if let Ok(guard) = state.embed_download.lock() {
-        if let Some(flag) = guard.as_ref() {
-            flag.store(true, Ordering::Relaxed);
-        }
+    if let Ok(guard) = state.embed_download.lock()
+        && let Some(flag) = guard.as_ref()
+    {
+        flag.store(true, Ordering::Relaxed);
     }
 }
 
@@ -372,10 +399,10 @@ pub fn embed_backfill_start(app: AppHandle) -> Result<(), String> {
 pub fn embed_backfill_cancel(app: AppHandle) {
     let state = app.state::<AppState>();
     state.embed_backfill_retry.store(false, Ordering::Relaxed);
-    if let Ok(guard) = state.embed_backfill.lock() {
-        if let Some(flag) = guard.as_ref() {
-            flag.store(true, Ordering::Relaxed);
-        }
+    if let Ok(guard) = state.embed_backfill.lock()
+        && let Some(flag) = guard.as_ref()
+    {
+        flag.store(true, Ordering::Relaxed);
     }
 }
 
@@ -404,14 +431,15 @@ pub async fn embed_search(
 /// 只读已有向量，不发起任何嵌入请求（避免启动即意外联网）。
 pub fn startup_prewarm(app: AppHandle) {
     std::thread::spawn(move || {
-        let Ok(config) = current_config(&app) else { return };
-        if config.source == "local" {
-            if let Ok(dir) = local_model_dir(&app) {
-                if deskpet_embed::model_files_ready(&dir) {
-                    let state = app.state::<AppState>();
-                    let _ = state.embed.local_model(&dir);
-                }
-            }
+        let Ok(config) = current_config(&app) else {
+            return;
+        };
+        if config.source == "local"
+            && let Ok(dir) = local_model_dir(&app)
+            && deskpet_embed::model_files_ready(&dir)
+        {
+            let state = app.state::<AppState>();
+            let _ = state.embed.local_model(&dir);
         }
         let label = deskpet_embed::model_label(&config);
         if label.is_empty() {

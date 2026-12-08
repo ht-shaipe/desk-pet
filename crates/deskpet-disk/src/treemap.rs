@@ -114,10 +114,12 @@ pub fn layout(
         layout_children(
             node,
             &root_path.to_string_lossy(),
-            0.0,
-            0.0,
-            width,
-            height,
+            Rect {
+                x: 0.0,
+                y: 0.0,
+                w: width,
+                h: height,
+            },
             0,
             &mut ctx,
         );
@@ -173,17 +175,16 @@ fn own_file_count(node: &TreeNode) -> u64 {
         .saturating_sub(node.children.iter().map(|child| child.files).sum())
 }
 
-/// 收集某目录的子项并布局；`rect` 是该目录的内容区。
-fn layout_children(
-    node: &TreeNode,
-    node_path: &str,
+/// Treemap 布局矩形（父 tile 分配给子项的内容区）。
+struct Rect {
     x: f64,
     y: f64,
     w: f64,
     h: f64,
-    depth: usize,
-    ctx: &mut Ctx,
-) {
+}
+
+/// 收集某目录的子项并布局；`rect` 是该目录的内容区。
+fn layout_children(node: &TreeNode, node_path: &str, rect: Rect, depth: usize, ctx: &mut Ctx) {
     if depth >= ctx.opts.max_depth {
         return;
     }
@@ -196,9 +197,9 @@ fn layout_children(
     } else {
         ctx.opts.header_inner
     };
-    let content_y = y + header_h;
-    let content_h = h - header_h;
-    if w < ctx.opts.min_tile || content_h < ctx.opts.min_tile {
+    let content_y = rect.y + header_h;
+    let content_h = rect.h - header_h;
+    if rect.w < ctx.opts.min_tile || content_h < ctx.opts.min_tile {
         return;
     }
 
@@ -261,7 +262,7 @@ fn layout_children(
     }
 
     // 小于 min_tile² 等效面积的项并入 Others
-    let content_area = w * content_h;
+    let content_area = rect.w * content_h;
     let min_weight = ctx.opts.min_tile * ctx.opts.min_tile / content_area * total;
     let mut big: Vec<Item> = Vec::new();
     let mut others_weight = 0.0f64;
@@ -295,7 +296,7 @@ fn layout_children(
         return;
     }
 
-    let placed = squarify(&inputs, x, content_y, w, content_h);
+    let placed = squarify(&inputs, rect.x, content_y, rect.w, content_h);
     for tile in placed {
         let (tx, ty, tw, th) = (tile.x, tile.y, tile.w, tile.h);
         let header = if th >= header_h + ctx.opts.min_tile {
@@ -379,7 +380,18 @@ fn layout_children(
             });
             // 命中过滤的目录按整棵子树呈现（不再下钻）；未命中的容器继续展开
             if !self_matched {
-                layout_children(child, &child_path, tx, ty, tw, th, depth + 1, ctx);
+                layout_children(
+                    child,
+                    &child_path,
+                    Rect {
+                        x: tx,
+                        y: ty,
+                        w: tw,
+                        h: th,
+                    },
+                    depth + 1,
+                    ctx,
+                );
             }
         }
     }

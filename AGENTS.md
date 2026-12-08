@@ -7,14 +7,25 @@
 ```bash
 npm run dev                 # Vite dev（端口 1820，HMR 1821）
 npm run build               # 前端构建（含 vue-tsc 类型检查）
+npm run check:i18n          # i18n 键位对齐检查（zh-CN vs en flat 后集合相等）
 cargo check                 # Rust 静态检查
+cargo clippy --workspace --all-targets -- -D warnings   # CI 同款质量门禁
+cargo fmt --all             # 提交前格式化（CI 会跑 --check）
 cargo test --workspace      # Rust 全部测试
 npm run licenses:generate   # 依赖变更后重新生成 THIRD-PARTY-NOTICES.md
 ```
 
 - 前端改动以 `npm run build` 通过为准；Rust 改动须过 `cargo check` 与相关 `cargo test`。
-- i18n：`src/i18n/zh-CN.ts` 与 `en.ts` 键位必须完全对齐（flat 后集合相等），改动后重新比对。
+- i18n：`src/i18n/zh-CN.ts` 与 `en.ts` 键位必须完全对齐（flat 后集合相等），改动后跑 `npm run check:i18n`。
 - 依赖（Cargo.toml / package.json）变更后须重新运行 `npm run licenses:generate` 更新第三方许可清单。
+
+## CI 与 lint 纪律（借鉴 Arke）
+
+- 每次 push/PR 跑 `.github/workflows/ci.yml`：前端 job（i18n 对齐 + 类型检查 + 构建）与 Rust job（fmt --check + clippy `-D warnings` + test），任一失败即红；发版前问题不再等到 release 才暴露。
+- workspace lints 定义在根 `Cargo.toml` 的 `[workspace.lints]`，各 crate 以 `[lints] workspace = true` 引用；新增 crate 必须带上这一段。
+- 当前 deny：`clippy::dbg_macro` / `todo` / `unimplemented`。待加严项（print_stdout、unwrap_used、mod_module_files）在根 Cargo.toml 注释里写明了未开的原因，修完存量再逐项开闸。
+- clippy 告警保持清零：新告警要么修掉，要么用 `#[expect(clippy::xxx, reason = "...")]` 写明理由——不写理由的 `#[allow]` 不要出现。
+- Rust 代码提交前过 `cargo fmt --all`；CI 的 `--check` 会让未格式化的提交直接红。
 
 ## 样式：统一 UnoCSS，不写 scoped CSS
 

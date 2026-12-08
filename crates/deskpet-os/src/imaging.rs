@@ -177,12 +177,30 @@ pub(crate) fn optimize_static(
     match params.format {
         OutputFormat::Auto => {
             let (fmt, data) = optimize_auto(&rgba, src_ext, params.quality)?;
-            Ok(finish(fmt, data, w, h, original, src_ext, pixels_changed, true))
+            Ok(finish(
+                fmt,
+                data,
+                w,
+                h,
+                original,
+                src_ext,
+                pixels_changed,
+                true,
+            ))
         }
         OutputFormat::Keep => {
             let fmt = EncFmt::keep_from_ext(src_ext);
             let data = encode_guarded(&rgba, fmt, params.quality, original.len(), pixels_changed)?;
-            Ok(finish(fmt, data, w, h, original, src_ext, pixels_changed, false))
+            Ok(finish(
+                fmt,
+                data,
+                w,
+                h,
+                original,
+                src_ext,
+                pixels_changed,
+                false,
+            ))
         }
         OutputFormat::Jpeg | OutputFormat::Png | OutputFormat::Webp => {
             let fmt = match params.format {
@@ -192,13 +210,28 @@ pub(crate) fn optimize_static(
                 _ => unreachable!(),
             };
             let data = encode_guarded(&rgba, fmt, params.quality, original.len(), pixels_changed)?;
-            Ok(finish(fmt, data, w, h, original, src_ext, pixels_changed, false))
+            Ok(finish(
+                fmt,
+                data,
+                w,
+                h,
+                original,
+                src_ext,
+                pixels_changed,
+                false,
+            ))
         }
     }
 }
 
 /// 结果收口:未改动像素时按节省阈值决定是否保留原图。
 /// auto 模式要求"有意义节省"(绝对字节 + 2% 双阈值);手动模式只要严格变小。
+// 8 个参数即完整的压缩上下文（编码产物 + 原图对照），打包成一次性结构体
+// 只增加间接层，无第二处复用。
+#[expect(
+    clippy::too_many_arguments,
+    reason = "收口函数的参数即压缩上下文，无复用场景"
+)]
 fn finish(
     fmt: EncFmt,
     data: Vec<u8>,
@@ -355,7 +388,14 @@ fn optimize_target(
 
     if initial.len() <= target {
         return Ok(finish(
-            fmt, initial, w, h, original, src_ext, pixels_changed, false,
+            fmt,
+            initial,
+            w,
+            h,
+            original,
+            src_ext,
+            pixels_changed,
+            false,
         ));
     }
 
@@ -487,7 +527,11 @@ fn encode_webp(img: &RgbaImage, quality: u8) -> Result<Vec<u8>> {
 /// PNG 编码:quality ≥90 无损(Best 压缩 + 自适应过滤);<90 NeuQuant 调色板有损。
 /// force_lossy 用于目标体积模式:恒走调色板路径,让质量参与二分搜索。
 fn encode_png_opt(img: &RgbaImage, quality: u8, force_lossy: bool) -> Result<Vec<u8>> {
-    let q = if force_lossy { quality.min(89) } else { quality };
+    let q = if force_lossy {
+        quality.min(89)
+    } else {
+        quality
+    };
     encode_png_into(img, q, None).map_err(|e| OsError::Other(format!("PNG 编码失败: {e}")))
 }
 
@@ -537,13 +581,13 @@ pub(crate) fn palette_colors(quality: u8) -> usize {
 fn quantize_indexed(img: &RgbaImage, colors: usize) -> (Vec<u8>, Vec<u8>, Vec<u8>) {
     let nq = color_quant::NeuQuant::new(10, colors, img.as_raw());
     let mut indexed = Vec::with_capacity(img.as_raw().len() / 4);
-    for px in img.as_raw().chunks_exact(4) {
+    for px in img.as_raw().as_chunks::<4>().0 {
         indexed.push(nq.index_of(px) as u8);
     }
     let rgba_map = nq.color_map_rgba();
     let mut palette = Vec::with_capacity(rgba_map.len() / 4 * 3);
     let mut trns = Vec::with_capacity(rgba_map.len() / 4);
-    for px in rgba_map.chunks_exact(4) {
+    for px in rgba_map.as_chunks::<4>().0 {
         palette.extend_from_slice(&px[..3]);
         trns.push(px[3]);
     }
@@ -559,10 +603,10 @@ struct ByteSink<'a> {
 impl Write for ByteSink<'_> {
     fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
         let next = self.buf.len() + data.len();
-        if let Some(limit) = self.limit {
-            if next > limit.load(Ordering::Relaxed) {
-                return Err(std::io::Error::other("png candidate aborted"));
-            }
+        if let Some(limit) = self.limit
+            && next > limit.load(Ordering::Relaxed)
+        {
+            return Err(std::io::Error::other("png candidate aborted"));
         }
         self.buf.extend_from_slice(data);
         Ok(data.len())
@@ -610,8 +654,13 @@ pub(crate) fn apply_max_dim(img: RgbaImage, max_dim: u32) -> RgbaImage {
 
 /// 高质量缩放(fast_image_resize)。
 pub fn resize_rgba(img: &RgbaImage, nw: u32, nh: u32, filter: FilterType) -> RgbaImage {
-    let src = FirImage::from_vec_u8(img.width(), img.height(), img.as_raw().clone(), PixelType::U8x4)
-        .expect("resize source buffer");
+    let src = FirImage::from_vec_u8(
+        img.width(),
+        img.height(),
+        img.as_raw().clone(),
+        PixelType::U8x4,
+    )
+    .expect("resize source buffer");
     let mut dst = FirImage::new(nw, nh, PixelType::U8x4);
     let mut resizer = Resizer::new();
     let opts = ResizeOptions::new().resize_alg(ResizeAlg::Convolution(filter));
@@ -656,16 +705,13 @@ mod tests {
         let mut img = RgbImage::new(w, h);
         for y in 0..h {
             for x in 0..w {
-                img.put_pixel(
-                    x,
-                    y,
-                    Rgb([(x * 255 / w) as u8, (y * 255 / h) as u8, 128]),
-                );
+                img.put_pixel(x, y, Rgb([(x * 255 / w) as u8, (y * 255 / h) as u8, 128]));
             }
         }
         let mut out = Vec::new();
         let enc = JpegEncoder::new_with_quality(&mut out, quality);
-        enc.write_image(img.as_raw(), w, h, ExtendedColorType::Rgb8).unwrap();
+        enc.write_image(img.as_raw(), w, h, ExtendedColorType::Rgb8)
+            .unwrap();
         out
     }
 
@@ -820,21 +866,35 @@ mod tests {
         }
         let mut original = Vec::new();
         let enc = JpegEncoder::new_with_quality(&mut original, 95);
-        enc.write_image(img.as_raw(), w as u32, h as u32, ExtendedColorType::Rgb8).unwrap();
-        assert!(original.len() > 200 * 1024, "source too small: {}", original.len());
+        enc.write_image(img.as_raw(), w as u32, h as u32, ExtendedColorType::Rgb8)
+            .unwrap();
+        assert!(
+            original.len() > 200 * 1024,
+            "source too small: {}",
+            original.len()
+        );
 
         let t0 = std::time::Instant::now();
         let out = optimize(&original, "jpg", &CompressParams::default()).unwrap();
         let elapsed = t0.elapsed();
         assert!(!out.kept);
-        assert!(out.data.len() < original.len() / 2, "auto: {} → {}", original.len(), out.data.len());
+        assert!(
+            out.data.len() < original.len() / 2,
+            "auto: {} → {}",
+            original.len(),
+            out.data.len()
+        );
 
         let params = CompressParams {
             target_kb: 150,
             ..CompressParams::default()
         };
         let out2 = optimize(&original, "jpg", &params).unwrap();
-        assert!(out2.data.len() <= 155 * 1000, "target: {} bytes", out2.data.len());
+        assert!(
+            out2.data.len() <= 155 * 1000,
+            "target: {} bytes",
+            out2.data.len()
+        );
         // 智能择优耗时合理(竞速 + 目标体积搜索)
         assert!(elapsed.as_secs() < 30, "too slow: {elapsed:?}");
     }

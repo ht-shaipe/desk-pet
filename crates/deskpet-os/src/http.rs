@@ -7,7 +7,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as B64;
 use cookie_store::{CookieDomain, CookieStore, RawCookie};
 use futures_util::StreamExt;
-use reqwest::header::{HeaderName, HeaderValue, ACCEPT_ENCODING, CONTENT_TYPE, USER_AGENT};
+use reqwest::header::{ACCEPT_ENCODING, CONTENT_TYPE, HeaderName, HeaderValue, USER_AGENT};
 use reqwest::{Client, Method, RequestBuilder, Url};
 use serde::{Deserialize, Serialize};
 
@@ -204,12 +204,11 @@ struct SharedJar(StdMutex<CookieStore>);
 
 impl reqwest::cookie::CookieStore for SharedJar {
     fn set_cookies(&self, cookie_headers: &mut dyn Iterator<Item = &HeaderValue>, url: &Url) {
-        let iter = cookie_headers
-            .filter_map(|val| {
-                RawCookie::parse(val.to_str().ok()?)
-                    .map(|c| c.into_owned())
-                    .ok()
-            });
+        let iter = cookie_headers.filter_map(|val| {
+            RawCookie::parse(val.to_str().ok()?)
+                .map(|c| c.into_owned())
+                .ok()
+        });
         self.0.lock().unwrap().store_response_cookies(iter, url);
     }
 
@@ -232,12 +231,7 @@ impl reqwest::cookie::CookieStore for SharedJar {
 
 fn shared_cookie_jar() -> Arc<SharedJar> {
     static JAR: OnceLock<Arc<SharedJar>> = OnceLock::new();
-    JAR
-        .get_or_init(|| {
-            Arc::new(SharedJar(StdMutex::new(
-                CookieStore::default(),
-            )))
-        })
+    JAR.get_or_init(|| Arc::new(SharedJar(StdMutex::new(CookieStore::default()))))
         .clone()
 }
 
@@ -263,7 +257,7 @@ fn rendered_spec(spec: &HttpRequestSpec, vars: &Vars) -> HttpRequestSpec {
                 value: render(&p.value),
             })
             .collect(),
-        body: spec.body.as_deref().map(|b| render(b)),
+        body: spec.body.as_deref().map(&render),
         body_type: spec.body_type.clone(),
         form: spec
             .form
@@ -295,7 +289,11 @@ struct PreparedRequest {
 
 /// 由已求值的 spec 构建请求（认证、默认头、体）；普通发送与 SSE 共用。
 async fn prepare_request(spec: &HttpRequestSpec) -> Result<PreparedRequest, String> {
-    let credential = spec.auth.as_ref().map(auth_credential).unwrap_or(AuthCredential::None);
+    let credential = spec
+        .auth
+        .as_ref()
+        .map(auth_credential)
+        .unwrap_or(AuthCredential::None);
     // 认证为 query 落点时并入查询参数（与用户 params 一起编码）
     let mut params = spec.params.clone();
     if let AuthCredential::Query(name, value) = &credential {
@@ -337,8 +335,8 @@ async fn prepare_request(spec: &HttpRequestSpec) -> Result<PreparedRequest, Stri
         if name.is_empty() {
             continue;
         }
-        let header_name =
-            HeaderName::from_bytes(name.as_bytes()).map_err(|_| format!("请求头名称无效: {name}"))?;
+        let header_name = HeaderName::from_bytes(name.as_bytes())
+            .map_err(|_| format!("请求头名称无效: {name}"))?;
         let header_value =
             HeaderValue::from_str(&header.value).map_err(|_| format!("请求头 {name} 的值无效"))?;
         has_content_type |= header_name == CONTENT_TYPE;
@@ -353,7 +351,9 @@ async fn prepare_request(spec: &HttpRequestSpec) -> Result<PreparedRequest, Stri
 
     // 认证凭据以头落点时附加；与用户显式头同名时后者优先
     if let AuthCredential::Header(name, value) = &credential {
-        let exists = request_headers.iter().any(|h| h.name.eq_ignore_ascii_case(name));
+        let exists = request_headers
+            .iter()
+            .any(|h| h.name.eq_ignore_ascii_case(name));
         if !exists {
             let header_name = HeaderName::from_bytes(name.as_bytes())
                 .map_err(|_| format!("认证头名称无效: {name}"))?;
@@ -410,7 +410,9 @@ async fn prepare_request(spec: &HttpRequestSpec) -> Result<PreparedRequest, Stri
                 .to_string();
             let mut part = reqwest::multipart::Part::bytes(bytes).file_name(file_name);
             if let Some(mime) = mime_guess::from_path(&file.path).first() {
-                part = part.mime_str(mime.as_ref()).map_err(|_| "Content-Type 无效")?;
+                part = part
+                    .mime_str(mime.as_ref())
+                    .map_err(|_| "Content-Type 无效")?;
             }
             form = form.part(name.to_string(), part);
         }
@@ -561,7 +563,11 @@ const SSE_MAX_BYTES: usize = 16 * 1024 * 1024;
 const SSE_MAX_DURATION: Duration = Duration::from_secs(600);
 
 /// 以流式接收 text/event-stream；每个解析出的事件回调 `on_event`，结束时返回统计。
-pub async fn send_sse<F>(spec: &HttpRequestSpec, vars: &Vars, mut on_event: F) -> Result<SseStats, String>
+pub async fn send_sse<F>(
+    spec: &HttpRequestSpec,
+    vars: &Vars,
+    mut on_event: F,
+) -> Result<SseStats, String>
 where
     F: FnMut(SseEvent) + Send,
 {
@@ -589,7 +595,9 @@ where
     let mut truncated = false;
 
     loop {
-        if started.elapsed() > SSE_MAX_DURATION || bytes_total > SSE_MAX_BYTES || buffer.len() > SSE_MAX_BYTES
+        if started.elapsed() > SSE_MAX_DURATION
+            || bytes_total > SSE_MAX_BYTES
+            || buffer.len() > SSE_MAX_BYTES
         {
             truncated = true;
             break;
@@ -619,11 +627,11 @@ where
         }
     }
     // 无结尾空行的尾帧同样解析
-    if !buffer.is_empty() {
-        if let Some(event) = parse_sse_frame(&buffer) {
-            events += 1;
-            on_event(event);
-        }
+    if !buffer.is_empty()
+        && let Some(event) = parse_sse_frame(&buffer)
+    {
+        events += 1;
+        on_event(event);
     }
 
     Ok(SseStats {
@@ -809,7 +817,11 @@ mod tests {
             assert!(matches!(
                 auth_credential(&HttpAuth {
                     kind: kind.into(),
-                    token: if kind == "bearer" { "  ".into() } else { String::new() },
+                    token: if kind == "bearer" {
+                        "  ".into()
+                    } else {
+                        String::new()
+                    },
                     username: String::new(),
                     password: String::new(),
                     key: String::new(),
@@ -903,9 +915,11 @@ mod tests {
         assert_eq!(auth.token, "t1");
 
         // auth 缺失或 kind 缺省均不报错
-        let bare: HttpRequestSpec = serde_json::from_str(r#"{"url":"https://e.com","method":"GET"}"#).unwrap();
+        let bare: HttpRequestSpec =
+            serde_json::from_str(r#"{"url":"https://e.com","method":"GET"}"#).unwrap();
         assert!(bare.auth.is_none());
-        let partial: HttpRequestSpec = serde_json::from_str(r#"{"url":"https://e.com","method":"GET","auth":{}}"#).unwrap();
+        let partial: HttpRequestSpec =
+            serde_json::from_str(r#"{"url":"https://e.com","method":"GET","auth":{}}"#).unwrap();
         assert_eq!(partial.auth.unwrap().kind, "");
 
         // 序列化回写时键名与 TS 对齐（历史/收藏的 spec JSON 往返一致）

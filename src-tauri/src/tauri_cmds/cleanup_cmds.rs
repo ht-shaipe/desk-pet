@@ -438,123 +438,123 @@ pub async fn disk_cleanup_scan(root: String, log_days: u32) -> Result<CleanupStr
             if !started_ok {
                 break 'work;
             }
-        let scan = scan::scan_candidates(
-            &root,
-            home.as_deref(),
-            ScanOptions {
-                log_days: log_days.min(3650),
-            },
-            ScanLimits::default(),
-            &cancel,
-            &mut |progress| {
-                let _ = tx.send(CleanupEvent::Progress {
-                    dirs: progress.dirs,
-                    files: progress.files,
-                    bytes: progress.candidate_bytes,
-                    errors: progress.errors,
-                    current: to_display(&progress.current, &root, &display_root)
-                        .to_string_lossy()
-                        .to_string(),
-                });
-            },
-            &mut |snapshot| {
-                let _ = tx.send(CleanupEvent::Preview {
-                    entries: snapshot
-                        .entries
-                        .iter()
-                        .map(|entry| PreviewEntryDto {
-                            name: entry.name.clone(),
-                            bytes: entry.bytes,
-                            files: entry.files,
-                        })
-                        .collect(),
-                    elapsed_ms: snapshot.elapsed_ms,
-                });
-            },
-        );
-        match scan {
-            Err(deskpet_disk::DiskError::Cancelled) => {
-                let _ = tx.send(CleanupEvent::Cancelled { mode: "scan" });
-            }
-            Err(err) => {
-                let _ = tx.send(CleanupEvent::Failed {
-                    mode: "scan",
-                    error: err.to_string(),
-                });
-            }
-            Ok(output) => {
-                let mut candidates = HashMap::new();
-                let mut dtos: Vec<CandidateDto> = Vec::new();
-                let mut total_bytes = 0u64;
-                for item in &output.candidates {
-                    // 非 UTF-8 展示路径无法无损传回前端，直接跳过，避免删除时误伤
-                    let display = to_display(&item.path, &root, &display_root);
-                    let Some(display) = display.to_str() else {
-                        continue;
-                    };
-                    // 只统计真正能回传给前端并进入缓存的项目；否则 ScanDone
-                    // 的字节数会包含用户根本无法勾选/删除的路径。
-                    total_bytes = total_bytes.saturating_add(item.bytes);
-                    candidates.insert(
-                        display.to_string(),
-                        CachedCandidate {
-                            real: item.path.clone(),
-                            bytes: item.bytes,
-                            is_dir: matches!(item.kind, deskpet_disk::classify::Kind::Dir),
-                            reclaim: item.reclaim,
-                            risk: item.risk,
-                        },
-                    );
-                    dtos.push(CandidateDto {
-                        path: display.to_string(),
-                        name: item.name.clone(),
-                        kind: match item.kind {
-                            deskpet_disk::classify::Kind::Dir => "dir",
-                            deskpet_disk::classify::Kind::File => "file",
-                        },
-                        bytes: item.bytes,
-                        files: item.files,
-                        modified: item.modified,
-                        rule_id: item.rule_id,
-                        category: item.category,
-                        reclaim: item.reclaim,
-                        risk: item.risk,
-                        complete: item.complete,
-                        default_selected: item.default_selected,
+            let scan = scan::scan_candidates(
+                &root,
+                home.as_deref(),
+                ScanOptions {
+                    log_days: log_days.min(3650),
+                },
+                ScanLimits::default(),
+                &cancel,
+                &mut |progress| {
+                    let _ = tx.send(CleanupEvent::Progress {
+                        dirs: progress.dirs,
+                        files: progress.files,
+                        bytes: progress.candidate_bytes,
+                        errors: progress.errors,
+                        current: to_display(&progress.current, &root, &display_root)
+                            .to_string_lossy()
+                            .to_string(),
+                    });
+                },
+                &mut |snapshot| {
+                    let _ = tx.send(CleanupEvent::Preview {
+                        entries: snapshot
+                            .entries
+                            .iter()
+                            .map(|entry| PreviewEntryDto {
+                                name: entry.name.clone(),
+                                bytes: entry.bytes,
+                                files: entry.files,
+                            })
+                            .collect(),
+                        elapsed_ms: snapshot.elapsed_ms,
+                    });
+                },
+            );
+            match scan {
+                Err(deskpet_disk::DiskError::Cancelled) => {
+                    let _ = tx.send(CleanupEvent::Cancelled { mode: "scan" });
+                }
+                Err(err) => {
+                    let _ = tx.send(CleanupEvent::Failed {
+                        mode: "scan",
+                        error: err.to_string(),
                     });
                 }
-                // 分批推送候选（实时边扫边推留给 P3 的实时预览），避免单个超大事件
-                for batch in dtos.chunks(200) {
-                    if tx
-                        .send(CleanupEvent::Found {
-                            items: batch.to_vec(),
-                        })
-                        .is_err()
-                    {
-                        break 'work;
+                Ok(output) => {
+                    let mut candidates = HashMap::new();
+                    let mut dtos: Vec<CandidateDto> = Vec::new();
+                    let mut total_bytes = 0u64;
+                    for item in &output.candidates {
+                        // 非 UTF-8 展示路径无法无损传回前端，直接跳过，避免删除时误伤
+                        let display = to_display(&item.path, &root, &display_root);
+                        let Some(display) = display.to_str() else {
+                            continue;
+                        };
+                        // 只统计真正能回传给前端并进入缓存的项目；否则 ScanDone
+                        // 的字节数会包含用户根本无法勾选/删除的路径。
+                        total_bytes = total_bytes.saturating_add(item.bytes);
+                        candidates.insert(
+                            display.to_string(),
+                            CachedCandidate {
+                                real: item.path.clone(),
+                                bytes: item.bytes,
+                                is_dir: matches!(item.kind, deskpet_disk::classify::Kind::Dir),
+                                reclaim: item.reclaim,
+                                risk: item.risk,
+                            },
+                        );
+                        dtos.push(CandidateDto {
+                            path: display.to_string(),
+                            name: item.name.clone(),
+                            kind: match item.kind {
+                                deskpet_disk::classify::Kind::Dir => "dir",
+                                deskpet_disk::classify::Kind::File => "file",
+                            },
+                            bytes: item.bytes,
+                            files: item.files,
+                            modified: item.modified,
+                            rule_id: item.rule_id,
+                            category: item.category,
+                            reclaim: item.reclaim,
+                            risk: item.risk,
+                            complete: item.complete,
+                            default_selected: item.default_selected,
+                        });
                     }
+                    // 分批推送候选（实时边扫边推留给 P3 的实时预览），避免单个超大事件
+                    for batch in dtos.chunks(200) {
+                        if tx
+                            .send(CleanupEvent::Found {
+                                items: batch.to_vec(),
+                            })
+                            .is_err()
+                        {
+                            break 'work;
+                        }
+                    }
+                    let count = candidates.len();
+                    scans.lock().unwrap().insert(
+                        store_id,
+                        Arc::new(ScanResult {
+                            root,
+                            display_root,
+                            home,
+                            candidates,
+                        }),
+                    );
+                    let _ = tx.send(CleanupEvent::ScanDone {
+                        count,
+                        bytes: total_bytes,
+                        files: output.stats.files,
+                        errors: output.stats.errors,
+                        truncated: output.stats.truncated,
+                        complete: output.stats.complete,
+                        duration_ms: 0,
+                    });
                 }
-                let count = candidates.len();
-                scans.lock().unwrap().insert(
-                    store_id,
-                    Arc::new(ScanResult {
-                        root,
-                        display_root,
-                        home,
-                        candidates,
-                    }),
-                );
-                let _ = tx.send(CleanupEvent::ScanDone {
-                    count,
-                    bytes: total_bytes,
-                    files: output.stats.files,
-                    errors: output.stats.errors,
-                    truncated: output.stats.truncated,
-                    complete: output.stats.complete,
-                    duration_ms: 0,
-                });
             }
-        }
         } // 'work：任务结束（完成/取消/失败/SSE 断连）后延迟清理 job 表，防止无限增长
         retire_job(job_service, job_entry_id);
     });

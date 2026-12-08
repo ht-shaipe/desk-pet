@@ -53,7 +53,11 @@ mod imp {
 
     /// sysctl 单键读取（`sysctl -n <key>`）。
     fn sysctl(key: &str) -> Option<String> {
-        let out = std::process::Command::new("sysctl").arg("-n").arg(key).output().ok()?;
+        let out = std::process::Command::new("sysctl")
+            .arg("-n")
+            .arg(key)
+            .output()
+            .ok()?;
         if !out.status.success() {
             return None;
         }

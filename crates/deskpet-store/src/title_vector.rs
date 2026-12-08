@@ -7,8 +7,8 @@
 
 use rusqlite::params;
 
-use crate::store::Store;
 use crate::Result;
+use crate::store::Store;
 
 /// 向量写入行。
 #[derive(Debug, Clone)]
@@ -133,9 +133,10 @@ impl Store {
 
     /// 删除非当前模型的全部向量（切换嵌入来源后清旧标签），返回删除行数。
     pub fn delete_title_vectors_where_model_not(&self, embed_model: &str) -> Result<u64> {
-        let n = self
-            .conn
-            .execute("DELETE FROM title_vector WHERE embed_model != ?1", params![embed_model])?;
+        let n = self.conn.execute(
+            "DELETE FROM title_vector WHERE embed_model != ?1",
+            params![embed_model],
+        )?;
         Ok(n as u64)
     }
 
@@ -175,10 +176,13 @@ mod tests {
     #[test]
     fn upsert_is_idempotent_and_load_filters_by_model() {
         let s = open();
-        s.upsert_title_vectors(&[vec_row("doc", 1, "local:bge", "h1")]).unwrap();
+        s.upsert_title_vectors(&[vec_row("doc", 1, "local:bge", "h1")])
+            .unwrap();
         // 同主键重复写入：覆盖而非报错
-        s.upsert_title_vectors(&[vec_row("doc", 1, "local:bge", "h2")]).unwrap();
-        s.upsert_title_vectors(&[vec_row("image", 5, "api:m@u", "h3")]).unwrap();
+        s.upsert_title_vectors(&[vec_row("doc", 1, "local:bge", "h2")])
+            .unwrap();
+        s.upsert_title_vectors(&[vec_row("image", 5, "api:m@u", "h3")])
+            .unwrap();
 
         let local = s.load_title_vectors("local:bge").unwrap();
         assert_eq!(local.len(), 1);
@@ -211,7 +215,8 @@ mod tests {
         ])
         .unwrap();
         // image 孤儿（image_item 表为空）
-        s.upsert_title_vectors(&[vec_row("image", 7, "local:bge", "h3")]).unwrap();
+        s.upsert_title_vectors(&[vec_row("image", 7, "local:bge", "h3")])
+            .unwrap();
 
         let removed = s.delete_orphan_title_vectors("local:bge").unwrap();
         assert_eq!(removed, 2);

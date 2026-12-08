@@ -13,7 +13,7 @@ pub mod pipeline;
 pub mod tokenizer;
 
 pub use api::embed_via_api;
-pub use download::{download_model, model_files_ready, MODEL_FILES, MODEL_REPO};
+pub use download::{MODEL_FILES, MODEL_REPO, download_model, model_files_ready};
 pub use model::LocalModel;
 pub use pipeline::{EmbedPipeline, EmbedSource, ReconcileStats};
 pub use tokenizer::WordPieceTokenizer;
@@ -93,7 +93,9 @@ pub fn vec_to_bytes(v: &[f32]) -> Vec<u8> {
 
 /// 小端字节 → f32 向量（尾部不足 4 字节截断）。
 pub fn bytes_to_vec(b: &[u8]) -> Vec<f32> {
-    b.chunks_exact(4)
+    b.as_chunks::<4>()
+        .0
+        .iter()
         .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
         .collect()
 }

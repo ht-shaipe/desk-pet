@@ -138,8 +138,7 @@ pub fn copy_to_clipboard(text: String) -> Result<(), String> {
 pub fn copy_image_to_clipboard(app: AppHandle, filename: String) -> Result<(), String> {
     let dir = crate::paths::data_dir(&app)?;
     let path = dir.join("clip_images").join(&filename);
-    let payload = deskpet_os::clipboard::read_png(&path)
-        .map_err(|e| e.to_string())?;
+    let payload = deskpet_os::clipboard::read_png(&path).map_err(|e| e.to_string())?;
     let mut board = deskpet_os::clipboard::Clipboard::new().map_err(|e| e.to_string())?;
     board.write_image(&payload).map_err(|e| e.to_string())
 }
@@ -227,7 +226,7 @@ pub fn merge_clipboard_entries(
             }
         }
 
-        list.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+        list.sort_by_key(|e| std::cmp::Reverse(e.updated_at));
         if list.len() > MAX_ENTRIES {
             let orphans: Vec<String> = list[MAX_ENTRIES..]
                 .iter()
@@ -295,7 +294,9 @@ pub fn start_poll(app: AppHandle) {
                         continue;
                     }
                     // 全局去重：相同内容的历史条目上移为新条目，并累计复制次数
-                    let prev = list.iter().position(|e| e.kind == "text" && e.text == stored);
+                    let prev = list
+                        .iter()
+                        .position(|e| e.kind == "text" && e.text == stored);
                     let count = prev.map_or(1, |i| list[i].copy_count.saturating_add(1));
                     if let Some(i) = prev {
                         list.remove(i);
@@ -347,7 +348,10 @@ pub fn start_poll(app: AppHandle) {
             let (entry_id, filename, count) = {
                 let state = app.state::<AppState>();
                 let list = state.clipboard.lock().unwrap();
-                match list.iter().position(|e| e.kind == "image" && e.sig == sig_str) {
+                match list
+                    .iter()
+                    .position(|e| e.kind == "image" && e.sig == sig_str)
+                {
                     Some(i) => (
                         list[i].id.clone(),
                         list[i].text.clone(),

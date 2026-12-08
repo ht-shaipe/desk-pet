@@ -1,5 +1,5 @@
 use channel_client::channel::{
-    client_message::Payload as ClientPayload, ClientMessage, TaskAck, TaskProgress, UserInfo,
+    ClientMessage, TaskAck, TaskProgress, UserInfo, client_message::Payload as ClientPayload,
 };
 use serde::Deserialize;
 use tauri::{AppHandle, Manager};

@@ -9,7 +9,11 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut};
 /// 面板显隐默认快捷键。
 pub const DEFAULT_PANEL_SHORTCUT: &str = "CmdOrCtrl+Shift+P";
 /// 快捷搜索默认快捷键：macOS 用 Option+Space，Windows 的 Alt+Space 会撞系统窗口菜单。
-pub const DEFAULT_SEARCH_SHORTCUT: &str = if cfg!(target_os = "macos") { "Alt+Space" } else { "Alt+Z" };
+pub const DEFAULT_SEARCH_SHORTCUT: &str = if cfg!(target_os = "macos") {
+    "Alt+Space"
+} else {
+    "Alt+Z"
+};
 
 /// 当前生效的（面板, 搜索）快捷键；None 表示该项被禁用（空串配置）。
 static ACTIVE: Mutex<(Option<Shortcut>, Option<Shortcut>)> = Mutex::new((None, None));

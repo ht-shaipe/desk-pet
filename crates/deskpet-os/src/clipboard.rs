@@ -76,12 +76,9 @@ pub fn copy_text(text: &str) -> Result<()> {
 
 /// 将 RGBA 图像保存为 PNG 文件。
 pub fn save_png(path: &Path, payload: &ImagePayload) -> Result<()> {
-    let img: ImageBuffer<Rgba<u8>, Vec<u8>> = ImageBuffer::from_raw(
-        payload.width,
-        payload.height,
-        payload.rgba.clone(),
-    )
-    .ok_or_else(|| OsError::Other("invalid image dimensions".into()))?;
+    let img: ImageBuffer<Rgba<u8>, Vec<u8>> =
+        ImageBuffer::from_raw(payload.width, payload.height, payload.rgba.clone())
+            .ok_or_else(|| OsError::Other("invalid image dimensions".into()))?;
     img.save(path).map_err(|e| OsError::Other(e.to_string()))?;
     Ok(())
 }
@@ -100,7 +97,7 @@ pub fn read_png(path: &Path) -> Result<ImagePayload> {
 /// macOS 回退：arboard 只读 TIFF，截图工具常只放 PNG，这里直接从粘贴板读 PNG 数据。
 #[cfg(target_os = "macos")]
 fn read_png_from_pasteboard() -> Result<Option<ImagePayload>> {
-    use objc2::{msg_send, rc::autoreleasepool, ClassType};
+    use objc2::{ClassType, msg_send, rc::autoreleasepool};
     use objc2_app_kit::{NSPasteboard, NSPasteboardTypePNG};
 
     autoreleasepool(|_| {
