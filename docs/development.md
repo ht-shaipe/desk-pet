@@ -48,9 +48,8 @@ Tauri 窗口。只跑 `npm run dev` 时页面能打开，但所有 `invoke` / �
 ### 2.1 依赖变更
 
 - 新增 npm / Cargo 依赖后，重新执行 `npm run build` 与 `cargo check --workspace`，并提交锁文件。
-- 依赖变更还应更新 `THIRD-PARTY-NOTICES.md`。仓库当前 `npm run licenses:generate` 指向
-  `scripts/gen-third-party-licenses.mjs`，但该脚本**尚未入库**；在补回脚本前，只能按
-  `Cargo.lock` / `package-lock.json` 手工维护清单，不要把这条命令当作可用流程。
+- 依赖变更还应更新 `THIRD-PARTY-NOTICES.md`：运行 `npm run licenses:generate`
+  （`scripts/gen-third-party-licenses.mjs`）重新生成并提交。
 
 ## 3. 代码边界
 

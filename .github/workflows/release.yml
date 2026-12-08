@@ -170,6 +170,39 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: npx tauri build --target ${{ matrix.target }}
 
+      - name: Enforce artifact size budget
+        # 体积门禁（借鉴 WallpaperRust CI 的 size gate）：安装包超基线
+        # （v0.1.39 实测 ×1.15，见 scripts/artifact-size-budget.json）即 fail，
+        # 防依赖膨胀悄悄推大体积；体积表写入 job summary。
+        # 体积上涨属预期时更新基线文件后重新发版。
+        shell: bash
+        run: |
+          if [ "${{ runner.os }}" = "Windows" ]; then PY=python; else PY=python3; fi
+          "$PY" scripts/check_artifact_size.py "${{ matrix.target }}" "target/${{ matrix.target }}/release/bundle"
+
+      - name: Scan release artifacts for secrets
+        # 机密扫描（借鉴 Pane forbidden-scan）：安装包/更新包先解包再扫，
+        # 每个文件按 latin-1 + UTF-16LE 双解码防编码绕过；
+        # 规则见 scripts/secret-scan-rules.txt，命中即 fail，
+        # 已知误报加 scripts/secret-scan-allow.txt。
+        shell: bash
+        run: |
+          if [ "${{ runner.os }}" = "Windows" ]; then PY=python; else PY=python3; fi
+          "$PY" scripts/scan-release.py "target/${{ matrix.target }}/release/bundle"
+
+      - name: Measure app footprint (macOS)
+        # 常驻性能度量（借鉴 Pane measure-* 脚本体系）：冷启动 + 空闲 CPU/内存
+        # 采样，只记录到 job summary 不做门禁（CI 噪声大，看跨版本趋势）。
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          APP=$(find "target/${{ matrix.target }}/release/bundle/macos" -maxdepth 1 -name "*.app" -print -quit)
+          if [ -n "$APP" ]; then
+            python3 scripts/measure-app.py --app "$APP" --seconds 12
+          else
+            echo "::warning::未找到 .app，跳过度量"
+          fi
+
       - name: Upload release assets
         shell: bash
         env:
@@ -416,6 +449,17 @@ jobs:
             [ -n "$ASSET_ID" ] && gh api --method DELETE repos/${REPO}/releases/assets/$ASSET_ID 2>/dev/null || true
           done
           echo "OK Fragment files cleaned up"
+
+      - name: Append artifact sizes to release notes
+        # 把各平台安装包体积表追加到 Release notes（体积门禁的透明化部分）。
+        # 幂等：体积段以 HTML 注释标记，重跑时替换旧段而非重复追加。
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v${{ needs.resolve.outputs.version }}" \
+          REPO="${{ github.repository }}" \
+          python3 scripts/append_release_sizes.py
 
   # 发布产物推送 hub：复用可复用工作流 hub-upload.yml（其他项目可经
   # uses: ht-shaipe/desk-pet/.github/workflows/hub-upload.yml@<ref> 直接引用）。

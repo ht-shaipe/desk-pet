@@ -1,0 +1,14 @@
+{
+  "aarch64-apple-darwin": {
+    "app.tar.gz": 17420493,
+    "dmg": 17322952
+  },
+  "x86_64-apple-darwin": {
+    "app.tar.gz": 18637972,
+    "dmg": 18680581
+  },
+  "x86_64-pc-windows-msvc": {
+    "msi": 17461453,
+    "nsis-exe": 12393674
+  }
+}

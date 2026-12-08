@@ -16,6 +16,14 @@ Version records are maintained from 0.2.0 onwards; for 0.1.x and earlier version
 - Built-in MCP server: standalone `desk-pet-mcp` binary that lets local AI clients query system state read-only over stdio JSON-RPC (live sampling / memory top / CPU top / disk space); off by default and never exposes clipboard, favorites, chats, or other private data.
 - `PRIVACY.md` privacy policy (Chinese and English).
 - Roadmap (`docs/roadmap.md`) and changelog documentation (`changelog/zh-CN.md`, `changelog/en-US.md`).
+- Release artifact size gate: CI validates each platform's installer size after build (baseline = v0.1.39 actual sizes ×1.15, see `scripts/artifact-size-budget.json`), failing the build when exceeded to prevent silent dependency bloat; the size table is written to the job summary and appended to the Release notes (inspired by WallpaperRust's CI size gate).
+- Release secrets scan (inspired by Pane's forbidden-scan): before uploading, CI unpacks installers/update bundles and scans them with dual latin-1 + UTF-16LE decoding to prevent encoding-based evasion (`scripts/scan-release.py`); rules in `scripts/secret-scan-rules.txt` (GitHub/AI vendor/cloud tokens, private keys) fail the build on any hit; known false positives go into `scripts/secret-scan-allow.txt` (matched within ±64 chars of the hit).
+- Self performance measurement (inspired by Pane's measure-* scripts): `scripts/measure-app.py` samples cold start (LaunchServices launch → process visible → CPU settle) and idle RSS/CPU, recorded automatically to the job summary by the macOS release CI; trend-only, not a gate.
+
+### Fixed
+
+- The release CI size-gate step now invokes `python` on Windows runners (the `python3` alias is not guaranteed on the Windows image).
+- Hardened model download defenses (`crates/deskpet-embed/src/download.rs`): per-file 256MB cap double-checked (HEAD precheck + streaming tally), byte-count vs. probed-size consistency check to keep truncated weights out, RAII guard that removes the `.part` file on every failure path (previously only the cancel branch cleaned up — write failures such as a full disk left dirty files), and startup GC of stale crash-leftover `.part` files (>1h).
 
 ## [0.1.x] Mainline summary (0.1.1 – 0.1.39, Oct 2026 – Dec 2026)
 
