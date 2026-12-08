@@ -19,10 +19,18 @@
 - 发布体积门禁：CI 构建后校验各平台安装包体积（基线取 v0.1.39 实测 ×1.15，见 `scripts/artifact-size-budget.json`），超限即 fail 防依赖膨胀悄悄推大体积；体积表写入 job summary 并追加到 Release notes（借鉴 WallpaperRust 的 CI size gate）。
 - 发布机密扫描（借鉴 Pane 的 forbidden-scan）：发版 CI 上传前解包安装包/更新包，按 latin-1 + UTF-16LE 双编码扫描防绕过（`scripts/scan-release.py`），规则 `scripts/secret-scan-rules.txt`（GitHub/AI 服务商/云厂商令牌、私钥等），命中即 fail；已知误报加 `scripts/secret-scan-allow.txt`（命中点 ±64 字符窗口匹配）。
 - 自身常驻性能度量（借鉴 Pane 的 measure-* 脚本体系）：`scripts/measure-app.py` 采样冷启动（LaunchServices 启动 → 进程可见 → CPU 回落）与空闲 RSS/CPU，macOS 发版 CI 自动记录到 job summary；只看跨版本趋势，不做门禁。
+- VirusTotal 扫描（借鉴 rustyfiles）：`scripts/virustotal_scan.py` + reusable workflow `.github/workflows/virustotal.yml`，发版自动上传 .dmg/.exe/.msi 扫描，报告以 `virustotal` 分区追加进 Release notes；SHA-256 命中已有报告直接复用、免费档限流 16s/次、>32MB 走大文件上传接口；扫描失败不阻断发布（杀软误报常见，透明化而非门禁），未配置 `VT_API_KEY` 静默跳过。
+- Release notes 分区维护机制：`scripts/relnotes.py` 提供 marker 段（size-report / virustotal）读写共享模块，各脚本只替换自己负责的分区，互不覆盖；`scripts/append_release_sizes.py` 重构接入（原 `split(marker)[0]` 写回会截断后续分区）。
+- 发布构建缓存预热（借鉴 rustyfiles）：`.github/workflows/cache.yml` 在 main 分支产出依赖缓存（macOS arm64/x64 + Windows x64 三矩阵，占位 `dist/` 兜底 tauri codegen），`lookup-only` 命中秒退；release.yml 改为只读复用（`rust-cache` `save-if: false`），tag 发版不再每平台全量重编 10+ 分钟。
+- 发版 workflow 的 GitHub Actions 全部 pin 到 commit SHA（浮动 tag 可被外部覆盖，供应链加固）；`Cargo.toml` 新增 `[profile.fast]`（继承 release、LTO off、codegen-units=16）供本地快速联调。
+- 工程约定新增「改动与验证的诚实性」条款（`AGENTS.md`）：先复现或测量说出原因再修、明确说出没验证什么、测试失败先在干净基线定性。
+- 快捷搜索内联答案（借鉴 Pane inline answers）：输入算式 / 单位换算（长度、重量、数据量、时间、温度）/ 时间戳与日期 / 十六进制颜色时，结果列表顶部直接给出即时答案卡，回车复制（`src/lib/inlineAnswer.ts`，递归下降安全求值不走 eval，全离线）。
+- 工具箱新增「生成与转换」合集与「编解码」扩展：「生成与转换」（`devkit`）以页签整合哈希校验（Rust 流式一次遍历同时算 MD5/SHA-1/SHA-256/BLAKE3，支持期望值自动比对）、密码生成（crypto 随机、字符集与长度可配、熵值强度提示）、UUID 生成（v4 / v7 时间戳有序批量生成）、时间戳转换（实时时钟、秒/毫秒自动识别、本地/UTC/ISO/相对时间）；URL 编解码（含查询参数解析）并入「编解码」工具作为第三个页签（Base64 / URL / DES）。
 
 ### Fixed
 
 - 发版 CI 体积门禁 step 在 Windows runner 上改用 `python` 调用（`python3` 别名在 Windows 镜像不保证存在）。
+- hub 发版 workflow `launch_group` 重复调用修复：原实现每组文件上传两遍（成功响应被覆盖），去重后每组只调一次。
 - 模型下载防御强化（`crates/deskpet-embed/src/download.rs`）：单文件 256MB 上限双重检查（HEAD 预检 + 流式累计兜底）、写入字节数与探测大小一致性比对防截断权重入库、RAII 守卫保证任何失败路径清理 `.part`（原实现仅取消分支清理，磁盘满等写失败会留脏文件）、启动时 GC 崩溃残留的陈旧 `.part`（>1h）。
 
 ## [0.1.x] 主线概要（0.1.1 – 0.1.39，2026-10 至 2026-12）

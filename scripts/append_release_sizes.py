@@ -4,7 +4,8 @@
 体积门禁（check_artifact_size.py）的透明化部分：门禁只挡超限，体积表让
 每次发版的体积变化在 Release 页面直接可见。
 
-体积段以 HTML 注释 marker 界定，重跑时替换旧段而非重复追加。
+体积段以 HTML 注释 marker 界定（relnotes.set_section），重跑时替换旧段
+而非重复追加，且不影响 VirusTotal 等其他脚本维护的段。
 环境变量：TAG（如 v0.2.0）、REPO（owner/name）、GH_TOKEN（gh 自行读取）。
 """
 
@@ -12,6 +13,9 @@ import json
 import os
 import subprocess
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import relnotes
 
 MARKER = "<!-- size-report -->"
 
@@ -31,14 +35,13 @@ def main() -> int:
         for a in data["assets"]
         if not a["name"].endswith((".sig", ".json"))
     ]
-    body = data.get("body") or ""
-    head = body.split(MARKER)[0].rstrip() if MARKER in body else body.rstrip()
     table = "| 文件 | 体积 |\n|---|---|\n" + "".join(
         f"| {name} | {size / 1048576:.1f} MB |\n" for name, size in sorted(sizes)
     )
-    new_body = f"{head}\n\n{MARKER}\n\n## 安装包体积\n\n{table}"
+    section = f"{MARKER}\n\n## 安装包体积\n\n{table}"
+    body = relnotes.set_section(data.get("body") or "", MARKER, section)
     subprocess.run(
-        ["gh", "release", "edit", tag, "--repo", repo, "--notes", new_body],
+        ["gh", "release", "edit", tag, "--repo", repo, "--notes", body],
         check=True,
     )
     print(f"OK release notes updated with {len(sizes)} artifact sizes")

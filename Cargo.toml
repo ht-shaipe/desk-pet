@@ -35,3 +35,14 @@ lto = true
 opt-level = 3
 panic = "abort"
 strip = true
+
+# 迭代构建专用（借鉴 rustyfiles 的 profile.fast）：--release 的 LTO 全量链接
+# 一次要数分钟，排查 release-only 问题时单行改动等不起。
+#   cargo build --profile fast -p desk-pet   →  target/fast/desk-pet
+# 无 LTO + 增量编译 + 16 个 codegen 单元，链接秒级；发布产物与性能数据
+# 仍以 --release 为准（fast 的体积与运行速度不可作为依据）。
+[profile.fast]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true

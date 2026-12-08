@@ -1,0 +1,44 @@
+name: VirusTotal
+
+# 把 release 安装包送 VirusTotal 扫描，报告链接写进 Release notes（借鉴
+# rustyfiles）。由 release.yml 在资产上传完成后调用，也可手动补扫旧版本。
+# 需要 secrets.VT_API_KEY（VirusTotal 免费账号的 API key，4 请求/分钟）；
+# 未配置时脚本自行跳过，不阻断发布。
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: 'Release tag，如 v0.2.0'
+        type: string
+        required: true
+    secrets:
+      VT_API_KEY:
+        description: 'VirusTotal API key'
+        required: false
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag，如 v0.2.0'
+        type: string
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  scan:
+    name: Scan installers on VirusTotal
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ inputs.tag }}
+      REPO: ${{ github.repository }}
+      VT_API_KEY: ${{ secrets.VT_API_KEY }}
+    steps:
+      - name: Checkout
+        # v4.2.2，钉到 commit SHA
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      - name: Scan installers and add report links to release notes
+        shell: bash
+        run: python3 scripts/virustotal_scan.py

@@ -67,6 +67,7 @@ pub fn run() {
             tauri_cmds::toolbox_cmds::http_request,
             tauri_cmds::toolbox_cmds::document_convert,
             tauri_cmds::toolbox_cmds::save_document_markdown,
+            tauri_cmds::toolbox_cmds::hash_file,
             tauri_cmds::cleanup_cmds::disk_cleanup_scan,
             tauri_cmds::cleanup_cmds::disk_cleanup_plan,
             tauri_cmds::cleanup_cmds::disk_cleanup_delete,

@@ -1,7 +1,7 @@
 # 发布与自动更新
 
-本文说明版本号来源、`Makefile` 发布流程、GitHub Actions 的构建 / 清单合并 / hub 上传、签名密钥与更新器
-契约。日常开发与提交前检查见 [development.md](development.md)。
+本文说明版本号来源、`Makefile` 发布流程、GitHub Actions 的构建 / 质量门禁 / 清单合并 / hub 上传、签名密钥
+与更新器契约。日常开发与提交前检查见 [development.md](development.md)。
 
 ## 1. 版本号与产物
 
@@ -102,9 +102,12 @@ npm run tauri build
 resolve
   └─ publish（matrix: macos-arm64 / macos-x64 / windows）
        ├─ merge-manifest
+       │    ├─ virustotal（安装包送 VirusTotal，报告链接写进 Release notes）
        │    └─ hub-upload（可复用工作流）
        └─ notify（成功 / 失败都回调，取消不回调）
 ```
+
+另有独立的 `cache.yml`（非本流程依赖）：在 main 上预热构建缓存，供 `publish` 只读恢复，见 §4.5。
 
 `resolve` 是全流程唯一的版本来源，输出 `version` 与 `tag`。下游 job 必须显式 `needs: resolve`，
 否则 `needs.resolve.outputs.*` 为空——这是 GitHub Actions 的限制，历史故障中曾导致 `TAG="v"`。
@@ -113,7 +116,9 @@ resolve
 
 每个 target 独立执行：
 
-1. checkout、Node 20、Rust stable + target、Rust cache、`npm install`。
+1. checkout、Node 20、Rust stable + target、`npm install`；所有第三方 action 均钉到 commit SHA
+   （浮动 tag 可能被外部覆盖，供应链加固）。Rust cache **只读**恢复 `cache.yml` 在 main 上预热的
+   依赖编译缓存（见 §4.5）。
 2. 把 `src-tauri/tauri.conf.json` 的 `version` 同步为 `resolve` 输出（不改仓库文件，只改 runner 工作区）。
 3. 幂等创建 GitHub Release（最多 5 次重试，兼容并发 job 的 `already exists` 与 API 瞬时 404/5xx）。
 4. 校验 `TAURI_SIGNING_PRIVATE_KEY`：
@@ -121,10 +126,14 @@ resolve
    - 解码后以 `untrusted comment:` 开头，且第二行是 minisign 密钥数据；
    - 若私钥加密（scrypt），需要 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`。
 5. `npx tauri build --target <target>`。
-6. 收集并上传资产：
-   - macOS：`.app.tar.gz` / `.app.tar.gz.sig`（空格归一化为 `.`，加架构后缀）、`.dmg`；
-   - Windows：`.msi`、NSIS `.exe`、更新器用 `.tar.gz` / `.sig`。
-7. 生成 `fragment-<platform>.json` 并上传到同一 Release，作为 `latest.json` 的分片。
+6. **体积门禁**：`scripts/check_artifact_size.py` 校验安装包体积不超过基线，超限即 fail（见 §4.1）。
+7. **机密扫描**：`scripts/scan-release.py` 解包安装包 / 更新包扫描令牌与私钥，命中即 fail（见 §4.2）。
+8. **性能度量（仅 macOS）**：`scripts/measure-app.py` 采样冷启动与空闲 CPU / 内存，写入 job summary，
+    只记录不做门禁（见 §4.3）。
+9. 收集并上传资产：
+    - macOS：`.app.tar.gz` / `.app.tar.gz.sig`（空格归一化为 `.`，加架构后缀）、`.dmg`；
+    - Windows：`.msi`、NSIS `.exe`、更新器用 `.tar.gz` / `.sig`。
+10. 生成 `fragment-<platform>.json` 并上传到同一 Release，作为 `latest.json` 的分片。
 
 `platform` 映射：
 
@@ -167,7 +176,19 @@ resolve
 
 3. 上传 `latest.json`（`--clobber`），再删除 Release 中的 fragment 资产，避免用户下载到中间文件。
 
-### 3.5 `hub-upload`
+### 3.5 `virustotal`
+
+`merge-manifest` 成功后调用可复用工作流 `.github/workflows/virustotal.yml`（也可单独
+`workflow_dispatch` 补扫旧版本），把安装包（`.dmg` / `.exe` / `.msi`）送 VirusTotal 扫描：
+
+1. `scripts/virustotal_scan.py` 按 SHA-256 先查已有报告，未知才上传（免费 API 限流 4 请求/分钟，
+   复用报告不浪费配额；>32MB 自动走专用上传地址）。
+2. 报告链接写入 Release notes 的「杀毒软件扫描（VirusTotal）」段（marker 分区维护，见 §4.4）。
+
+未配置 `VT_API_KEY` 时静默跳过；扫描失败只告警**不阻断发布**——杀软误报本就常见，扫描是透明化手段
+而非门禁。
+
+### 3.6 `hub-upload`
 
 调用可复用工作流 `.github/workflows/hub-upload.yml`，把安装包与 `latest.json` 推送到 hub 发版接口。
 `release.yml` 只传 `tag` 与 `HUB_UPLOAD_TOKEN`，不继承全量 secrets。
@@ -214,7 +235,7 @@ hub-upload:
 超时 90 分钟：跨境链路实测可低至 ~18 KB/s，单文件 10–15 分钟；串行 6 个文件会撞超时（v0.1.26/27/29
 的故障原因）。组间并行 + `curl --speed-limit 1024 --speed-time 60` 熔断重试是兜底。
 
-### 3.6 `notify`
+### 3.7 `notify`
 
 发布结束后回调外部接口，便于运营 / 通知系统感知发版：
 
@@ -228,13 +249,63 @@ hub-upload:
 请求头含 `X-GitHub-Event: release.completed` 与 `Idempotency-Key: <run_id>`。回调失败只记 warning，
 不会把已完成的发布标记为失败。
 
-## 4. Secrets
+## 4. 发布质量保障
+
+发版 CI 在「构建完成」与「上传资产」之间内联了三道检查（体积门禁、机密扫描、性能度量），
+发布后另有 VirusTotal 扫描。检查失败即 fail fast，产物不流出构建机。
+
+### 4.1 体积门禁
+
+- 脚本：`scripts/check_artifact_size.py <target> <bundle-dir>`；基线：`scripts/artifact-size-budget.json`
+  （取 v0.1.39 实测体积 ×1.15）。
+- 安装包超基线即 fail，防依赖膨胀悄悄推大 dmg / exe；实际体积表写入 job summary。
+- 体积上涨属预期时（新功能、更换打包方式），更新基线文件后重新发版，并在 changelog 说明原因。
+
+### 4.2 机密扫描
+
+- 脚本：`scripts/scan-release.py`；规则：`scripts/secret-scan-rules.txt`（GitHub / AI 服务商 / 云厂商
+  令牌、私钥等 16 类模式）；误报放行：`scripts/secret-scan-allow.txt`。
+- 安装包 / 更新包先解包（tar.gz / NSIS / MSI），每个文件按 latin-1 + UTF-16LE 双解码扫描防编码绕过。
+- 命中即 fail。确认误报后在 allow 文件加入命中点 ±64 字符窗口内的上下文子串（只匹配命中文本不够：
+  PEM 类规则只命中头行）。
+
+### 4.3 性能度量
+
+- 脚本：`scripts/measure-app.py --app <x.app> --seconds <n>`，仅 macOS job 运行。
+- 采样冷启动（LaunchServices `open` 启动 → 进程可见 → CPU 连续回落）与空闲 RSS / CPU，写入 job summary。
+- 只记录不做门禁（CI 噪声大），看跨版本趋势；文本基线见历史 job summary。
+
+### 4.4 Release notes 分区维护
+
+Release notes 由多个脚本以 HTML 注释 marker 分段维护（`scripts/relnotes.py` 提供
+`set_section`：段 = marker 到下一个已知 marker，所有段按固定顺序排列）：
+
+| Marker | 维护者 | 内容 |
+| --- | --- | --- |
+| `<!-- size-report -->` | `scripts/append_release_sizes.py`（merge-manifest job） | 各安装包体积表 |
+| `<!-- virustotal -->` | `scripts/virustotal_scan.py`（virustotal job） | VirusTotal 报告链接 |
+
+任何脚本重跑只替换自己的段，不干扰其他段与原始正文；新增段落时在 `relnotes.SECTION_MARKERS` 登记。
+
+### 4.5 构建缓存（`cache.yml`）
+
+GitHub Actions 缓存只能从「当前 ref」或「默认分支」恢复，发布 tag 写入的缓存无人能命中。
+`cache.yml` 是缓存的**唯一产出方**：
+
+- 触发：main 上 `Cargo.lock` / manifests / 工具链文件变更、每日 cron（stable Rust 滚动）、手动。
+- 三个 target 矩阵预热依赖编译产物（占位 `dist/index.html` 兜底 tauri 编译期检查；命中已有缓存时
+  `lookup-only` 秒退）。
+- `release.yml` 的 `publish` 用相同 `shared-key: release-<target>` **只读**恢复（`save-if: false`）。
+- 缓存 miss 时发布照常运行，只是全量重编依赖（每平台约 10+ 分钟），不阻塞发布。
+
+## 5. Secrets
 
 | Secret | 使用者 | 说明 |
 | --- | --- | --- |
 | `TAURI_SIGNING_PRIVATE_KEY` | `publish` | 签名私钥文件原始内容（单行 base64，无空白） |
 | `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | `publish` | 私钥密码；无密码时可不配 |
 | `HUB_UPLOAD_TOKEN` | `hub-upload` | hub 发版接口令牌 |
+| `VT_API_KEY` | `virustotal` | VirusTotal 免费 API key（未配置时跳过扫描） |
 | `CALLBACK_URL` | `notify` | 发布回调地址 |
 | `CALLBACK_TOKEN` | `notify` | 回调 Bearer token |
 | `GITHUB_TOKEN` | 全部 job | GitHub 内置；创建 Release、上传资产、读 notes |
@@ -248,7 +319,7 @@ gh secret set CALLBACK_URL
 gh secret set CALLBACK_TOKEN
 ```
 
-## 5. 自动更新
+## 6. 自动更新
 
 `src-tauri/tauri.conf.json`：
 
@@ -282,7 +353,7 @@ gh secret set CALLBACK_TOKEN
 3. `signature` 是否与产物字节匹配（签名与托管地址无关，换 CDN 不影响）；
 4. 私钥 / 公钥是否成对，CI 是否用了错误密钥。
 
-## 6. 发布检查清单
+## 7. 发布检查清单
 
 - [ ] `git status` 干净或确认 `make release` 要一并提交的改动。
 - [ ] 当前分支正确（通常是 `main` / `master`），且已同步远程。
@@ -291,10 +362,12 @@ gh secret set CALLBACK_TOKEN
 - [ ] 依赖有变更时，第三方许可清单已按当前可用方式更新。
 - [ ] 发布后确认 GitHub Release 资产齐全：两套 macOS `.dmg` / `.app.tar.gz` / `.sig`、Windows `.msi` /
   NSIS `.exe`、`latest.json`。
+- [ ] Release notes 已含安装包体积表与 VirusTotal 报告链接（自动生成，确认存在即可；缺 VT 段多半是
+  `VT_API_KEY` 未配置或扫描失败，见 §3.5 / §8）。
 - [ ] 确认 hub `/apps/desk-pet/latest.json` 的 `version` 与新版本一致，且所有平台 URL 可下载。
 - [ ] 用旧版本客户端实际走一次「检查更新 → 下载 → 重启」，确认签名与安装流程。
 
-## 7. 回滚与失败处理
+## 8. 回滚与失败处理
 
 - **不要复用已发布的 tag**：Tauri 更新器与 hub 都以版本号为幂等键，重发同版本会导致清单 / 产物错配。
 - 发布内容有问题时，修复后 bump 一个 patch 重新发布；必要时在 GitHub Release 标注 `pre-release`，
@@ -308,3 +381,7 @@ gh secret set CALLBACK_TOKEN
   - URL 不可达：上传文件名与服务端扁平命名不一致，或清单指向了带版本号的旧地址；
   - token 缺失 / 401：检查 `HUB_UPLOAD_TOKEN` 是否配置在调用方仓库。
 - `notify` 失败不影响发布结果；回调接口应使用 `Idempotency-Key` 去重，避免重跑产生重复通知。
+- `virustotal` 失败不影响发布结果（未配置 key、限流、网络问题都会跳过或告警）；漏扫时单独
+  `workflow_dispatch` 运行 VirusTotal 工作流补扫指定 tag。
+- 体积门禁 / 机密扫描 fail 属于设计行为：不要绕过检查发版，按 §4 更新基线 / 放行误报后在 changelog
+  说明原因再发。

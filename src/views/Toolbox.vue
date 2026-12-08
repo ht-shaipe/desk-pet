@@ -54,8 +54,8 @@ watch(
 <template>
   <div class="view-root">
     <div class="view-toolbar">
-      <!-- 左：返回 + 标题 -->
-      <div class="flex min-w-0 flex-1 items-center gap-2">
+      <!-- 左：返回 + 标题（右段需放页签等传送控件，左:右 = 2:3） -->
+      <div class="flex min-w-0 flex-[2] items-center gap-2">
         <el-button
           v-if="activeTool"
           size="small"
@@ -69,13 +69,13 @@ watch(
           {{ activeTool ? t(activeTool.titleKey) : t("toolbox.title") }}
         </span>
       </div>
-      <!-- 中：工具详情可通过 Teleport 挂载切换控件（如系统监控 实时/历史） -->
-      <span id="toolbox-toolbar-center" class="flex min-w-0 flex-1 items-center justify-center" />
+      <!-- 中：工具详情可通过 Teleport 挂载切换控件（如系统监控 实时/历史）；按内容收缩，把宽度让给左段标题 -->
+      <span id="toolbox-toolbar-center" class="flex min-w-0 shrink-0 items-center" />
       <!-- 右：工具详情可通过 Teleport 补充的紧凑信息/操作（如磁盘占用、暂停按钮） -->
       <span
         v-if="activeTool"
         id="toolbox-toolbar-extra"
-        class="flex min-w-0 flex-1 items-center justify-end gap-1.5 pr-2.5"
+        class="flex min-w-0 flex-[3] items-center justify-end gap-1.5 pr-2.5"
       />
     </div>
 

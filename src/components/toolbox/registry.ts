@@ -1,6 +1,6 @@
 import type { Component } from "vue";
 import { defineAsyncComponent } from "vue";
-import { Crop, Connection, Cpu, Delete, Document, Key, Link, MagicStick, Postcard, Switch, FolderOpened } from "@element-plus/icons-vue";
+import { Crop, Connection, Cpu, Delete, Document, Key, Link, MagicStick, Postcard, Stamp, Switch, FolderOpened } from "@element-plus/icons-vue";
 
 /** 工具箱内一个工具的注册信息。 */
 export interface ToolboxTool {
@@ -99,5 +99,12 @@ export const TOOLBOX_TOOLS: ToolboxTool[] = [
     descKey: "toolbox.tools.formatter.desc",
     icon: MagicStick,
     component: defineAsyncComponent(() => import("./tools/FormatterTool.vue")),
+  },
+  {
+    id: "devkit",
+    titleKey: "toolbox.tools.devkit.title",
+    descKey: "toolbox.tools.devkit.desc",
+    icon: Stamp,
+    component: defineAsyncComponent(() => import("./tools/DevkitTool.vue")),
   },
 ];

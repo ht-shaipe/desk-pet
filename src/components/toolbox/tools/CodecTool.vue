@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { ElMessage } from "element-plus";
 import CryptoJS from "crypto-js";
@@ -7,13 +7,21 @@ import { DocumentCopy, Lock, Sort } from "@element-plus/icons-vue";
 import { copyToClipboard } from "@/api/clipboard";
 
 /**
- * 工具箱「编解码」：Base64 编解码与 DES 加解密合并面板。
+ * 工具箱「编解码」：Base64 编解码、URL 编解码与 DES 加解密合并面板。
  * 顶部页签切换子面板，v-show 保留各自的输入与模式状态。
  */
 const { t } = useI18n();
 
 /** 当前子面板 */
-const tab = ref<"base64" | "des">("base64");
+type CodecTab = "base64" | "url" | "des";
+
+const TABS: Array<{ id: CodecTab; key: string }> = [
+  { id: "base64", key: "toolbox.tools.codec.tabBase64" },
+  { id: "url", key: "toolbox.tools.codec.tabUrl" },
+  { id: "des", key: "toolbox.tools.codec.tabDes" },
+];
+
+const tab = ref<CodecTab>("base64");
 
 // ---------- Base64 ----------
 type B64Mode = "encode" | "decode";
@@ -117,18 +125,86 @@ async function desCopy() {
   await copyToClipboard(desOutput.value);
   ElMessage.success(t("toolbox.tools.des.copied"));
 }
+
+// ---------- URL ----------
+type UrlMode = "encode" | "decode";
+
+const urlMode = ref<UrlMode>("encode");
+const urlInput = ref("");
+const urlOutput = ref("");
+
+interface QueryParam {
+  key: string;
+  value: string;
+}
+
+/** 解码结果（或原输入）是合法 URL 时展开查询参数 */
+const urlParams = computed<QueryParam[]>(() => {
+  const source = urlMode.value === "decode" ? urlOutput.value || urlInput.value : urlInput.value;
+  if (!source || !/^https?:\/\//i.test(source.trim())) {
+    return [];
+  }
+  try {
+    const url = new URL(source.trim());
+    return Array.from(url.searchParams.entries()).map(([key, value]) => ({ key, value }));
+  } catch {
+    return [];
+  }
+});
+
+function urlConvert() {
+  const text = urlInput.value;
+  if (!text.trim()) {
+    ElMessage.warning(t("toolbox.tools.url.emptyWarn"));
+    return;
+  }
+  try {
+    // encodeURI/decodeURI 保留 URL 结构字符（/ ? & =），中文与空格安全互转
+    urlOutput.value = urlMode.value === "encode" ? encodeURI(text) : decodeURI(text);
+  } catch {
+    urlOutput.value = "";
+    ElMessage.error(t("toolbox.tools.url.invalid"));
+  }
+}
+
+/** 组件级全编码（含 / ? & = 全部转义，适合单个参数值） */
+function urlConvertComponent() {
+  const text = urlInput.value;
+  if (!text.trim()) {
+    ElMessage.warning(t("toolbox.tools.url.emptyWarn"));
+    return;
+  }
+  urlOutput.value = encodeURIComponent(text);
+}
+
+function urlSwap() {
+  if (!urlOutput.value) {
+    return;
+  }
+  urlInput.value = urlOutput.value;
+  urlOutput.value = "";
+  urlMode.value = urlMode.value === "encode" ? "decode" : "encode";
+  urlConvert();
+}
+
+async function urlCopy() {
+  await copyToClipboard(urlOutput.value);
+  ElMessage.success(t("toolbox.tools.url.copied"));
+}
+
+async function urlCopyParam(param: QueryParam) {
+  await copyToClipboard(`${param.key}=${param.value}`);
+  ElMessage.success(t("toolbox.tools.url.copied"));
+}
 </script>
 
 <template>
   <div class="view-root">
-    <!-- 页签（Base64 / DES）传送到工具箱标题栏右端（与左端标题两端展示） -->
+    <!-- 页签（Base64 / URL / DES）传送到工具箱标题栏右端（与左端标题两端展示） -->
     <Teleport to="#toolbox-toolbar-extra">
-      <el-radio-group size="small" :model-value="tab" @change="(v: string | number | boolean) => (tab = v as 'base64' | 'des')">
-        <el-radio-button value="base64">
-          {{ t("toolbox.tools.codec.tabBase64") }}
-        </el-radio-button>
-        <el-radio-button value="des">
-          {{ t("toolbox.tools.codec.tabDes") }}
+      <el-radio-group size="small" :model-value="tab" @change="(v: string | number | boolean) => (tab = v as CodecTab)">
+        <el-radio-button v-for="item in TABS" :key="item.id" :value="item.id">
+          {{ t(item.key) }}
         </el-radio-button>
       </el-radio-group>
     </Teleport>
@@ -268,6 +344,91 @@ async function desCopy() {
             {{ t("toolbox.tools.des.copyResult") }}
           </el-button>
         </div>
+      </div>
+
+      <!-- URL 子面板 -->
+      <div v-show="tab === 'url'" class="px-2.5 pb-2">
+        <div class="flex mb-2.5">
+          <div class="flex gap-1">
+            <button
+              class="text-xs px-3 py-1 rounded-full cursor-pointer transition-all duration-150 ease-[ease]"
+              :class="
+                urlMode === 'encode'
+                  ? 'border-dp-accent bg-dp-accent text-white'
+                  : 'border-dp-card-border bg-dp-card-bg text-dp-muted'
+              "
+              @click="urlMode = 'encode'"
+            >
+              {{ t("toolbox.tools.url.encode") }}
+            </button>
+            <button
+              class="text-xs px-3 py-1 rounded-full cursor-pointer transition-all duration-150 ease-[ease]"
+              :class="
+                urlMode === 'decode'
+                  ? 'border-dp-accent bg-dp-accent text-white'
+                  : 'border-dp-card-border bg-dp-card-bg text-dp-muted'
+              "
+              @click="urlMode = 'decode'"
+            >
+              {{ t("toolbox.tools.url.decode") }}
+            </button>
+          </div>
+        </div>
+
+        <el-input
+          v-model="urlInput"
+          type="textarea"
+          :rows="4"
+          :placeholder="t('toolbox.tools.url.inputPh')"
+          class="mb-2.5"
+        />
+
+        <div class="flex gap-2 mb-2.5">
+          <el-button type="primary" size="small" @click="urlConvert">
+            {{ urlMode === "encode" ? t("toolbox.tools.url.encode") : t("toolbox.tools.url.decode") }}
+          </el-button>
+          <el-button size="small" @click="urlConvertComponent">
+            {{ t("toolbox.tools.url.encodeAll") }}
+          </el-button>
+          <el-button size="small" :icon="Sort" :disabled="!urlOutput" @click="urlSwap">
+            {{ t("toolbox.tools.url.swap") }}
+          </el-button>
+        </div>
+
+        <el-input
+          v-model="urlOutput"
+          type="textarea"
+          :rows="4"
+          readonly
+          :placeholder="t('toolbox.tools.url.outputPh')"
+          class="mb-1.5"
+        />
+        <div v-if="urlOutput" class="flex justify-end mb-2.5">
+          <el-button size="small" text type="primary" :icon="DocumentCopy" @click="urlCopy">
+            {{ t("toolbox.tools.url.copyResult") }}
+          </el-button>
+        </div>
+
+        <!-- 查询参数表 -->
+        <template v-if="urlParams.length > 0">
+          <div class="text-[11px] text-dp-muted mb-1.5">{{ t("toolbox.tools.url.params") }}</div>
+          <div
+            v-for="(param, i) in urlParams"
+            :key="i"
+            class="flex items-center gap-2 px-2.5 py-1.5 mb-1 rounded-lg bg-dp-card-bg border border-dp-card-border group"
+          >
+            <span class="max-w-[40%] truncate font-mono text-[11px] text-dp-accent">{{ param.key }}</span>
+            <span class="flex-1 min-w-0 truncate font-mono text-[11px] text-dp-primary">{{ param.value }}</span>
+            <button
+              type="button"
+              class="shrink-0 text-dp-tertiary cursor-pointer opacity-0 group-hover:opacity-100 transition-all hover:text-dp-accent"
+              :title="t('toolbox.tools.url.copyResult')"
+              @click="urlCopyParam(param)"
+            >
+              <el-icon :size="13"><DocumentCopy /></el-icon>
+            </button>
+          </div>
+        </template>
       </div>
     </el-scrollbar>
   </div>

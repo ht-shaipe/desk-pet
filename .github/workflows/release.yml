@@ -57,22 +57,32 @@ jobs:
             label: windows
 
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout
+        # v4.2.2，钉到 commit SHA（浮动 tag 可被外部覆盖，供应链加固）
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        # v4.4.0，钉到 commit SHA
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 20
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
+        # stable 分支，钉到 commit SHA（钉住后 ref 不再表达工具链，须显式指定）
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca
         with:
+          toolchain: stable
           targets: ${{ matrix.target }}
 
       - name: Rust cache
-        uses: swatinem/rust-cache@v2
+        # v2.8.0，钉到 commit SHA。只读（save-if: false）：缓存由 cache.yml
+        # 在 main 上产出（shared-key 与其一致）；发布 tag 自己写入的缓存
+        # 本就无人能命中（GitHub 缓存只从当前 ref 与默认分支恢复）
+        uses: Swatinem/rust-cache@8cbdedb5103daa674dcf46d3590fe06a76645684
         with:
           workspaces: '. -> target'
+          shared-key: release-${{ matrix.target }}
+          save-if: false
 
       - name: Install frontend deps
         shell: bash
@@ -361,10 +371,13 @@ jobs:
       contents: write
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout
+        # v4.2.2，钉到 commit SHA（浮动 tag 可被外部覆盖，供应链加固）
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        # v4.4.0，钉到 commit SHA
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 20
 
@@ -460,6 +473,22 @@ jobs:
           TAG="v${{ needs.resolve.outputs.version }}" \
           REPO="${{ github.repository }}" \
           python3 scripts/append_release_sizes.py
+
+  # 安装包送 VirusTotal 扫描，报告链接写进 Release notes（借鉴 rustyfiles）。
+  # 未配置 secrets.VT_API_KEY 时静默跳过；扫描失败不阻断发布（杀软误报常见，
+  # 扫描是透明化手段而非门禁）。
+  virustotal:
+    name: Scan installers on VirusTotal
+    needs: [merge-manifest, resolve]
+    if: ${{ needs.merge-manifest.result == 'success' }}
+    uses: ./.github/workflows/virustotal.yml
+    permissions:
+      contents: write
+    with:
+      tag: ${{ needs.resolve.outputs.tag }}
+    secrets:
+      # 显式映射（不继承全量 secrets）：只有 VT key 会传给可复用工作流
+      VT_API_KEY: ${{ secrets.VT_API_KEY }}
 
   # 发布产物推送 hub：复用可复用工作流 hub-upload.yml（其他项目可经
   # uses: ht-shaipe/desk-pet/.github/workflows/hub-upload.yml@<ref> 直接引用）。

@@ -38,7 +38,9 @@ src-tauri/
 ### 1.2 release profile
 
 workspace 根 `Cargo.toml` 对 release 开启 `lto = true`、`codegen-units = 1`、`opt-level = 3`、
-`panic = "abort"`、`strip = true`，用于压缩安装包体积。
+`panic = "abort"`、`strip = true`，用于压缩安装包体积。另有 `[profile.fast]`（继承 release、
+去 LTO、增量编译）供本地排查 release-only 问题：`cargo build --profile fast -p desk-pet`，
+产物在 `target/fast/`，性能与体积数据不以此为据。
 
 ## 2. AppState
 

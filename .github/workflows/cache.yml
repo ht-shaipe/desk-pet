@@ -1,0 +1,80 @@
+name: Build cache
+
+# 构建缓存的唯一产出方（借鉴 rustyfiles 的 cache.yml）。
+#
+# GitHub Actions 的缓存只能从「当前 ref」或「默认分支」恢复：发布 tag
+# 恢复不到其他 tag 或 PR 的缓存，此前 release.yml 自己边编边存，存的
+# 缓存没人能命中，发版每次全量重编依赖（每平台 10+ 分钟）。
+#
+# 现在：本 workflow 在 main 上产出并保存缓存（shared-key: release-<target>），
+# release.yml 只读恢复（save-if: false）。缓存的失效来源只有依赖或工具链
+# 变化：Cargo.lock / manifests / rust-toolchain 变更时由 push 触发重建，
+# stable Rust 滚动更新由每日 cron 重建。命中已有缓存时 job 秒退（lookup-only）。
+# workspace 自身 crate 的编译产物不入缓存，无需在代码变更时重建。
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'Cargo.lock'
+      - '**/Cargo.toml'
+      - '.cargo/config.toml'
+      - 'rust-toolchain*'
+      - '.github/workflows/cache.yml'
+  schedule:
+    - cron: '37 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-cache
+  cancel-in-progress: true
+
+jobs:
+  cache:
+    name: cache (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # 与 release.yml 的 publish matrix 完全一致（os/target 一致才能命中同一 key）
+          - os: macos-latest
+            target: aarch64-apple-darwin
+          - os: macos-latest
+            target: x86_64-apple-darwin
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout
+        # v4.2.2，钉到 commit SHA
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      - name: Install Rust
+        # stable 分支，钉到 commit SHA（钉住后须显式指定 toolchain）
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca
+        with:
+          toolchain: stable
+          targets: ${{ matrix.target }}
+
+      - name: Rust cache
+        # v2.8.0，钉到 commit SHA；key 须与 release.yml 的 publish job 一致
+        uses: Swatinem/rust-cache@8cbdedb5103daa674dcf46d3590fe06a76645684
+        id: cache
+        with:
+          shared-key: release-${{ matrix.target }}
+          # 只探测：命中则无需重建，直接跳过后续编译
+          lookup-only: true
+
+      - name: Warm dependency build
+        # 预热依赖编译产物（rust-cache 只缓存 workspace 外的依赖）。
+        # 不走 tauri CLI（省去前端构建与签名环境），但 generate_context!
+        # 在编译期要求 frontendDist 存在，用占位 dist 兜底。
+        if: steps.cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          mkdir -p dist
+          printf '<!doctype html><title>cache-warmup</title>' > dist/index.html
+          cargo build --release --locked --target ${{ matrix.target }} -p desk-pet

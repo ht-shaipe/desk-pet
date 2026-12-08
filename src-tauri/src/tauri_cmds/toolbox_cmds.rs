@@ -419,3 +419,13 @@ pub async fn document_convert(path: String) -> Result<DocumentConvertResult, Str
 pub async fn save_document_markdown(path: String, content: String) -> Result<(), String> {
     std::fs::write(&path, content).map_err(|e| e.to_string())
 }
+
+/// 计算文件哈希（流式读取，一次遍历同时算 md5/sha1/sha256/blake3）。大文件 IO 在阻塞线程池执行。
+#[tauri::command]
+pub async fn hash_file(path: String) -> Result<deskpet_os::hash::FileHashes, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        deskpet_os::hash::hash_file(Path::new(&path)).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| format!("哈希任务失败: {e}"))?
+}

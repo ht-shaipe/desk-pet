@@ -319,11 +319,6 @@ jobs:
           launch_group "windows" ${WIN[@]+"${WIN[@]}"}
           launch_group "misc" ${MISC[@]+"${MISC[@]}"}
 
-          launch_group "macos-aarch64" ${MAC_A[@]+"${MAC_A[@]}"}
-          launch_group "macos-x86_64" ${MAC_X[@]+"${MAC_X[@]}"}
-          launch_group "windows" ${WIN[@]+"${WIN[@]}"}
-          launch_group "misc" ${MISC[@]+"${MISC[@]}"}
-
           for i in "${!PIDS[@]}"; do
             if ! wait "${PIDS[$i]}"; then
               echo "::error::上传组 ${GNAMES[$i]} 存在失败文件"

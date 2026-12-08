@@ -24,6 +24,8 @@ import { TOOLBOX_TOOLS } from "@/components/toolbox/registry";
 import { setAppLocale } from "@/i18n";
 import { applyAccentColor, applyTheme, normalizeTheme } from "@/lib/theme";
 import { matchScore } from "@/lib/search";
+import { parseInlineAnswer } from "@/lib/inlineAnswer";
+import type { InlineAnswer, InlineAnswerKind } from "@/lib/inlineAnswer";
 import type {
   AppEntry,
   ClipEntry,
@@ -126,7 +128,7 @@ watch(query, () => {
 
 /* ---------- 结果行模型 ---------- */
 
-type ResultKind = "launcher" | "app" | "tool" | "favorite" | "clipboard" | "doc" | "image";
+type ResultKind = "answer" | "launcher" | "app" | "tool" | "favorite" | "clipboard" | "doc" | "image";
 
 interface ResultRow {
   key: string;
@@ -144,20 +146,55 @@ interface ResultRow {
   launcherItem?: LauncherItem;
   appValue?: string;
   toolId?: string;
+  /** 语义命中分 */
   favorite?: Favorite;
   clip?: ClipEntry;
   /** 文档/图片条目的磁盘路径（回车用系统默认应用打开） */
   filePath?: string;
+  /** 内联答案（回车复制 value） */
+  answer?: InlineAnswer;
 }
 
-const KIND_LABELS: Record<ResultKind, () => string> = {
-  launcher: () => t("quicksearch.kindLauncher"),
-  app: () => t("quicksearch.kindApp"),
-  tool: () => t("quicksearch.kindTool"),
-  favorite: () => t("quicksearch.kindFavorite"),
-  clipboard: () => t("quicksearch.kindClipboard"),
-  doc: () => t("quicksearch.kindDoc"),
-  image: () => t("quicksearch.kindImage"),
+/** 答案徽标与配色（颜色答案 badge 留空、color 用解析出的色值渲染色块） */
+const ANSWER_STYLE: Record<InlineAnswerKind, { badge: string; color: string }> = {
+  calc: { badge: "=", color: "#7265e6" },
+  convert: { badge: "≈", color: "#13c2c2" },
+  timestamp: { badge: "T", color: "#597ef7" },
+  color: { badge: "", color: "#595959" },
+};
+
+/** 内联答案行：rank 置顶，回车复制 value（Spotlight 式即时答案）。 */
+function answerRow(a: InlineAnswer): ResultRow {
+  const style = ANSWER_STYLE[a.kind];
+  return {
+    key: "answer",
+    kind: "answer",
+    title: a.value,
+    subtitle: a.detail,
+    badge: style.badge,
+    color: a.kind === "color" && a.swatch ? a.swatch : style.color,
+    rank: 1e9,
+    answer: a,
+  };
+}
+
+const KIND_LABELS: Record<ResultKind, (row: ResultRow) => string> = {
+  answer: (row) => {
+    const keys: Record<InlineAnswerKind, string> = {
+      calc: "quicksearch.answerCalc",
+      convert: "quicksearch.answerConvert",
+      timestamp: "quicksearch.answerTimestamp",
+      color: "quicksearch.answerColor",
+    };
+    return row.answer ? t(keys[row.answer.kind]) : t("quicksearch.kindAnswer");
+  },
+  launcher: (_row) => t("quicksearch.kindLauncher"),
+  app: (_row) => t("quicksearch.kindApp"),
+  tool: (_row) => t("quicksearch.kindTool"),
+  favorite: (_row) => t("quicksearch.kindFavorite"),
+  clipboard: (_row) => t("quicksearch.kindClipboard"),
+  doc: (_row) => t("quicksearch.kindDoc"),
+  image: (_row) => t("quicksearch.kindImage"),
 };
 
 /** 空查询默认列表：置顶/最近启动项 + 剪贴板最新 + 常用工具。 */
@@ -268,8 +305,13 @@ const rows = computed<ResultRow[]>(() => {
     return defaultRows();
   }
   const out: ResultRow[] = [];
-  // 启动项：name + value 双字段
+  // 内联答案置顶（算式/换算/时间戳/颜色），回车复制
+  const ans = parseInlineAnswer(q);
+  if (ans) {
+    out.push(answerRow(ans));
+  }
   for (const item of launcher.items) {
+    // 启动项：name + value 双字段
     const score = Math.max(matchScore(item.name, q), matchScore(item.value, q));
     if (score >= 0) {
       const row = launcherRow(item);
@@ -385,7 +427,9 @@ async function hide() {
 
 async function execute(row: ResultRow) {
   try {
-    if (row.kind === "launcher" && row.launcherItem) {
+    if (row.kind === "answer" && row.answer) {
+      await copyToClipboard(row.answer.value);
+    } else if (row.kind === "launcher" && row.launcherItem) {
       await launchItem(row.launcherItem);
       launcher.recordLaunch(row.launcherItem.id);
     } else if (row.kind === "app" && row.appValue) {
@@ -566,8 +610,8 @@ onUnmounted(() => {
           <div
             v-for="(row, i) in rows"
             :key="row.key"
-            class="qs-row flex items-center gap-2.5 mx-2 px-2.5 py-2 rounded-[10px] cursor-pointer transition-colors duration-100 ease-[ease]"
-            :class="i === selectedIndex ? 'bg-dp-hover-bg' : ''"
+            class="qs-row flex items-center gap-2.5 mx-2 px-2.5 rounded-[10px] cursor-pointer transition-colors duration-100 ease-[ease]"
+            :class="[i === selectedIndex ? 'bg-dp-hover-bg' : '', row.kind === 'answer' ? 'py-3' : 'py-2']"
             :data-selected="i === selectedIndex"
             @mouseenter="selectedIndex = i"
             @click="onRowClick(row)"
@@ -580,11 +624,14 @@ onUnmounted(() => {
               <template v-else>{{ row.badge }}</template>
             </span>
             <span class="flex flex-col min-w-0 flex-1">
-              <span class="text-[13px] leading-[1.4] text-dp-primary truncate">{{ row.title }}</span>
+              <span
+                class="leading-[1.4] text-dp-primary truncate"
+                :class="row.kind === 'answer' ? 'text-[16px] font-semibold' : 'text-[13px]'"
+              >{{ row.title }}</span>
               <span class="text-[10.5px] leading-[1.4] text-dp-tertiary truncate">{{ row.subtitle }}</span>
             </span>
             <span class="shrink-0 text-[10px] leading-none px-1.5 py-1 rounded-md bg-dp-tag-soft text-dp-tertiary">
-              {{ KIND_LABELS[row.kind]() }}
+              {{ KIND_LABELS[row.kind](row) }}
             </span>
           </div>
           <div

@@ -1538,6 +1538,7 @@ dependencies = [
  "ab_glyph",
  "arboard",
  "base64 0.22.1",
+ "blake3",
  "color_quant",
  "cookie_store",
  "core-graphics",

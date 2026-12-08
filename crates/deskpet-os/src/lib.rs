@@ -6,6 +6,7 @@ pub mod device;
 pub mod disk;
 pub mod error;
 pub mod files;
+pub mod hash;
 pub mod http;
 pub mod icons;
 pub mod imaging;

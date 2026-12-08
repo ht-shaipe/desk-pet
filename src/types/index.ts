@@ -257,6 +257,17 @@ export interface ImageFileInfo {
   size: number;
 }
 
+/* ---------- 文件哈希（Rust 流式计算） ---------- */
+
+/** 单文件全量哈希结果（hex 小写） */
+export interface FileHashes {
+  size: number;
+  md5: string;
+  sha1: string;
+  sha256: string;
+  blake3: string;
+}
+
 /* ---------- 图片压缩（Rust 原生引擎，参考 PicLite） ---------- */
 
 /** 水印参数 */

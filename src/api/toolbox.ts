@@ -3,6 +3,7 @@ import type {
   CompressImageParams,
   CompressImageResult,
   DocumentConvertResult,
+  FileHashes,
   HttpCookieEntry,
   HttpEnvItem,
   HttpHistoryItem,
@@ -134,6 +135,9 @@ export const documentConvert = (path: string) =>
 /** 保存文本内容到本地文件 */
 export const saveDocumentMarkdown = (path: string, content: string) =>
   invoke<void>("save_document_markdown", { path, content });
+
+/** 计算文件哈希（流式 md5/sha1/sha256/blake3 一次算全） */
+export const hashFile = (path: string) => invoke<FileHashes>("hash_file", { path });
 
 /** 文本对比：行级 + 词级 diff + tree-sitter 语法高亮；language 为 null/"plain" 时纯文本 */
 export const textDiff = (left: string, right: string, language: string | null) =>
