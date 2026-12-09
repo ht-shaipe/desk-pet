@@ -17,8 +17,24 @@ pub fn save_settings(app: AppHandle, settings: AppSettings) -> Result<(), String
     // （device_id 为 null），整存快照时保留磁盘已有值，避免设备指纹被清掉后
     // 下次启动重新生成、服务端把同一台设备当成新设备（补发任务错位）。
     let mut settings = settings;
+    let disk = deskpet_store::settings::load(&dir);
     if settings.device_id.is_none() {
-        settings.device_id = deskpet_store::settings::load(&dir).device_id;
+        settings.device_id = disk.device_id;
+    }
+    // embed / mcp_server_enabled / ai_messages 由后端专有命令管理
+    // （embed_set_config / mcp_server_set_enabled / 启动迁移），前端 config store
+    // 的整存快照不携带这三个字段（serde default → None/空）。若不保留磁盘值，
+    // 任意一次前端设置变更（拖动桌宠、切主题等触发 persist）都会把已配置的
+    // 语义搜索与 MCP 开关静默抹掉——曾导致本地模型已下载、3 万条向量已建库，
+    // 搜索却报「语义搜索未启用」。
+    if settings.embed.is_none() {
+        settings.embed = disk.embed;
+    }
+    if settings.mcp_server_enabled.is_none() {
+        settings.mcp_server_enabled = disk.mcp_server_enabled;
+    }
+    if settings.ai_messages.is_empty() {
+        settings.ai_messages = disk.ai_messages;
     }
     deskpet_store::settings::save(&dir, &settings).map_err(|e| e.to_string())
 }

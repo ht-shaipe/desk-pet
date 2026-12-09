@@ -105,6 +105,13 @@ function startResize(direction: ResizeDirection, event: PointerEvent) {
 const dirs = ref<ImageDirInfo[]>([]);
 const tags = ref<ImageTagInfo[]>([]);
 const view = ref<"photos" | "compress" | "dups">("photos");
+
+/** 照片布局：grid（裁切方格）/ masonry（原比例瀑布流，借鉴 Arke Photos 视图不裁切）。 */
+type PhotoLayout = "grid" | "masonry";
+const photoLayout = ref<PhotoLayout>(
+  localStorage.getItem("images.photoLayout") === "masonry" ? "masonry" : "grid",
+);
+watch(photoLayout, (v) => localStorage.setItem("images.photoLayout", v));
 // 门户按钮定位:URL &tab=compress 直落压缩视图
 if (new URLSearchParams(location.search).get("tab") === "compress") {
   view.value = "compress";
@@ -1387,6 +1394,10 @@ async function deleteSelectedPhotos() {
         <el-radio-button value="compress">{{ t("images.viewCompress") }}</el-radio-button>
         <el-radio-button value="dups">{{ t("images.viewDups") }}</el-radio-button>
       </el-radio-group>
+      <el-radio-group v-if="view === 'photos'" v-model="photoLayout" size="small">
+        <el-radio-button value="grid">{{ t("images.layoutGrid") }}</el-radio-button>
+        <el-radio-button value="masonry">{{ t("images.layoutMasonry") }}</el-radio-button>
+      </el-radio-group>
       <el-input
         v-model="searchInput"
         size="small"
@@ -1551,19 +1562,32 @@ async function deleteSelectedPhotos() {
                 {{ g.label }}
                 <span class="text-dp-tertiary text-[10.5px] ml-1">{{ g.items.length }}</span>
               </div>
-              <div class="p-3 grid gap-1.5 grid-cols-[repeat(auto-fill,minmax(118px,1fr))]">
+              <div
+                :class="photoLayout === 'grid'
+                  ? 'p-3 grid gap-1.5 grid-cols-[repeat(auto-fill,minmax(118px,1fr))]'
+                  : 'p-3 columns-2 sm:columns-3 lg:columns-4 xl:columns-5 gap-1.5'"
+              >
                 <button
                   v-for="it in g.items"
                   :key="it.id"
-                  class="relative aspect-square rounded-lg overflow-hidden bg-dp-btn-bg group border"
-                  :class="selectMode && selectedIds.has(it.id) ? 'border-dp-accent' : 'border-dp-card-border'"
+                  class="relative rounded-lg overflow-hidden bg-dp-btn-bg group border"
+                  :class="[
+                    selectMode && selectedIds.has(it.id) ? 'border-dp-accent' : 'border-dp-card-border',
+                    photoLayout === 'grid' ? 'aspect-square' : 'mb-1.5 w-full break-inside-avoid',
+                  ]"
                   @click="selectMode ? toggleSelect(it) : openViewer(it)"
                 >
                   <img
                     :src="imgSrc('thumb', it.id, imgV(it))"
                     loading="lazy"
-                    class="w-full h-full object-cover transition-transform group-hover:scale-[1.03]"
-                    :class="selectMode && selectedIds.has(it.id) ? 'opacity-75' : ''"
+                    class="w-full object-cover transition-transform group-hover:scale-[1.03]"
+                    :class="[
+                      photoLayout === 'grid' ? 'h-full' : '',
+                      selectMode && selectedIds.has(it.id) ? 'opacity-75' : '',
+                    ]"
+                    :style="photoLayout === 'masonry' && it.width > 0 && it.height > 0
+                      ? { aspectRatio: `${it.width} / ${it.height}` }
+                      : undefined"
                     alt=""
                   />
                   <span

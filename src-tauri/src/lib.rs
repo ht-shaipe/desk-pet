@@ -53,6 +53,7 @@ pub fn run() {
             tauri_cmds::favorite_cmds::write_favorite_export_file,
             tauri_cmds::system_cmds::quick_action,
             tauri_cmds::system_cmds::get_platform,
+            tauri_cmds::system_cmds::is_low_power_mode,
             tauri_cmds::system_cmds::set_show_dock,
             tauri_cmds::system_cmds::debug_log,
             tauri_cmds::pointer_cmds::pointer_state,

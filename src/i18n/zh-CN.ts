@@ -88,7 +88,7 @@ export default {
     overlayHint: "点击任意处或按 Esc 关闭",
   },
   clipboard: {
-    searchPh: "搜索剪贴板",
+    searchPh: "搜索，支持 type:sql dm:7d",
     copyTip: "点击复制",
     copyCountTip: "相同内容已复制 {n} 次",
     jsonTag: "JSON 代码片段",
@@ -815,6 +815,8 @@ export default {
     scanDone: "扫描完成：共 {n} 个文件，新增 {a}，更新 {u}，清理 {r}",
     viewPhotos: "照片",
     viewDups: "重复",
+    layoutGrid: "方格",
+    layoutMasonry: "瀑布流",
     favorites: "收藏",
     tags: "标签",
     addTag: "新标签",

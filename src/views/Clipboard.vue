@@ -9,6 +9,7 @@ import { useConfigStore } from "@/stores/config";
 import { useFavoritesStore } from "@/stores/favorites";
 import { useUiStore } from "@/stores/ui";
 import { fuzzyMatch } from "@/lib/search";
+import { inDateRange, parseQuery } from "@/lib/queryFilter";
 import { FAV_CATEGORIES, buildFavoriteFromUrl } from "@/lib/stash";
 import { autoPullClipboard, pullClipboard, pushClipboard } from "@/composables/useClipboardCloud";
 import { copyImageToClipboard, getClipImageDir } from "@/api/clipboard";
@@ -118,18 +119,40 @@ const typeOptions = computed(() => [
   { value: "image" as TypeFilter, label: t("clipboard.typeImage") },
 ]);
 
-/** 关键字 + 类型双条件过滤（关键字支持拼音全拼/首字母模糊匹配）。 */
+/** 关键字解析（Arke 风格语法：type:/ext:/dm: 过滤词 + 自由词混合）。 */
+const parsedQuery = computed(() => parseQuery(keyword.value));
+
+/** 图片条目的扩展名（text 存文件名）；文本条目无扩展名语义返回空串。 */
+function extOfEntry(entry: ClipEntry): string {
+  if (!isImage(entry)) {
+    return "";
+  }
+  const dot = entry.text.lastIndexOf(".");
+  return dot >= 0 ? entry.text.slice(dot + 1).toLowerCase() : "";
+}
+
+/** 下拉类型 + 语法 type:/ext:/dm: 过滤 + 自由词模糊匹配（逐词 AND）。 */
 const filtered = computed(() => {
-  const k = keyword.value.trim();
+  const q = parsedQuery.value;
   const tp = type.value;
   return store.entries.filter((e) => {
-    if (k) {
-      if (isImage(e) || !fuzzyMatch(e.text, k)) {
+    const kind = classifyEntry(e);
+    if (tp !== "all" && kind !== tp) {
+      return false;
+    }
+    if (q.types.length && !q.types.includes(kind)) {
+      return false;
+    }
+    if (q.exts.length && !q.exts.includes(extOfEntry(e))) {
+      return false;
+    }
+    if (!inDateRange(e.updated_at, q.date)) {
+      return false;
+    }
+    for (const term of q.terms) {
+      if (!fuzzyMatch(e.text, term)) {
         return false;
       }
-    }
-    if (tp !== "all" && classifyEntry(e) !== tp) {
-      return false;
     }
     return true;
   });

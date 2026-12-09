@@ -39,6 +39,12 @@ pub fn get_platform() -> String {
     std::env::consts::OS.to_string()
 }
 
+/// 系统是否处于低电量模式（macOS Low Power Mode）；桌宠据此暂停装饰性动画。
+#[tauri::command]
+pub fn is_low_power_mode() -> bool {
+    deskpet_os::power::is_low_power_mode()
+}
+
 /// 前端调试日志：追加一行带时间戳的文本到 app data 的 debug.log，返回日志文件路径。
 #[tauri::command]
 pub fn debug_log(app: AppHandle, scope: String, message: String) -> Result<String, String> {

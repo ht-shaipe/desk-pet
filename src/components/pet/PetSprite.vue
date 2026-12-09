@@ -6,6 +6,7 @@ import { useConfigStore } from "@/stores/config";
 import { usePomodoroStore } from "@/stores/pomodoro";
 import { usePetDrag } from "@/composables/usePetDrag";
 import { petWrapSize, spriteSize as normalizeSpriteSize } from "@/lib/windowCtl";
+import { isLowPowerMode } from "@/api/system";
 
 const ui = useUiStore();
 const config = useConfigStore();
@@ -18,7 +19,19 @@ const dragHandlers = usePetDrag({
 const rootClass = computed(() => [
   config.windowMoving ? "dragging cursor-grabbing" : "",
   ui.expanded ? "translate-y-4 scale-105 origin-top-left" : "",
+  lowPower.value ? "low-power" : "",
 ]);
+
+/** 系统低电量模式（macOS）：暂停呼吸动画，省电优先（借鉴 Arke 静默空闲纪律）。 */
+const lowPower = ref(false);
+
+async function refreshLowPower() {
+  try {
+    lowPower.value = await isLowPowerMode();
+  } catch {
+    lowPower.value = false;
+  }
+}
 
 const spriteSize = computed(() => normalizeSpriteSize(config.settings.sprite_size));
 
@@ -47,15 +60,21 @@ function tickClock() {
 }
 
 let clockTimer: ReturnType<typeof setInterval> | undefined;
+let lowPowerTimer: ReturnType<typeof setInterval> | undefined;
 
 onMounted(() => {
   tickClock();
   clockTimer = setInterval(tickClock, 1000);
+  void refreshLowPower();
+  lowPowerTimer = setInterval(() => void refreshLowPower(), 60_000);
 });
 
 onUnmounted(() => {
   if (clockTimer !== undefined) {
     clearInterval(clockTimer);
+  }
+  if (lowPowerTimer !== undefined) {
+    clearInterval(lowPowerTimer);
   }
 });
 </script>
@@ -68,7 +87,7 @@ onUnmounted(() => {
     v-bind="dragHandlers"
   >
     <img
-      class="w-12 h-12 shrink-0 object-cover rounded-full shadow-[0_2px_6px_rgba(31,41,55,0.06)] transition-[transform,box-shadow] duration-250 ease-[ease] animate-pet-breathe select-none pointer-events-none [-webkit-user-drag:none] [.pet-wrap:hover_&]:shadow-[0_4px_10px_rgba(31,41,55,0.08)] [.pet-wrap.dragging_&]:animate-none [.pet-wrap.dragging_&]:scale-[0.94]"
+      class="w-12 h-12 shrink-0 object-cover rounded-full shadow-[0_2px_6px_rgba(31,41,55,0.06)] transition-[transform,box-shadow] duration-250 ease-[ease] animate-pet-breathe select-none pointer-events-none [-webkit-user-drag:none] [.pet-wrap:hover_&]:shadow-[0_4px_10px_rgba(31,41,55,0.08)] [.pet-wrap.dragging_&]:animate-none [.pet-wrap.dragging_&]:scale-[0.94] [.pet-wrap.low-power_&]:animate-none"
       :style="{ width: `${spriteSize}px`, height: `${spriteSize}px` }"
       :src="avatarSrc"
       alt="pet"

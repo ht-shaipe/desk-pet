@@ -88,7 +88,7 @@ export default {
     overlayHint: "Click anywhere or press Esc to close",
   },
   clipboard: {
-    searchPh: "Search clipboard",
+    searchPh: "Search; supports type:sql dm:7d",
     copyTip: "Click to copy",
     copyCountTip: "Copied {n} times",
     jsonTag: "JSON snippet",
@@ -816,6 +816,8 @@ export default {
     scanDone: "Scan done: {n} files, {a} added, {u} updated, {r} cleaned",
     viewPhotos: "Photos",
     viewDups: "Duplicates",
+    layoutGrid: "Grid",
+    layoutMasonry: "Masonry",
     favorites: "Favorites",
     tags: "Tags",
     addTag: "New tag",

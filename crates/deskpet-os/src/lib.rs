@@ -18,6 +18,8 @@ pub mod menubar;
 pub mod monitor;
 pub mod pointer;
 pub mod portscan;
+// 低电量模式探测：macOS 用 NSProcessInfo，其余平台恒 false（模块内 cfg 门控）
+pub mod power;
 mod proc;
 // SMC 传感器读取依赖 IOKit C 接口，仅 macOS 编译
 #[cfg(target_os = "macos")]

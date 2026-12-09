@@ -363,6 +363,70 @@ jobs:
           done
           echo "OK Fragment uploaded for $PLATFORM_KEY"
 
+  checksums:
+    # 借鉴 Arke 的发布纪律：每个 release 附逐文件 SHA-256 校验和，供用户核对下载完整性
+    # （README 同时警告过假冒下载站；校验和是用户侧唯一可自助验证的凭据）。
+    # 排除 updater 基础设施产物（fragment-*.json / latest.json）与历史校验和文件自身。
+    needs: [publish, resolve]
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - name: Generate and upload SHA-256 checksums
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v${{ needs.resolve.outputs.version }}"
+          VERSION="${{ needs.resolve.outputs.version }}"
+          REPO="${{ github.repository }}"
+          DIR="$(mktemp -d)"
+
+          n=0
+          until gh release download "$TAG" --repo "$REPO" --dir "$DIR"; do
+            n=$((n+1))
+            if [ "$n" -ge 5 ]; then
+              echo "::error::release 资产下载失败（已重试 $n 次）"
+              exit 1
+            fi
+            sleep 15
+          done
+
+          # 只对用户可下载的产物计算校验和（安装包与压缩包）；
+          # 排除 updater 基础设施产物与签名小文件（.sig 由 tauri 签名体系自校验）
+          CHECKSUM_FILE="checksums-v${VERSION}.txt"
+          : > "$CHECKSUM_FILE"
+          found=0
+          for f in "$DIR"/*; do
+            BASENAME=$(basename "$f")
+            case "$BASENAME" in
+              fragment-*.json|latest.json|checksums-*.txt) continue ;;
+              *.sig) continue ;;
+            esac
+            found=1
+            # sha256sum 输出形如 "<hash>  <name>"，与 GitHub release 页资产名一致
+            (cd "$DIR" && sha256sum "$BASENAME") >> "$CHECKSUM_FILE"
+          done
+          if [ "$found" -ne 1 ]; then
+            echo "::error::无可计算校验和的 release 资产"
+            exit 1
+          fi
+
+          echo "=== checksums ==="
+          cat "$CHECKSUM_FILE"
+
+          n=0
+          until gh release upload "$TAG" "$CHECKSUM_FILE" --clobber --repo "$REPO"; do
+            n=$((n+1))
+            if [ "$n" -ge 5 ]; then
+              echo "::error::checksums 上传失败（已重试 $n 次）"
+              exit 1
+            fi
+            echo "::warning::checksums 上传失败（第 $n/5 次），15s 后重试"
+            sleep 15
+          done
+          echo "OK Checksums uploaded"
+
   merge-manifest:
     # 必须显式列出 resolve：GitHub 只把直接依赖的 job 的 outputs 暴露给 needs 上下文，
     # 仅写 needs: publish 时 needs.resolve.outputs.version 为空（曾导致 TAG="v" 下载 0 个 fragment）

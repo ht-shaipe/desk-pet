@@ -3,6 +3,9 @@ import { invoke } from "@tauri-apps/api/core";
 export const quickAction = (action: string) => invoke<void>("quick_action", { action });
 export const getPlatform = () => invoke<string>("get_platform");
 
+/** 系统是否处于低电量模式（macOS Low Power Mode）；桌宠据此暂停装饰性动画。 */
+export const isLowPowerMode = () => invoke<boolean>("is_low_power_mode");
+
 /** 系统开关状态项：dark（深浅模式）| mute（静音）| monitorbar（悬浮监控条）| keep-awake（保持唤醒）。 */
 export type SystemStateName = "dark" | "mute" | "monitorbar" | "keep-awake";
 
