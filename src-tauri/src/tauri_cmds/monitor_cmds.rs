@@ -233,11 +233,14 @@ pub async fn app_terminate(app: AppHandle, bundle: String) -> Result<bool, Strin
     .map_err(|err| err.to_string())?
 }
 
-/// 切换菜单栏状态浮层：已打开则关闭，未打开则在芯片下方弹出。
+/// 切换菜单栏状态浮层：可见则隐藏；已存在（隐藏态）则按当前芯片位置重定位并
+/// 即时显示（webview 常驻，无重载不闪白）；不存在才创建。
 #[tauri::command]
 pub async fn status_popover_toggle(app: AppHandle) -> Result<(), String> {
-    if let Some(window) = app.get_webview_window(STATUS_POPOVER_LABEL) {
-        let _ = window.close();
+    if let Some(window) = app.get_webview_window(STATUS_POPOVER_LABEL)
+        && window.is_visible().unwrap_or(false)
+    {
+        let _ = window.hide();
         return Ok(());
     }
     // 同一次点击里「失焦关闭」刚发生：不再重新打开
@@ -247,22 +250,83 @@ pub async fn status_popover_toggle(app: AppHandle) -> Result<(), String> {
     {
         return Ok(());
     }
+    if app.get_webview_window(STATUS_POPOVER_LABEL).is_some() {
+        reposition_status_popover(&app);
+        return Ok(());
+    }
     open_status_popover(&app).await
 }
 
 /// 前端主动关闭浮层（失焦 / Esc）：记录时间戳，避免紧接着的芯片点击又把它打开。
+/// 窗口常驻复用（同快捷搜索窗模式），只隐藏不销毁——重显无 webview 重载，
+/// 不闪白底也不卡顿。
 #[tauri::command]
 pub async fn status_popover_close(app: AppHandle) -> Result<(), String> {
     if let Ok(mut slot) = LAST_BLUR_CLOSE.lock() {
         *slot = Some(Instant::now());
     }
     if let Some(window) = app.get_webview_window(STATUS_POPOVER_LABEL) {
-        let _ = window.close();
+        let _ = window.hide();
     }
     Ok(())
 }
 
-/// 创建并定位状态浮层：居中挂在菜单栏芯片正下方。
+/// 芯片正下方的浮层原点：x 居中芯片并钳位到芯片所在屏（多屏下主屏宽度会跨屏
+/// 钳位，副屏点击浮层被拉到主屏 → 视觉上「点不开」）；y 紧贴芯片下沿。
+/// 必须在主线程调用（item_frame 的 AppKit 约束）。
+fn popover_origin(app: &AppHandle, frame: (f64, f64, f64, f64)) -> (f64, f64) {
+    let (x, y, width, height) = frame;
+    // 芯片中心（全局逻辑坐标，x 与 Tauri/tao 的 top-left 原点空间一致）
+    let chip_center_x = x + width / 2.0;
+    let mut px = chip_center_x - STATUS_POPOVER_WIDTH / 2.0;
+    let py = y + height + 4.0;
+    // 按 x 落区找芯片所在屏，找不到回退主屏
+    let monitor = app
+        .available_monitors()
+        .ok()
+        .and_then(|monitors| {
+            monitors
+                .iter()
+                .find(|m| {
+                    let scale = m.scale_factor();
+                    let mx = f64::from(m.position().x) / scale;
+                    let mw = f64::from(m.size().width) / scale;
+                    chip_center_x >= mx && chip_center_x < mx + mw
+                })
+                .cloned()
+        })
+        .or_else(|| app.primary_monitor().ok().flatten());
+    if let Some(monitor) = monitor {
+        let scale = monitor.scale_factor();
+        let mx = f64::from(monitor.position().x) / scale;
+        let screen_w = f64::from(monitor.size().width) / scale;
+        let left = mx + 8.0;
+        let right = (mx + screen_w - STATUS_POPOVER_WIDTH - 8.0).max(left);
+        px = px.clamp(left, right);
+    }
+    (px.round(), py.round())
+}
+
+/// 常驻窗口重显：按当前芯片 frame 重定位（芯片可能已随活跃屏切换）后显示并
+/// 聚焦，同时广播 `statuspop://shown` 供前端刷新数据/外观（隐藏期间可能已变）。
+fn reposition_status_popover(app: &AppHandle) {
+    let app_show = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let frame = deskpet_os::menubar::item_frame();
+        let Some(window) = app_show.get_webview_window(STATUS_POPOVER_LABEL) else {
+            return;
+        };
+        if let Some(frame) = frame {
+            let (px, py) = popover_origin(&app_show, frame);
+            let _ = window.set_position(tauri::LogicalPosition::new(px, py));
+        }
+        let _ = window.show();
+        let _ = window.set_focus();
+    });
+    let _ = app.emit_to(STATUS_POPOVER_LABEL, "statuspop://shown", ());
+}
+
+/// 首次创建状态浮层窗口（建后隐藏，显示时机交前端）。
 async fn open_status_popover(app: &AppHandle) -> Result<(), String> {
     let (tx, rx) = tokio::sync::oneshot::channel();
     let app_for_window = app.clone();
@@ -290,15 +354,9 @@ async fn open_status_popover(app: &AppHandle) -> Result<(), String> {
         .build()
         .is_ok();
         if let Some(window) = app_for_window.get_webview_window(STATUS_POPOVER_LABEL) {
-            if let Some((x, y, width, height)) = frame {
-                let mut px = x + width / 2.0 - STATUS_POPOVER_WIDTH / 2.0;
-                let py = y + height + 4.0;
-                if let Ok(Some(monitor)) = app_for_window.primary_monitor() {
-                    let scale = monitor.scale_factor();
-                    let screen_w = f64::from(monitor.size().width) / scale;
-                    px = px.clamp(8.0, (screen_w - STATUS_POPOVER_WIDTH - 8.0).max(8.0));
-                }
-                let _ = window.set_position(tauri::LogicalPosition::new(px.round(), py.round()));
+            if let Some(frame) = frame {
+                let (px, py) = popover_origin(&app_for_window, frame);
+                let _ = window.set_position(tauri::LogicalPosition::new(px, py));
             }
             #[cfg(target_os = "macos")]
             if let Ok(ns_window) = window.ns_window() {
@@ -307,16 +365,32 @@ async fn open_status_popover(app: &AppHandle) -> Result<(), String> {
                     deskpet_os::window::round_window(ns_window, 18.0);
                 }
             }
-            let _ = window.show();
-            let _ = window.set_focus();
+            // 不在此处 show：新建 webview 尚未加载页面/应用主题，立即显示会闪一帧
+            // 默认底色；显示时机交前端（外观同步 + 首帧绘制完成后自行 show，见
+            // StatusPopoverApp.vue onMounted）。仅首次创建走此路径，之后 hide/show 复用。
         }
         let _ = tx.send(created);
     })
     .map_err(|err| err.to_string())?;
     let created = rx.await.map_err(|err| err.to_string())?;
-    if created {
-        Ok(())
-    } else {
-        Err("状态浮层创建失败".to_string())
+    if !created {
+        return Err("状态浮层创建失败".to_string());
     }
+    // 兜底：webview 加载异常导致前端未能 show 时，1.2s 后强制显示，
+    // 避免「点击无反应」（窗口存在但不可见，再次点击反而会走隐藏分支）。
+    // 取 1.2s 是为避开正常加载窗口（约几百毫秒），不与前端 show 抢先。
+    let app_fallback = app.clone();
+    let app_probe = app_fallback.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(1200)).await;
+        let _ = app_probe.run_on_main_thread(move || {
+            if let Some(window) = app_fallback.get_webview_window(STATUS_POPOVER_LABEL)
+                && !window.is_visible().unwrap_or(true)
+            {
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+        });
+    });
+    Ok(())
 }

@@ -15,6 +15,7 @@ import {
   Top,
 } from "@element-plus/icons-vue";
 import { convertFileSrc } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getAppIconPath } from "@/api/launcher";
 import { monitorSample } from "@/api/monitor";
@@ -49,6 +50,7 @@ const netHistory = ref<Array<{ down: number; up: number }>>([]);
 const iconCache = new Map<string, string | null>();
 let pollTimer: ReturnType<typeof setInterval> | undefined;
 let unlistenFocus: (() => void) | undefined;
+let unlistenShown: (() => void) | undefined;
 let closing = false;
 let mountedAt = 0;
 
@@ -344,6 +346,10 @@ async function closeSelf() {
     } catch {
       // 窗口可能已销毁
     }
+  } finally {
+    // 窗口常驻复用（后端只 hide 不销毁），标志必须复位，
+    // 否则第二次失焦关闭会被直接吞掉
+    closing = false;
   }
 }
 
@@ -487,8 +493,6 @@ function onKeydown(event: KeyboardEvent) {
 
 onMounted(async () => {
   mountedAt = Date.now();
-  // 主题/主题色/语言跟随应用设置（light/dark/auto），auto 跟随系统
-  void syncAppearance();
   darkMedia.addEventListener("change", onMediaChange);
   window.addEventListener("keydown", onKeydown);
   try {
@@ -503,6 +507,16 @@ onMounted(async () => {
   }
   void refreshAll();
   void loadSystemStates();
+  // 常驻窗口被后端重新 show 时广播此事件：隐藏期间主题/数据可能已变，
+  // 重显时重新同步外观并立即拉取一轮（定时器虽在后台持续，这里保证可见即刻新鲜）
+  try {
+    unlistenShown = await listen("statuspop://shown", () => {
+      void syncAppearance();
+      void refreshAll();
+    });
+  } catch {
+    unlistenShown = undefined;
+  }
   // 两个 tab 都持续采样（系统页指标/趋势图需要），应用列表仅清理页消费
   pollTimer = setInterval(() => {
     void refreshSample();
@@ -510,6 +524,18 @@ onMounted(async () => {
       void refreshApps();
     }
   }, 3000);
+  // 首次创建（此后窗口常驻，后端 hide/show 复用，不再走这里）：后端建为不可见，
+  // 这里等外观同步 + 首帧绘制完成后才 show，避免新建 WKWebView 首帧未应用
+  // 透明/主题时闪一下默认底色。
+  // 双层 requestAnimationFrame 确保至少一帧已提交；show 失败由后端 1.2s 兜底。
+  await syncAppearance();
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      void win.show().then(() => win.setFocus()).catch(() => {
+        // 显示失败（窗口已被关等）忽略：后端兜底会再试
+      });
+    });
+  });
 });
 
 // 切到系统页时刷新开关状态（外部可能改过：托盘开关监控条、系统设置切外观等）
@@ -526,6 +552,7 @@ onBeforeUnmount(() => {
   }
   darkMedia.removeEventListener("change", onMediaChange);
   unlistenFocus?.();
+  unlistenShown?.();
   window.removeEventListener("keydown", onKeydown);
 });
 </script>
