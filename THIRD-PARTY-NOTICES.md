@@ -1,6 +1,6 @@
 # Third-Party Notices / 第三方开源许可声明
 
-本文件由 `npm run licenses:generate` 依据当前锁文件自动生成（2026-12-04）。
+本文件由 `npm run licenses:generate` 依据当前锁文件自动生成（2026-12-09）。
 Desk Pet 使用了下列开源软件组件，其著作权归各自作者所有，并按对应许可证条款授权。
 各组件的完整许可文本见其源码仓库。
 

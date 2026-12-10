@@ -134,6 +134,8 @@ export interface AppSettings {
   locale: string | null;
   theme?: ThemeMode | null;
   sprite_size?: number | null;
+  /** 面板界面缩放（百分比 80-150），缺省 100 */
+  ui_scale?: number | null;
   accent_color?: string | null;
   auth_token?: string | null;
   auth_user?: string | null;

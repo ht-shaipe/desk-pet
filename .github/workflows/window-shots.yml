@@ -1,0 +1,73 @@
+name: Window Shots
+
+# 发版窗口截图（借鉴 Arke window-shots.yml）：构建应用后以 CI 截图模式运行，
+# 应用自行截取全部自有窗口（自有窗口免屏幕录制权限），PNG 上传为 artifact，
+# 可用于 release notes 配图或跨版本 UI 走查对照。手动触发。
+
+on:
+  workflow_dispatch:
+
+jobs:
+  shots:
+    runs-on: macos-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        # v4.2.2，钉到 commit SHA（与 release.yml 一致）
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 20
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca
+        with:
+          toolchain: stable
+
+      - name: Rust cache
+        # 只读：缓存由 cache.yml 在 main 上产出
+        uses: Swatinem/rust-cache@8cbdedb5103daa674dcf46d3590fe06a76645684
+        with:
+          workspaces: '. -> target'
+          shared-key: shots-aarch64
+          save-if: false
+
+      - name: Install frontend deps
+        run: npm install
+
+      - name: Build frontend
+        # dist 由 generate_context! 编译期内嵌，先出前端产物再编 Rust 二进制
+        run: npm run build
+
+      - name: Build app binary
+        run: cargo build --release -p desk-pet
+
+      - name: Run and capture windows
+        env:
+          DESKPET_CI_SHOTS: ${{ github.workspace }}/shots
+        run: |
+          mkdir -p shots
+          ./src-tauri/target/release/desk-pet &
+          APP_PID=$!
+          # 应用内部 12s 截图后自行退出；这里兜底等它退（最长 60s）
+          for _ in $(seq 1 60); do
+            if ! kill -0 "$APP_PID" 2>/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          # 仍在运行（截图流程异常）则强制结束，上传已有的部分截图
+          kill "$APP_PID" 2>/dev/null || true
+          echo "captured files:"
+          ls -la shots || true
+
+      - name: Upload screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: window-shots
+          path: shots/*.png
+          if-no-files-found: warn
+          retention-days: 14

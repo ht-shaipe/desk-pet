@@ -16,6 +16,9 @@ pub mod lsof;
 // AppKit 状态项绘制仅在 macOS 编译（模块内 cfg 门控）
 pub mod menubar;
 pub mod monitor;
+// 计量网络探测：macOS 用 Network framework C API 常驻 nw_path_monitor，
+// 其余平台恒 None（模块内 cfg 门控）
+pub mod network;
 pub mod pointer;
 pub mod portscan;
 // 低电量模式探测：macOS 用 NSProcessInfo，其余平台恒 false（模块内 cfg 门控）
@@ -25,6 +28,8 @@ mod proc;
 #[cfg(target_os = "macos")]
 pub mod smc;
 pub mod template;
+// 线程 QoS 降档：后台重活（索引/扫描/缩略图）不与交互线程抢资源
+pub mod thread_qos;
 pub mod watermark;
 #[cfg(target_os = "macos")]
 pub mod window;

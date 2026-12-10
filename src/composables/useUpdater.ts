@@ -62,7 +62,31 @@ async function checkForUpdate(_silent = false): Promise<boolean> {
   }
 }
 
-/** 下载并安装更新，实时更新进度；下载中/已就绪时重复调用直接返回，避免并发下载。 */
+/** 计量网络守卫（借鉴 Arke「计量网络从不下载更新」）：热点/共享网络先确认再下载。
+ * 探测不可用（null，非 macOS 或尚未收到路径回调）按不计量放行。
+ * 返回 true 表示可以继续下载；用户取消或出错返回 false。 */
+async function confirmIfMetered(): Promise<boolean> {
+  try {
+    const { networkIsExpensive } = await import("@/api/system");
+    const expensive = await networkIsExpensive();
+    if (expensive !== true) {
+      return true;
+    }
+    const { ElMessageBox } = await import("element-plus");
+    await ElMessageBox.confirm(
+      "当前在计量网络（热点 / 网络共享），下载更新可能消耗较多流量，仍要继续吗？",
+      "计量网络",
+      { confirmButtonText: "仍要下载", cancelButtonText: "取消", type: "warning" }
+    );
+    return true;
+  } catch {
+    // 用户取消（或探测/弹窗失败按保守处理：不下载）
+    return false;
+  }
+}
+
+/** 下载更新（不安装），实时更新进度；下载中/已就绪时重复调用直接返回，避免并发下载。
+ * 下载与安装分离（借鉴 Arke：静默下载，重启时才安装）——安装动作移入 relaunchApp。 */
 async function downloadAndInstall(): Promise<void> {
   if (status.value === "downloading" || status.value === "ready") {
     return;
@@ -72,12 +96,15 @@ async function downloadAndInstall(): Promise<void> {
     errorMsg.value = "没有可用的更新";
     return;
   }
+  if (!(await confirmIfMetered())) {
+    return;
+  }
   status.value = "downloading";
   downloadProgress.value = 0;
   try {
     let total = 0;
     let downloaded = 0;
-    await update.downloadAndInstall((event) => {
+    await update.download((event) => {
       switch (event.event) {
         case "Started":
           total = event.data.contentLength ?? 0;
@@ -100,8 +127,14 @@ async function downloadAndInstall(): Promise<void> {
   }
 }
 
-/** 重启应用以完成更新安装 */
+/** 重启应用以完成更新安装：先应用已下载的更新（本窗口上下文内），再重启。 */
 async function relaunchApp(): Promise<void> {
+  // 下载与安装分离后，安装推迟到重启这一刻：ready 之后的重启按钮统一走这里
+  try {
+    await update?.install();
+  } catch {
+    // 未下载过更新（如手动重启）或安装失败：直接按原样重启
+  }
   const { relaunch } = await import("@tauri-apps/plugin-process");
   await relaunch();
 }

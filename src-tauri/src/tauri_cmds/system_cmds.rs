@@ -45,6 +45,23 @@ pub fn is_low_power_mode() -> bool {
     deskpet_os::power::is_low_power_mode()
 }
 
+/// 当前网络是否计量（热点/网络共享）：更新下载前的流量守卫。
+/// `null` = 未知（未探测到/非 macOS），前端按不计量处理。
+#[tauri::command]
+pub fn network_is_expensive() -> Option<bool> {
+    deskpet_os::network::is_network_expensive()
+}
+
+/// CI 窗口截图模式（window-shots workflow）：读取 DESKPET_CI_SHOTS 环境变量。
+/// 返回截图输出目录；非 CI 场景返回 null，前端据此跳过演示开窗逻辑。
+#[tauri::command]
+pub fn ci_shots_dir() -> Option<String> {
+    std::env::var("DESKPET_CI_SHOTS")
+        .ok()
+        .map(|dir| dir.trim().to_string())
+        .filter(|dir| !dir.is_empty())
+}
+
 /// 前端调试日志：追加一行带时间戳的文本到 app data 的 debug.log，返回日志文件路径。
 #[tauri::command]
 pub fn debug_log(app: AppHandle, scope: String, message: String) -> Result<String, String> {

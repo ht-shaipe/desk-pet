@@ -34,6 +34,19 @@ function clampSpriteSize(value: number | null | undefined): number {
   return Math.min(96, Math.max(32, Math.round(value)));
 }
 
+/** 归一化面板界面缩放：钳制到 80-150（百分比），非法回退 100。 */
+function clampUiScale(value: number | null | undefined): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    return 100;
+  }
+  return Math.min(150, Math.max(80, Math.round(value)));
+}
+
+/** 把当前界面缩放写入 :root CSS 变量，供 body 直挂的 EP 浮层（下拉等）跟随缩放。 */
+function applyUiZoom(scale: number) {
+  document.documentElement.style.setProperty("--dp-ui-zoom", String(scale / 100));
+}
+
 /** 校验主题色格式（#rgb / #rrggbb），非法返回 null。 */
 function normalizeAccentColor(value: string | null | undefined): string | null {
   if (typeof value !== "string") {
@@ -155,6 +168,7 @@ export const useConfigStore = defineStore("config", () => {
     locale: null,
     theme: "auto",
     sprite_size: 48,
+    ui_scale: 100,
     accent_color: null,
     app_name: DEFAULT_APP_NAME,
     pet_clock: true,
@@ -232,6 +246,14 @@ export const useConfigStore = defineStore("config", () => {
   /** 调整精灵图标大小：更新设置并持久化。 */
   async function setSpriteSize(value: number) {
     settings.value.sprite_size = clampSpriteSize(value);
+    schedulePersist();
+  }
+
+  /** 调整面板界面缩放（80-150）：更新 CSS 变量并持久化。 */
+  async function setUiScale(value: number) {
+    const scale = clampUiScale(value);
+    settings.value.ui_scale = scale;
+    applyUiZoom(scale);
     schedulePersist();
   }
 
@@ -547,6 +569,7 @@ export const useConfigStore = defineStore("config", () => {
       locale,
       theme,
       sprite_size: clampSpriteSize(s.sprite_size),
+      ui_scale: clampUiScale(s.ui_scale),
       accent_color: normalizeAccentColor(s.accent_color),
       auth_token: s.auth_token ?? null,
       auth_user: s.auth_user ?? null,
@@ -581,6 +604,7 @@ export const useConfigStore = defineStore("config", () => {
     setAppLocale(locale);
     applyTheme(theme);
     applyAccentColor(settings.value.accent_color);
+    applyUiZoom(settings.value.ui_scale ?? 100);
     // 启动时同步一次语言，托盘菜单跟随系统语言/用户设置
     await emit("i18n://locale-changed", locale);
     await initWindowPosition(
@@ -627,6 +651,7 @@ export const useConfigStore = defineStore("config", () => {
     setLocale,
     setTheme,
     setSpriteSize,
+    setUiScale,
     setAccentColor,
     setAppName,
     setAuth,

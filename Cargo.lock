@@ -1539,6 +1539,7 @@ dependencies = [
  "arboard",
  "base64 0.22.1",
  "blake3",
+ "block2",
  "color_quant",
  "cookie_store",
  "core-graphics",

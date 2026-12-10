@@ -48,3 +48,215 @@ pub unsafe fn round_window(ns_window: *mut std::ffi::c_void, radius_points: f64)
     let _: () = msg_send![layer, setCornerRadius: radius_points];
     let _: () = msg_send![layer, setMasksToBounds: true];
 }
+
+/// CI 窗口截图（借鉴 Arke window-shots：发版自动截各窗口图）。
+///
+/// 把当前进程所有在屏窗口逐个截成 PNG 写入 `dir`，返回写入的文件路径。
+/// 只截自有窗口——macOS 免屏幕录制权限（TCC 只管截其他进程的窗口内容）。
+/// 供 window-shots workflow 用 `DESKPET_CI_SHOTS` 环境变量触发，非 CI 场景无副作用。
+pub fn capture_own_windows(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+    capture::capture_own_windows(dir)
+}
+
+mod capture {
+    use core_graphics::geometry::CGRect;
+    use std::ffi::c_void;
+    use std::path::{Path, PathBuf};
+
+    type CFArrayRef = *const c_void;
+    type CFDictionaryRef = *const c_void;
+    type CFNumberRef = *const c_void;
+    type CFStringRef = *const c_void;
+    type CFURLRef = *const c_void;
+    type CFTypeRef = *const c_void;
+    type CGImageRef = *const c_void;
+
+    /// kCGWindowListOptionOnScreenOnly
+    const OPTION_ON_SCREEN_ONLY: u32 = 1 << 0;
+    /// kCGWindowListOptionIncludingWindow
+    const OPTION_INCLUDING_WINDOW: u32 = 1 << 3;
+    /// kCGWindowImageDefault
+    const IMAGE_OPTION_DEFAULT: u32 = 0;
+    /// kCFStringEncodingUTF8
+    const CF_ENCODING_UTF8: u32 = 0x0800_0100;
+    /// kCFURLPOSIXPathStyle
+    const CF_URL_POSIX_PATH_STYLE: isize = 0;
+    /// kCFNumberSInt32Type
+    const CF_NUMBER_SINT32: isize = 3;
+
+    unsafe extern "C" {
+        // CoreGraphics
+        static kCGWindowNumber: CFStringRef;
+        static kCGWindowOwnerPID: CFStringRef;
+        static kCGWindowBounds: CFStringRef;
+        fn CGWindowListCopyWindowInfo(option: u32, relative_to_window: u32) -> CFArrayRef;
+        fn CGRectMakeWithDictionaryRepresentation(dict: CFDictionaryRef, rect: *mut CGRect)
+        -> bool;
+        fn CGWindowListCreateImage(
+            screen_bounds: CGRect,
+            list_option: u32,
+            window_id: u32,
+            image_option: u32,
+        ) -> CGImageRef;
+        // CoreFoundation
+        fn CFRelease(obj: CFTypeRef);
+        fn CFArrayGetCount(array: CFArrayRef) -> isize;
+        fn CFArrayGetValueAtIndex(array: CFArrayRef, idx: isize) -> CFTypeRef;
+        fn CFDictionaryGetValue(dict: CFDictionaryRef, key: CFStringRef) -> CFTypeRef;
+        fn CFNumberGetValue(number: CFNumberRef, the_type: isize, value_ptr: *mut c_void) -> bool;
+        fn CFStringCreateWithCString(
+            alloc: CFTypeRef,
+            c_str: *const u8,
+            encoding: u32,
+        ) -> CFStringRef;
+        fn CFURLCreateWithFileSystemPath(
+            alloc: CFTypeRef,
+            file_path: CFStringRef,
+            path_style: isize,
+            is_directory: bool,
+        ) -> CFURLRef;
+    }
+
+    // ImageIO（独立 framework，单独 extern 块挂 link 属性）
+    #[link(name = "ImageIO", kind = "framework")]
+    unsafe extern "C" {
+        fn CGImageDestinationCreateWithURL(
+            url: CFURLRef,
+            type_id: CFStringRef,
+            count: isize,
+            options: CFDictionaryRef,
+        ) -> CFTypeRef;
+        fn CGImageDestinationAddImage(
+            dest: CFTypeRef,
+            image: CGImageRef,
+            properties: CFDictionaryRef,
+        ) -> bool;
+        fn CGImageDestinationFinalize(dest: CFTypeRef) -> bool;
+    }
+
+    /// 从窗口信息字典里读 i32（窗口号 / PID）。
+    ///
+    /// # Safety
+    /// `dict` 必须是 CGWindowListCopyWindowInfo 返回数组里的有效窗口信息字典。
+    unsafe fn dict_i32(dict: CFDictionaryRef, key: CFStringRef) -> Option<i32> {
+        unsafe {
+            let value = CFDictionaryGetValue(dict, key);
+            if value.is_null() {
+                return None;
+            }
+            let mut out: i32 = 0;
+            if CFNumberGetValue(
+                value as CFNumberRef,
+                CF_NUMBER_SINT32,
+                &mut out as *mut i32 as *mut c_void,
+            ) {
+                Some(out)
+            } else {
+                None
+            }
+        }
+    }
+
+    /// 把单个窗口截成 `dir/cgwindow-<id>.png`。
+    fn write_window_png(dir: &Path, window_id: u32, bounds: CGRect) -> Option<PathBuf> {
+        // SAFETY: bounds 来自系统返回的窗口信息字典；各 CF 对象 +1 引用按位释放，
+        // 任何一步失败都不泄漏（未写入的临时文件留待 workflow 上传时忽略）。
+        unsafe {
+            let image = CGWindowListCreateImage(
+                bounds,
+                OPTION_INCLUDING_WINDOW | OPTION_ON_SCREEN_ONLY,
+                window_id,
+                IMAGE_OPTION_DEFAULT,
+            );
+            if image.is_null() {
+                return None;
+            }
+            let path = dir.join(format!("cgwindow-{window_id}.png"));
+            let Some(c_path) = path.to_str() else {
+                CFRelease(image);
+                return None;
+            };
+            let cf_path =
+                CFStringCreateWithCString(std::ptr::null(), c_path.as_ptr(), CF_ENCODING_UTF8);
+            let cf_url = CFURLCreateWithFileSystemPath(
+                std::ptr::null(),
+                cf_path,
+                CF_URL_POSIX_PATH_STYLE,
+                false,
+            );
+            // CGImageDestination 的 type 参数直接吃 UTI 字符串（"public.png"），
+            // 无需 UTType 对象（legacy UTTypeCreateFromIdentifier 已从 macOS 26 SDK 移除）
+            let png_uti = CFStringCreateWithCString(
+                std::ptr::null(),
+                c"public.png".as_ptr() as *const u8,
+                CF_ENCODING_UTF8,
+            );
+            let dest = if png_uti.is_null() || cf_url.is_null() {
+                std::ptr::null()
+            } else {
+                CGImageDestinationCreateWithURL(cf_url, png_uti, 1, std::ptr::null())
+            };
+            let written = !dest.is_null()
+                && CGImageDestinationAddImage(dest, image, std::ptr::null())
+                && CGImageDestinationFinalize(dest);
+            if !dest.is_null() {
+                CFRelease(dest);
+            }
+            if !png_uti.is_null() {
+                CFRelease(png_uti);
+            }
+            if !cf_url.is_null() {
+                CFRelease(cf_url);
+            }
+            if !cf_path.is_null() {
+                CFRelease(cf_path);
+            }
+            CFRelease(image);
+            if written { Some(path) } else { None }
+        }
+    }
+
+    pub fn capture_own_windows(dir: &Path) -> Vec<PathBuf> {
+        let pid = std::process::id() as i32;
+        let mut saved = Vec::new();
+        // SAFETY: 窗口列表为系统拷贝（+1 引用，用毕释放）；逐项只读字典标量，
+        // 截图与写盘均为自有窗口，不受 TCC 屏幕录制限制。
+        unsafe {
+            let list = CGWindowListCopyWindowInfo(OPTION_ON_SCREEN_ONLY, 0);
+            if list.is_null() {
+                return saved;
+            }
+            let count = CFArrayGetCount(list);
+            for idx in 0..count {
+                let info = CFArrayGetValueAtIndex(list, idx) as CFDictionaryRef;
+                if info.is_null() {
+                    continue;
+                }
+                let owner = dict_i32(info, kCGWindowOwnerPID);
+                if owner != Some(pid) {
+                    continue;
+                }
+                let Some(window_id) = dict_i32(info, kCGWindowNumber) else {
+                    continue;
+                };
+                let bounds_dict = CFDictionaryGetValue(info, kCGWindowBounds) as CFDictionaryRef;
+                let mut bounds = CGRect::new(
+                    &core_graphics::geometry::CGPoint::new(0.0, 0.0),
+                    &core_graphics::geometry::CGSize::new(0.0, 0.0),
+                );
+                if bounds_dict.is_null()
+                    || !CGRectMakeWithDictionaryRepresentation(bounds_dict, &mut bounds)
+                    || bounds.size.width < 8.0
+                    || bounds.size.height < 8.0
+                {
+                    continue;
+                }
+                if let Some(path) = write_window_png(dir, window_id as u32, bounds) {
+                    saved.push(path);
+                }
+            }
+            CFRelease(list);
+        }
+        saved
+    }
+}

@@ -510,6 +510,20 @@ function onKeydown(e: KeyboardEvent) {
     void compPaste();
     return;
   }
+  // 空格快速预览（Arke Quick Look 式）：照片网格中悬停的条目上按空格直接进查看器。
+  // 输入框内空格照常输入；仅普通空格（无修饰键）触发。
+  if (!viewer.open && e.key === " " && !e.metaKey && !e.ctrlKey && !e.altKey) {
+    const target = e.target as HTMLElement | null;
+    if (target?.closest("input, textarea, [contenteditable]")) {
+      return;
+    }
+    const hovered = hoveredPhoto ? items.value.find((i) => i.id === hoveredPhoto?.id) : undefined;
+    if (hovered) {
+      e.preventDefault();
+      openViewer(hovered);
+    }
+    return;
+  }
   if (!viewer.open) {
     return;
   }
@@ -537,6 +551,12 @@ function onWheel(e: WheelEvent) {
 
 let panning = false;
 let panStart = { x: 0, y: 0, tx: 0, ty: 0 };
+/** 当前悬停的照片（空格快速预览用；只在事件处理器里读，无需响应式）。 */
+let hoveredPhoto: ImageItemInfo | null = null;
+
+function onPhotoHover(item: ImageItemInfo) {
+  hoveredPhoto = item;
+}
 
 function onPanStart(e: PointerEvent) {
   if (viewer.scale <= 1) {
@@ -1575,6 +1595,7 @@ async function deleteSelectedPhotos() {
                     selectMode && selectedIds.has(it.id) ? 'border-dp-accent' : 'border-dp-card-border',
                     photoLayout === 'grid' ? 'aspect-square' : 'mb-1.5 w-full break-inside-avoid',
                   ]"
+                  @mouseenter="onPhotoHover(it)"
                   @click="selectMode ? toggleSelect(it) : openViewer(it)"
                 >
                   <img

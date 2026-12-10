@@ -54,6 +54,8 @@ pub fn run() {
             tauri_cmds::system_cmds::quick_action,
             tauri_cmds::system_cmds::get_platform,
             tauri_cmds::system_cmds::is_low_power_mode,
+            tauri_cmds::system_cmds::network_is_expensive,
+            tauri_cmds::system_cmds::ci_shots_dir,
             tauri_cmds::system_cmds::set_show_dock,
             tauri_cmds::system_cmds::debug_log,
             tauri_cmds::pointer_cmds::pointer_state,
@@ -199,6 +201,34 @@ pub fn run() {
             let dir = paths::data_dir(handle)?;
             let store = deskpet_store::Store::open(&dir)?;
             handle.manage(state::AppState::new(store));
+
+            // 预热计量网络监听：让更新下载前的流量守卫查询时缓存已就绪
+            deskpet_os::network::start_path_monitor();
+
+            // CI 窗口截图（借鉴 Arke window-shots）：设置 DESKPET_CI_SHOTS=<dir> 后，
+            // 前端演示态打开面板与各独立窗口，12s 后这里截全部自有窗口并退出
+            #[cfg(target_os = "macos")]
+            if let Ok(dir) = std::env::var("DESKPET_CI_SHOTS")
+                && !dir.trim().is_empty()
+            {
+                let shot_handle = handle.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_secs(12));
+                    let dir = std::path::PathBuf::from(dir.trim());
+                    if let Err(err) = std::fs::create_dir_all(&dir) {
+                        eprintln!("[ci-shots] create dir failed: {err}");
+                        shot_handle.exit(1);
+                        return;
+                    }
+                    let shots = deskpet_os::window::capture_own_windows(&dir);
+                    eprintln!(
+                        "[ci-shots] captured {} windows -> {}",
+                        shots.len(),
+                        dir.display()
+                    );
+                    shot_handle.exit(0);
+                });
+            }
 
             // 窗口最外层圆角：卡片 CSS 阴影延伸进透明边距后被方形窗口边界硬裁，
             // 底部露出直角半透明带（阴影向下偏移，底边最明显）。把窗口内容层裁成

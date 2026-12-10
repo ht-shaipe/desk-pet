@@ -211,7 +211,11 @@ pub fn auto_reconcile_if_enabled(app: &AppHandle) {
         return;
     }
     let app = app.clone();
-    std::thread::spawn(move || run_backfill(&app, &config));
+    std::thread::spawn(move || {
+        // 后台向量化是重活：降 utility 档，不与交互线程抢资源
+        let _ = deskpet_os::thread_qos::set_utility();
+        run_backfill(&app, &config)
+    });
 }
 
 /* ---------------- 命令 ---------------- */
@@ -292,6 +296,8 @@ pub fn embed_local_download_start(app: AppHandle) -> Result<DownloadStartDto, St
         *guard = Some(Arc::new(AtomicBool::new(false)));
     }
     std::thread::spawn(move || {
+        // 模型下载为后台任务：降 utility 档
+        let _ = deskpet_os::thread_qos::set_utility();
         // 立即广播首帧（下载中，0 进度）：UI 即时反馈，不等 HEAD 探测
         let _ = app.emit(
             "embed://download-progress",
@@ -390,7 +396,11 @@ pub fn embed_backfill_start(app: AppHandle) -> Result<(), String> {
         return Ok(()); // 已在进行中
     }
     let app = app.clone();
-    std::thread::spawn(move || run_backfill(&app, &config));
+    std::thread::spawn(move || {
+        // 后台向量化是重活：降 utility 档，不与交互线程抢资源
+        let _ = deskpet_os::thread_qos::set_utility();
+        run_backfill(&app, &config)
+    });
     Ok(())
 }
 
@@ -431,6 +441,8 @@ pub async fn embed_search(
 /// 只读已有向量，不发起任何嵌入请求（避免启动即意外联网）。
 pub fn startup_prewarm(app: AppHandle) {
     std::thread::spawn(move || {
+        // 预热含整库向量重建（重 IO）：降 utility 档
+        let _ = deskpet_os::thread_qos::set_utility();
         let Ok(config) = current_config(&app) else {
             return;
         };

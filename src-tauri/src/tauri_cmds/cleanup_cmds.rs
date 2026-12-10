@@ -428,6 +428,8 @@ pub async fn disk_cleanup_scan(root: String, log_days: u32) -> Result<CleanupStr
     let job_entry_id = job_id.clone();
 
     tauri::async_runtime::spawn_blocking(move || {
+        // 全盘扫描是重活：降 utility 档，不与交互线程抢 IO
+        let _ = deskpet_os::thread_qos::set_utility();
         'work: {
             let started_ok = tx
                 .send(CleanupEvent::Started {
@@ -587,6 +589,8 @@ pub async fn disk_cleanup_plan(
     // 计划需要遍历目录/读取元数据，放到阻塞线程池，避免卡住异步运行时
     let plan_scan = scan.clone();
     let plan = tauri::async_runtime::spawn_blocking(move || -> Result<removal::Plan, String> {
+        // 计划要遍历目录读元数据（重 IO）：降 utility 档
+        let _ = deskpet_os::thread_qos::set_utility();
         let requested = resolve_request(&plan_scan, &paths)?;
         let mut plan = removal::plan(&plan_scan.root, &home, &requested);
         apply_panel_policy(&plan_scan, &mut plan);
@@ -670,6 +674,8 @@ pub async fn disk_cleanup_delete(
     let plan_scan = scan.clone();
     let plan_home = home.clone();
     let plan = tauri::async_runtime::spawn_blocking(move || -> Result<removal::Plan, String> {
+        // 计划要遍历目录读元数据（重 IO）：降 utility 档
+        let _ = deskpet_os::thread_qos::set_utility();
         let requested = resolve_request(&plan_scan, &paths)?;
         let mut plan = removal::plan(&plan_scan.root, &plan_home, &requested);
         if plan.targets.is_empty() {
@@ -691,6 +697,8 @@ pub async fn disk_cleanup_delete(
     let job_entry_id = job_id.clone();
 
     tauri::async_runtime::spawn_blocking(move || {
+        // 删除作业为后台批处理：降 utility 档
+        let _ = deskpet_os::thread_qos::set_utility();
         let _ = tx.send(CleanupEvent::Started {
             mode: "delete",
             root: scan.display_root.to_string_lossy().to_string(),

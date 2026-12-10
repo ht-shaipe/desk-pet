@@ -208,3 +208,9 @@ body {
   -webkit-user-select: none;
 }
 
+/* 界面缩放（设置-外观，80%-150%）：面板内容层用 CSS zoom 缩放（见 PanelContainer），
+ * EP teleport 到 body 的浮层（下拉/提示等）跟随同一缩放保持观感一致；
+ * floating-ui 1.8+ 已处理 CSS zoom 的定位换算。覆盖层（dialog/message）不缩放。 */
+body > .el-popper {
+  zoom: var(--dp-ui-zoom, 1);
+}

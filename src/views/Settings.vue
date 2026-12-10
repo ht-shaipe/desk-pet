@@ -75,6 +75,11 @@ const spriteSizeModel = computed({
   set: (val: number | number[]) => void config.setSpriteSize(Array.isArray(val) ? val[0] : val),
 });
 
+const uiScaleModel = computed({
+  get: () => config.settings.ui_scale ?? 100,
+  set: (val: number | number[]) => void config.setUiScale(Array.isArray(val) ? val[0] : val),
+});
+
 const accentModel = computed({
   get: () => config.settings.accent_color ?? "#3d8bfd",
   set: (val: string | null) => void config.setAccentColor(val),
@@ -654,6 +659,31 @@ onUnmounted(() => {
                 size="small"
                 style="width: 130px; --el-slider-height: 16px"
               />
+            </div>
+            <div class="flex items-center gap-3 py-3 px-2.5 rounded-[10px] transition-[background] duration-150 ease-[ease] hover:bg-dp-hover-bg">
+              <div class="mr-auto">
+                <div class="text-[13px] font-medium text-dp-primary">{{ t("settings.uiScale") }}</div>
+                <div class="text-xs text-dp-tertiary mt-0.5">{{ t("settings.uiScaleDesc") }}</div>
+              </div>
+              <div class="flex items-center gap-2">
+                <span class="text-xs text-dp-secondary w-[34px] text-right">{{ uiScaleModel }}%</span>
+                <el-slider
+                  v-model="uiScaleModel"
+                  :min="80"
+                  :max="150"
+                  :step="5"
+                  size="small"
+                  style="width: 110px; --el-slider-height: 16px"
+                />
+                <el-button
+                  v-if="uiScaleModel !== 100"
+                  size="small"
+                  text
+                  @click="uiScaleModel = 100"
+                >
+                  {{ t("settings.uiScaleReset") }}
+                </el-button>
+              </div>
             </div>
             <div class="flex items-center gap-3 py-3 px-2.5 rounded-[10px] transition-[background] duration-150 ease-[ease] hover:bg-dp-hover-bg">
               <div class="mr-auto">

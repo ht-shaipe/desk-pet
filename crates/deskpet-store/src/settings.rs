@@ -79,6 +79,9 @@ pub struct AppSettings {
     /// 精灵图标显示大小（逻辑像素，32-64），缺省 48
     #[serde(default)]
     pub sprite_size: Option<u32>,
+    /// 面板界面缩放（百分比 80-150），缺省 100
+    #[serde(default)]
+    pub ui_scale: Option<u32>,
     /// 主题色（#rrggbb），缺省用内置蓝色
     #[serde(default)]
     pub accent_color: Option<String>,
@@ -181,6 +184,7 @@ impl Default for AppSettings {
             locale: None,
             theme: None,
             sprite_size: None,
+            ui_scale: None,
             accent_color: None,
             auth_token: None,
             auth_user: None,

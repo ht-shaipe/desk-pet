@@ -126,6 +126,26 @@ onMounted(() => {
       void initChannelListeners();
     })
     .catch(() => undefined);
+  // CI 窗口截图模式（window-shots workflow）：后端 12s 后截全部自有窗口并退出；
+  // 这里先等首屏稳定，再展开面板并打开各独立窗口，让截屏有内容
+  void configInited
+    .then(async () => {
+      const { ciShotsDir } = await import("@/api/system");
+      const dir = await ciShotsDir();
+      if (!dir) {
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 2500));
+      ui.expand();
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      await Promise.allSettled([
+        import("@/api/images").then((m) => m.imagesOpen()),
+        import("@/api/docs").then((m) => m.docsOpen()),
+        import("@/api/toolbox").then((m) => m.httpOpen()),
+        import("@/api/toolbox").then((m) => m.textDiffOpen()),
+      ]);
+    })
+    .catch(() => undefined);
   win
     .onResized((event) => {
       if (ui.expanded) {

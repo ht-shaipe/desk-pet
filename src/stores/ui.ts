@@ -29,9 +29,19 @@ export const useUiStore = defineStore("ui", () => {
   const toolboxTool = ref<string | null>(null);
   /** 待注入工具组件的种子（工具 onMounted 消费后清空；剪贴板推荐与快捷搜索共用）。 */
   const toolSeed = ref<ToolSeed | null>(null);
+  /** 命令面板（Cmd/Ctrl+Shift+P）开关 */
+  const commandPaletteOpen = ref(false);
 
   function toggleExpanded() {
     expanded.value = !expanded.value;
+  }
+
+  function toggleCommandPalette() {
+    commandPaletteOpen.value = !commandPaletteOpen.value;
+  }
+
+  function closeCommandPalette() {
+    commandPaletteOpen.value = false;
   }
 
   function expand() {
@@ -84,9 +94,12 @@ export const useUiStore = defineStore("ui", () => {
     settingsTab,
     toolboxTool,
     toolSeed,
+    commandPaletteOpen,
     toggleExpanded,
     expand,
     collapse,
+    toggleCommandPalette,
+    closeCommandPalette,
     setActiveView,
     openView,
     openToolboxTool,

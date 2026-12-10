@@ -6,6 +6,12 @@ export const getPlatform = () => invoke<string>("get_platform");
 /** 系统是否处于低电量模式（macOS Low Power Mode）；桌宠据此暂停装饰性动画。 */
 export const isLowPowerMode = () => invoke<boolean>("is_low_power_mode");
 
+/** 当前网络是否计量（热点/网络共享）；null = 未知，按不计量处理。 */
+export const networkIsExpensive = () => invoke<boolean | null>("network_is_expensive");
+
+/** CI 窗口截图模式（window-shots workflow）的输出目录；null = 非该模式。 */
+export const ciShotsDir = () => invoke<string | null>("ci_shots_dir");
+
 /** 系统开关状态项：dark（深浅模式）| mute（静音）| monitorbar（悬浮监控条）| keep-awake（保持唤醒）。 */
 export type SystemStateName = "dark" | "mute" | "monitorbar" | "keep-awake";
 

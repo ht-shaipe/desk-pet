@@ -165,6 +165,8 @@ pub async fn images_scan_start(app: AppHandle, dir_id: i64) -> Result<(), String
     }
     let app2 = app.clone();
     std::thread::spawn(move || {
+        // 图库扫描含缩略图生成（重 CPU/IO）：降 utility 档
+        let _ = deskpet_os::thread_qos::set_utility();
         scan_worker(app2, dir_id, PathBuf::from(&root), full_disk, cancel);
     });
     Ok(())
