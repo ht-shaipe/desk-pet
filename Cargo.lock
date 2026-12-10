@@ -763,6 +763,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bzip2-rs"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "beeb59e7e4c811ab37cc73680c798c7a5da77fc9989c62b09138e31ee740f735"
+dependencies = [
+ "crc32fast",
+ "tinyvec",
+]
+
+[[package]]
 name = "cairo-rs"
 version = "0.18.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1452,6 +1462,7 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "blake3",
+ "bzip2-rs",
  "channel-client",
  "deskpet-disk",
  "deskpet-embed",
@@ -1460,11 +1471,14 @@ dependencies = [
  "fast_image_resize",
  "image",
  "kamadak-exif",
+ "libc",
+ "reqwest 0.12.28",
  "rmcp",
  "rusqlite",
  "serde",
  "serde_json",
  "similar",
+ "tar",
  "tauri",
  "tauri-build",
  "tauri-plugin-autostart",

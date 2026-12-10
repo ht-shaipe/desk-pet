@@ -145,3 +145,6 @@ export const textDiff = (left: string, right: string, language: string | null) =
 
 /** 打开(或聚焦)文本对比独立窗口，返回是否为新创建 */
 export const textDiffOpen = () => invoke<boolean>("textdiff_open");
+
+/** 打开(或聚焦)多媒体处理独立窗口，返回是否为新创建 */
+export const mediaOpen = () => invoke<boolean>("media_open");

@@ -32,6 +32,13 @@ trash = { workspace = true }
 image = { workspace = true }
 fast_image_resize = { workspace = true }
 axum = "0.8"
+# blocking：whisper ggml 模型下载（流式 + 进度回调）
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "blocking"] }
+# openpty：whisper-cli stdout 接伪终端（管道是全缓冲，实时逐段读取需行缓冲）
+libc = "0.2"
+# 解压 sherpa-onnx 运行时/声音模型包（tar.bz2）：tar 纯 Rust；bzip2-rs 为纯 Rust bz2 解码器（免 C 依赖）
+tar = "0.4"
+bzip2-rs = "0.1"
 # rt/macros：channel 运行时使用 tokio::select! 与 spawn_blocking；process/io-util：MCP stdio 传输
 tokio = { version = "1", features = ["net", "rt", "sync", "time", "macros", "process", "io-util"] }
 tokio-stream = "0.1"

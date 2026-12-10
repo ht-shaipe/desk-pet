@@ -77,6 +77,10 @@ export const useUiStore = defineStore("ui", () => {
       void import("@/api/toolbox").then((m) => m.textDiffOpen()).catch(() => undefined);
       return;
     }
+    if (id === "media") {
+      void import("@/api/toolbox").then((m) => m.mediaOpen()).catch(() => undefined);
+      return;
+    }
     toolboxTool.value = id;
     activeView.value = "toolbox";
     expanded.value = true;

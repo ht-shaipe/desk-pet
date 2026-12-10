@@ -1,6 +1,6 @@
 import type { Component } from "vue";
 import { defineAsyncComponent } from "vue";
-import { Crop, Connection, Cpu, Delete, Document, Key, Link, MagicStick, Postcard, Stamp, Switch, FolderOpened } from "@element-plus/icons-vue";
+import { Crop, Connection, Cpu, Delete, Document, Key, Link, MagicStick, Postcard, Stamp, Switch, FolderOpened, VideoCamera } from "@element-plus/icons-vue";
 
 /** 工具箱内一个工具的注册信息。 */
 export interface ToolboxTool {
@@ -50,6 +50,13 @@ export const TOOLBOX_TOOLS: ToolboxTool[] = [
     descKey: "toolbox.tools.http.desc",
     icon: Connection,
     component: defineAsyncComponent(() => import("./tools/HttpTool.vue")),
+  },
+  {
+    id: "media",
+    titleKey: "toolbox.tools.media.title",
+    descKey: "toolbox.tools.media.desc",
+    icon: VideoCamera,
+    component: defineAsyncComponent(() => import("./tools/MediaTool.vue")),
   },
   {
     id: "cleanup",

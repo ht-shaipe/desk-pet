@@ -1,6 +1,6 @@
 # Third-Party Notices / 第三方开源许可声明
 
-本文件由 `npm run licenses:generate` 依据当前锁文件自动生成（2026-12-09）。
+本文件由 `npm run licenses:generate` 依据当前锁文件自动生成（2026-12-10）。
 Desk Pet 使用了下列开源软件组件，其著作权归各自作者所有，并按对应许可证条款授权。
 各组件的完整许可文本见其源码仓库。
 
@@ -8,7 +8,7 @@ This file is generated from the current lockfiles. Desk Pet incorporates the
 open-source components listed below, each licensed by its respective author(s)
 under the license indicated. Refer to each repository for the full license text.
 
-## Rust 依赖（565）
+## Rust 依赖（566）
 
 | 组件 | 版本 | 许可证 | 源码 |
 | --- | --- | --- | --- |
@@ -69,6 +69,7 @@ under the license indicated. Refer to each repository for the full license text.
 | byteorder | 1.5.0 | Unlicense OR MIT | https://github.com/BurntSushi/byteorder |
 | byteorder-lite | 0.1.0 | Unlicense OR MIT | https://github.com/image-rs/byteorder-lite |
 | bytes | 1.12.1 | MIT | https://github.com/tokio-rs/bytes |
+| bzip2-rs | 0.1.2 | MIT/Apache-2.0 | https://github.com/paolobarbolini/bzip2-rs |
 | camino | 1.2.6 | MIT OR Apache-2.0 | https://github.com/camino-rs/camino |
 | candle-core | 0.9.2 | MIT OR Apache-2.0 | https://github.com/huggingface/candle |
 | candle-nn | 0.9.2 | MIT OR Apache-2.0 | https://github.com/huggingface/candle |

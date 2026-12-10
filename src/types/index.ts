@@ -911,3 +911,137 @@ export interface EmbedBackfillProgress {
   finished: boolean;
   error: string | null;
 }
+
+/** ffmpeg 安装日志行事件（media://install-log） */
+export interface MediaInstallLog {
+  line: string;
+}
+
+/** ffmpeg 环境状态（ffmpeg_detect 返回值） */
+export interface FfmpegStatus {
+  installed: boolean;
+  /** 可执行文件绝对路径（未安装为 null） */
+  path: string | null;
+  /** 首行版本描述（未安装为 null） */
+  version: string | null;
+}
+
+/** brew 安装结束事件（media://install-done） */
+export interface MediaInstallDone {
+  /** 本次安装的 brew 包名（ffmpeg / whisper-cpp） */
+  package: string;
+  /** 安装成功后的版本/路径描述 */
+  installed: string | null;
+  failed: string | null;
+}
+
+/** whisper.cpp 可下载模型档位（media_stt_model_specs 返回值） */
+export interface MediaSttModelSpec {
+  /** 档位名：base / small */
+  name: string;
+  file: string;
+  sizeHint: string;
+}
+
+/** 本地已下载的 whisper ggml 模型（media_stt_models 返回值） */
+export interface MediaSttLocalModel {
+  name: string;
+  size: number;
+  /** 模型文件完整路径 */
+  path: string;
+}
+
+/** whisper ggml 模型下载进度事件（media://stt-model-download） */
+export interface MediaSttModelDownload {
+  model: string;
+  downloaded: number;
+  /** 总大小（字节），未知为 0 */
+  total: number;
+  finished: boolean;
+  error: string | null;
+}
+
+/** 转写进度事件（media://transcribe-progress） */
+export interface MediaTranscribeProgress {
+  /** prepare = ffmpeg 转 16k WAV；transcribe = whisper 推理 */
+  phase: "prepare" | "transcribe";
+  progress: number;
+}
+
+/** 转写结束事件（media://transcribe-done） */
+export interface MediaTranscribeDone {
+  ok: boolean;
+  text: string;
+  error: string;
+}
+
+/** 系统 TTS 声音（media_tts_voices 返回值） */
+export interface MediaTtsVoice {
+  /** say -v 参数用的声音名 */
+  name: string;
+  /** BCP-47 语言标签（zh_CN 等），可能为空 */
+  locale: string;
+}
+
+/** TTS 保存结束事件（media://tts-done） */
+export interface MediaTtsDone {
+  ok: boolean;
+  path: string | null;
+  error: string | null;
+}
+
+/** TTS 试听结束事件（media://tts-speak-done） */
+export interface MediaTtsSpeakDone {
+  error: string | null;
+}
+
+/** sherpa-onnx 运行时状态（media_tts_nn_detect 返回值） */
+export interface MediaTtsNnStatus {
+  installed: boolean;
+  /** 合成 CLI 完整路径 */
+  path: string | null;
+}
+
+/** 预置神经网络声音模型（media_tts_nn_voices 返回值，piper vits） */
+export interface MediaTtsNnVoice {
+  name: string;
+  label: string;
+  lang: string;
+  sizeHint: string;
+  installed: boolean;
+}
+
+/** 神经网络下载进度事件（media://tts-nn-download，target 为 "runtime" 或声音名） */
+export interface MediaTtsNnDownload {
+  target: string;
+  downloaded: number;
+  /** 总大小（字节），未知为 0 */
+  total: number;
+  finished: boolean;
+  error: string | null;
+}
+
+/** 音轨探测结果（media_probe_audio 返回值） */
+export interface MediaAudioProbe {
+  /** 音频编码名（aac / mp3 / ...） */
+  codec: string;
+  /** 总时长（微秒），未知为 0 */
+  durationUs: number;
+  /** 容器总码率（bps），未知为 0 */
+  bitrate: number;
+}
+
+/** 音轨提取进度事件（media://extract-progress） */
+export interface MediaExtractProgress {
+  /** 0.0 - 1.0，总时长未知时恒为 0 */
+  progress: number;
+  outUs: number;
+  totalUs: number;
+}
+
+/** 音轨提取结束事件（media://extract-done） */
+export interface MediaExtractDone {
+  ok: boolean;
+  path: string | null;
+  error: string | null;
+}

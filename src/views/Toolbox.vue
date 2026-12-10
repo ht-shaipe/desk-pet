@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ElMessage } from "element-plus";
 import { docsOpen } from "@/api/docs";
-import { httpOpen, textDiffOpen } from "@/api/toolbox";
+import { httpOpen, mediaOpen, textDiffOpen } from "@/api/toolbox";
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { ArrowLeft } from "@element-plus/icons-vue";
@@ -15,9 +15,9 @@ const ui = useUiStore();
 const activeId = ref<string | null>(null);
 
 /** 直开独立窗口的工具 id（点击卡片不进面板详情页） */
-const STANDALONE_WINDOW_IDS = new Set(["docconv", "http", "textdiff"]);
+const STANDALONE_WINDOW_IDS = new Set(["docconv", "http", "media", "textdiff"]);
 
-/** 文档管理/接口请求/文本对比直开独立窗口,不进面板详情页 */
+/** 文档管理/接口请求/多媒体处理/文本对比直开独立窗口,不进面板详情页 */
 async function openStandaloneWindow(id: string) {
   try {
     if (id === "docconv") {
@@ -26,6 +26,8 @@ async function openStandaloneWindow(id: string) {
       await httpOpen();
     } else if (id === "textdiff") {
       await textDiffOpen();
+    } else if (id === "media") {
+      await mediaOpen();
     }
   } catch (e) {
     ElMessage.error(String(e));

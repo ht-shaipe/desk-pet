@@ -37,7 +37,9 @@ async function bootstrap() {
             ? (await import("./DocsApp.vue")).default
             : view === "http"
               ? (await import("./HttpApp.vue")).default
-              : view === "textdiff"
+              : view === "media"
+                ? (await import("./MediaApp.vue")).default
+                : view === "textdiff"
                 ? (await import("./TextDiffApp.vue")).default
                 : view === "monitorbar"
                   ? (await import("./FloatingMonitorApp.vue")).default
