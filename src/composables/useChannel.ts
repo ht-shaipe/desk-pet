@@ -4,7 +4,7 @@
  * - hello-ack：握手失败提示一次；pending_tasks 为断线期间补发任务，按 task-assign 同样处理
  * - task_type=1 升级：复用 useUpdater 检查并安装（force 时安装完自动重启）
  * - task_type=4 检查更新：仅检查并提醒用户有新版本，不自动下载安装
- * - task_type=2/3 配置/指令：回执成功（前端可按 payload 自行扩展）
+ * - task_type=2/3 配置/指令及其他未支持类型：明确回执失败(5)，避免 core 误判已执行
  * - push：Rust 侧统一转发屏幕大字浮层（notify 窗口）；本监听仅作浮层缺失时的角落通知兜底
  */
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
@@ -132,7 +132,8 @@ async function handleTaskAssign(task: TaskAssignEvent): Promise<void> {
     await runCheckUpdateFlow(task_id);
     return;
   }
-  await reportProgress(task_id, 4, "");
+  // 配置(2)/指令(3)及其他类型暂无执行逻辑：回失败(5)，core cor_task 不误判为成功
+  await reportProgress(task_id, 5, `unsupported task type: ${task_type}`);
 }
 
 /** 解析推送 payload：优先 JSON {title,content}，否则原样展示。 */

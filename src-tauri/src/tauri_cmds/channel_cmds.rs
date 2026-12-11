@@ -57,14 +57,53 @@ pub fn channel_start(
 ) -> Result<String, String> {
     let dir = data_dir(&app)?;
     let mut settings = deskpet_store::settings::load(&dir);
-    let device_id = settings.device_id.clone().unwrap_or_else(|| {
-        let id = uuid::Uuid::new_v4().to_string();
-        settings.device_id = Some(id.clone());
-        let _ = deskpet_store::settings::save(&dir, &settings);
-        id
-    });
+    // 存量指纹防御：形如 "{前缀}-{纯数字}"（如 "desk-pet-123"）的 device_id 会被 core 的
+    // parse_client_id 误解析成 cor_device 的 client_id（dserver 机器 ID 空间）造成串号；
+    // 历史脏数据或手工编辑 settings.json 可能产生，命中即重新生成 UUID。
+    let device_id = settings
+        .device_id
+        .as_deref()
+        .filter(|id| !is_cor_device_shaped(id))
+        .map(str::to_string)
+        .unwrap_or_else(|| {
+            let id = uuid::Uuid::new_v4().to_string();
+            settings.device_id = Some(id.clone());
+            let _ = deskpet_store::settings::save(&dir, &settings);
+            id
+        });
     crate::channel::start(app, device_id.clone(), token, active_user(user));
     Ok(device_id)
+}
+
+/// 形如 `{app_key}-{纯数字}`（如 "desk-pet-123"）的 device_id 会被 core 的
+/// parse_client_id 当成 cor_device 的 client_id（dserver 机器 ID 空间）造成串号。
+/// UUID 指纹不会命中；命中即视为脏数据，由调用方重新生成。
+fn is_cor_device_shaped(device_id: &str) -> bool {
+    device_id
+        .strip_prefix(crate::channel::APP_KEY)
+        .and_then(|rest| rest.strip_prefix('-'))
+        .is_some_and(|digits| !digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_cor_device_shaped;
+
+    #[test]
+    fn cor_device_shaped_detection() {
+        // 命中：{app_key}-{纯数字}，core parse_client_id 会误关联 cor_device
+        assert!(is_cor_device_shaped("desk-pet-123"));
+        assert!(is_cor_device_shaped("desk-pet-0"));
+        // 安全：UUID v4（当前生成格式）
+        assert!(!is_cor_device_shaped(
+            "30bf4ca3-13f3-4f6c-b68c-bff1c0aedfd7"
+        ));
+        // 安全：其他形态（非本 app_key / 空数字段 / 非纯数字）
+        assert!(!is_cor_device_shaped("dp-42"));
+        assert!(!is_cor_device_shaped("desk-pet"));
+        assert!(!is_cor_device_shaped("desk-pet-abc"));
+        assert!(!is_cor_device_shaped(""));
+    }
 }
 
 /// 停止实时连接（关闭连接用；退出登录走 channel_report_user 解绑后再匿名重连）。

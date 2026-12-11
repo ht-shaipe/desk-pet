@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { CircleCheck, Delete, FolderOpened, Headset, Microphone, VideoPlay, VideoPause } from "@element-plus/icons-vue";
@@ -16,15 +16,10 @@ import {
   mediaSttModelSpecs,
   mediaTranscribe,
   mediaTranscribeCancel,
-  mediaTtsNnCancel,
-  mediaTtsNnDetect,
-  mediaTtsNnInstall,
-  mediaTtsNnSave,
-  mediaTtsNnSpeak,
-  mediaTtsNnSpeakStop,
-  mediaTtsNnVoiceDelete,
-  mediaTtsNnVoiceDownload,
-  mediaTtsNnVoices,
+  mediaTtsEdgeSave,
+  mediaTtsEdgeSpeak,
+  mediaTtsEdgeSpeakStop,
+  mediaTtsEdgeVoices,
   mediaTtsSave,
   mediaTtsSpeak,
   mediaTtsSpeakStop,
@@ -35,7 +30,7 @@ import {
 import type {
   MediaSttLocalModel,
   MediaSttModelSpec,
-  MediaTtsNnVoice,
+  MediaTtsEdgeVoice,
   MediaTtsVoice,
 } from "@/types";
 
@@ -264,106 +259,49 @@ const ttsDonePath = ref("");
 /** 发起试听/保存的输入条件;与播放态无关,试听中仍可点「停止」 */
 const canSpeak = computed(() => {
   if (!ttsText.value.trim() || ttsSaving.value) return false;
-  if (ttsEngine.value === "neural") {
-    return !!nnCurrentVoice.value?.installed;
+  if (ttsEngine.value === "edge") {
+    return !!edgeVoice.value;
   }
   return !!selectedVoice.value;
 });
 
-/* ---------- 神经网络 TTS(sherpa-onnx):运行时 + 声音模型 ---------- */
+/* ---------- 微软在线 TTS(Edge):云端神经声音,无需安装 ---------- */
 
-/** 合成引擎:system(macOS say)/ neural(sherpa-onnx) */
-const ttsEngine = ref<"system" | "neural">("system");
+/** 预置在线声音(静态列表,后端直接返回) */
+const edgeVoices = ref<MediaTtsEdgeVoice[]>([]);
+const edgeVoice = ref("");
+/** 在线语速(1.0 常速,>1 更快;SSML prosody rate 百分比) */
+const edgeSpeed = ref(1);
+/** 声音列表加载失败原因(后端命令缺失/异常时显示,便于定位) */
+const edgeLoadError = ref<string | null>(null);
 
-// 运行时(sherpa-onnx 合成 CLI)
-const nnInstalled = ref(false);
-const nnPath = ref<string | null>(null);
-const nnInstalling = ref(false);
-const nnInstallError = ref<string | null>(null);
-const nnInstallLogs = ref<string[]>([]);
-const nnLogBox = ref<HTMLElement | null>(null);
-const nnRtBytes = ref(0);
-const nnRtTotal = ref(0);
-
-// 声音模型(piper vits)
-const nnVoices = ref<MediaTtsNnVoice[]>([]);
-const nnVoice = ref("");
-const nnDownloading = ref(false);
-const nnDownloadBytes = ref(0);
-const nnDownloadTotal = ref(0);
-const nnDownloadError = ref<string | null>(null);
-
-const nnCurrentVoice = computed(() => nnVoices.value.find((v) => v.name === nnVoice.value));
-
-function pushNnLog(line: string) {
-  nnInstallLogs.value.push(line);
-  if (nnInstallLogs.value.length > INSTALL_LOG_LIMIT) {
-    nnInstallLogs.value.splice(0, nnInstallLogs.value.length - INSTALL_LOG_LIMIT);
-  }
-  requestAnimationFrame(() => {
-    nnLogBox.value?.scrollTo({ top: nnLogBox.value.scrollHeight });
-  });
-}
-
-async function refreshNnVoices() {
+async function loadEdgeVoices() {
+  edgeLoadError.value = null;
   try {
-    const list = await mediaTtsNnVoices();
-    nnVoices.value = list;
-    if (!nnVoice.value || !list.some((v) => v.name === nnVoice.value)) {
-      const zh = list.find((v) => v.lang === "zh");
-      nnVoice.value = zh?.name ?? (list[0]?.name ?? "");
+    const list = await mediaTtsEdgeVoices();
+    edgeVoices.value = list;
+    if (!edgeVoice.value || !list.some((v) => v.name === edgeVoice.value)) {
+      const zh = list.find((v) => v.locale === "zh-CN");
+      edgeVoice.value = zh?.name ?? (list[0]?.name ?? "");
     }
-  } catch {
-    // 列表失败按无模型处理,不阻断系统引擎使用
+    if (list.length === 0) {
+      edgeLoadError.value = t("media.tts.edgeEmpty");
+    }
+  } catch (e) {
+    // 静态列表失败:暴露原因(常见为后端为旧版本不含该命令)
+    edgeLoadError.value = String(e);
   }
 }
 
-async function startNnInstall() {
-  nnInstalling.value = true;
-  nnInstallError.value = null;
-  nnInstallLogs.value = [];
-  nnRtBytes.value = 0;
-  nnRtTotal.value = 0;
-  try {
-    await mediaTtsNnInstall();
-  } catch (e) {
-    nnInstalling.value = false;
-    nnInstallError.value = String(e);
-  }
-}
+/** 合成引擎:system(macOS say)/ edge(微软在线) */
+const ttsEngine = ref<"system" | "edge">("system");
 
-async function downloadNnVoice() {
-  if (!nnVoice.value) return;
-  nnDownloading.value = true;
-  nnDownloadError.value = null;
-  nnDownloadBytes.value = 0;
-  nnDownloadTotal.value = 0;
-  try {
-    await mediaTtsNnVoiceDownload(nnVoice.value);
-  } catch (e) {
-    nnDownloading.value = false;
-    nnDownloadError.value = String(e);
+// 切到微软在线时,若列表缺失/失败自动重载一次(兜底 onMounted 时的一次性加载)
+watch(ttsEngine, (engine) => {
+  if (engine === "edge" && (edgeVoices.value.length === 0 || edgeLoadError.value)) {
+    void loadEdgeVoices();
   }
-}
-
-async function deleteNnVoice() {
-  const current = nnCurrentVoice.value;
-  if (!current) return;
-  try {
-    await ElMessageBox.confirm(t("media.tts.nnDeleteConfirm", { name: current.label }), {
-      type: "warning",
-    });
-  } catch {
-    return;
-  }
-  try {
-    await mediaTtsNnVoiceDelete(current.name);
-    ElMessage.success(t("media.tts.nnDeleted", { name: current.label }));
-    await refreshNnVoices();
-  } catch (e) {
-    ElMessage.error(String(e));
-  }
-}
+});
 
 async function loadVoices() {
   try {
@@ -380,8 +318,8 @@ async function loadVoices() {
 
 async function toggleSpeak() {
   if (speaking.value) {
-    if (ttsEngine.value === "neural") {
-      mediaTtsNnSpeakStop();
+    if (ttsEngine.value === "edge") {
+      mediaTtsEdgeSpeakStop();
     } else {
       mediaTtsSpeakStop();
     }
@@ -392,8 +330,8 @@ async function toggleSpeak() {
   // 先置播放态再 invoke:speak-done 事件可能在 invoke resolve 之后立即到达
   speaking.value = true;
   try {
-    if (ttsEngine.value === "neural") {
-      await mediaTtsNnSpeak(ttsText.value, nnVoice.value);
+    if (ttsEngine.value === "edge") {
+      await mediaTtsEdgeSpeak(ttsText.value, edgeVoice.value, edgeSpeed.value);
     } else {
       await mediaTtsSpeak(ttsText.value, selectedVoice.value);
     }
@@ -405,34 +343,38 @@ async function toggleSpeak() {
 
 async function saveTts() {
   if (speaking.value || !canSpeak.value) return;
-  const neural = ttsEngine.value === "neural";
-  const ext = neural
-    ? ffmpegInstalled.value
-      ? "m4a"
-      : "wav"
-    : ffmpegInstalled.value
-      ? "m4a"
-      : "aiff";
-  const picked = await saveDialog({
-    title: t("media.tts.chooseOutput"),
-    defaultPath: `speech-${Date.now()}.${ext}`,
-    filters: neural
+  const engine = ttsEngine.value;
+  // edge:mp3 云端直出(保底);m4a/wav 需本地 ffmpeg 转码
+  // system:aiff 直出;m4a 需 ffmpeg
+  const ext =
+    engine === "edge" ? "mp3" : ffmpegInstalled.value ? "m4a" : "aiff";
+  const filters =
+    engine === "edge"
       ? [
-          { name: "M4A", extensions: ["m4a"] },
-          { name: "WAV", extensions: ["wav"] },
+          { name: "MP3", extensions: ["mp3"] },
+          ...(ffmpegInstalled.value
+            ? [
+                { name: "M4A", extensions: ["m4a"] },
+                { name: "WAV", extensions: ["wav"] },
+              ]
+            : []),
         ]
       : [
           { name: "M4A", extensions: ["m4a"] },
           { name: "AIFF", extensions: ["aiff"] },
-        ],
+        ];
+  const picked = await saveDialog({
+    title: t("media.tts.chooseOutput"),
+    defaultPath: `speech-${Date.now()}.${ext}`,
+    filters,
   });
   if (typeof picked !== "string" || !picked) return;
   ttsSaving.value = true;
   ttsError.value = null;
   ttsDonePath.value = "";
   try {
-    if (neural) {
-      await mediaTtsNnSave(ttsText.value, nnVoice.value, picked);
+    if (engine === "edge") {
+      await mediaTtsEdgeSave(ttsText.value, edgeVoice.value, picked, edgeSpeed.value);
     } else {
       await mediaTtsSave(ttsText.value, selectedVoice.value, picked);
     }
@@ -475,20 +417,11 @@ onMounted(async () => {
     });
   void refreshModels();
   void loadVoices();
-  void mediaTtsNnDetect()
-    .then((status) => {
-      nnInstalled.value = status.installed;
-      nnPath.value = status.path;
-    })
-    .catch(() => {
-      // 检测失败按未安装展示
-    });
-  void refreshNnVoices();
+  void loadEdgeVoices();
   unlisteners = [
     // 安装日志:仅在自身发起的安装期间收集,避免收到其他包的日志
     await listen<{ line: string }>("media://install-log", (event) => {
       if (installing.value) pushLog(event.payload.line);
-      if (nnInstalling.value) pushNnLog(event.payload.line);
     }),
     await listen<{ package: string; installed: string | null; failed: string | null }>(
       "media://install-done",
@@ -502,48 +435,10 @@ onMounted(async () => {
           installError.value = null;
           installLogs.value = [];
           whisperPath.value = event.payload.installed;
-          return;
-        }
-        if (event.payload.package === "sherpa-onnx") {
-          nnInstalling.value = false;
-          nnRtBytes.value = 0;
-          nnRtTotal.value = 0;
-          if (event.payload.failed) {
-            nnInstallError.value = event.payload.failed;
-            return;
-          }
-          nnInstallError.value = null;
-          nnInstalled.value = true;
-          nnPath.value = event.payload.installed;
         }
       },
     ),
-    // 神经网络下载进度:runtime(运行时安装)或声音模型
-    await listen<{
-      target: string;
-      downloaded: number;
-      total: number;
-      finished: boolean;
-      error: string | null;
-    }>("media://tts-nn-download", (event) => {
-      if (event.payload.target === "runtime") {
-        nnRtBytes.value = event.payload.downloaded;
-        nnRtTotal.value = event.payload.total;
-        return;
-      }
-      if (event.payload.finished) {
-        nnDownloading.value = false;
-        if (event.payload.error) {
-          nnDownloadError.value = event.payload.error;
-        } else {
-          void refreshNnVoices();
-        }
-      } else {
-        nnDownloadBytes.value = event.payload.downloaded;
-        nnDownloadTotal.value = event.payload.total;
-      }
-    }),
-    await listen<{ error: string | null }>("media://tts-nn-speak-done", (event) => {
+    await listen<{ error: string | null }>("media://tts-edge-speak-done", (event) => {
       speaking.value = false;
       if (event.payload.error) {
         ttsError.value = event.payload.error;
@@ -865,12 +760,12 @@ onBeforeUnmount(() => {
           show-word-limit
         />
 
-        <!-- 引擎选择:系统声音(即时可用)/ 神经网络(更自然,需装运行时+模型) -->
+        <!-- 引擎选择:系统声音(即时可用)/ 微软在线(云端神经声音,需联网) -->
         <div class="flex flex-wrap items-center gap-2">
           <span class="text-xs text-dp-secondary">{{ t("media.tts.engine") }}</span>
           <el-radio-group v-model="ttsEngine" size="small" :disabled="speaking || ttsSaving">
             <el-radio-button value="system">{{ t("media.tts.engineSystem") }}</el-radio-button>
-            <el-radio-button value="neural">{{ t("media.tts.engineNeural") }}</el-radio-button>
+            <el-radio-button value="edge">{{ t("media.tts.engineEdge") }}</el-radio-button>
           </el-radio-group>
         </div>
 
@@ -904,55 +799,52 @@ onBeforeUnmount(() => {
           </div>
         </template>
 
-        <!-- 神经网络声音模型(引擎=neural) -->
+        <!-- 微软在线声音(引擎=edge) -->
         <div v-else class="flex flex-col gap-1.5">
-          <div class="text-xs font-medium text-dp-secondary">{{ t("media.tts.nnVoice") }}</div>
           <div class="flex flex-wrap items-center gap-2">
-            <el-radio-group v-model="nnVoice" size="small" :disabled="speaking || nnDownloading">
-              <el-radio v-for="v in nnVoices" :key="v.name" :value="v.name">
-                {{ v.label }}{{ v.installed ? " ✓" : "" }}
-              </el-radio>
-            </el-radio-group>
+            <span class="text-xs text-dp-secondary">{{ t("media.tts.edgeVoice") }}</span>
+            <el-select
+              v-model="edgeVoice"
+              size="small"
+              class="w-56"
+              :disabled="speaking || ttsSaving"
+            >
+              <el-option v-for="v in edgeVoices" :key="v.name" :label="v.label" :value="v.name" />
+            </el-select>
+            <!-- 列表加载失败/为空:暴露原因并允许重试 -->
+            <el-button
+              v-if="edgeLoadError"
+              size="small"
+              :disabled="speaking || ttsSaving"
+              @click="loadEdgeVoices"
+            >
+              {{ t("media.tts.edgeReload") }}
+            </el-button>
           </div>
 
-          <div v-if="!nnInstalled" class="text-xs text-[var(--el-color-warning)] leading-[1.7]">
-            {{ t("media.tts.nnNeedRuntime") }}
+          <div v-if="edgeLoadError" class="text-xs text-[var(--el-color-danger)] leading-[1.6] break-all">
+            {{ edgeLoadError }}
           </div>
 
-          <!-- 选中模型:已下载可删除;未下载可下载 -->
-          <template v-if="nnCurrentVoice">
-            <div v-if="nnCurrentVoice.installed" class="flex items-center gap-2">
-              <span class="text-xs text-dp-tertiary">{{ t("media.tts.nnVoiceReady") }}</span>
-              <el-button size="small" :icon="Delete" :disabled="speaking || nnDownloading" @click="deleteNnVoice">
-                {{ t("media.stt.deleteModel") }}
-              </el-button>
-            </div>
-            <template v-else>
-              <div class="flex flex-wrap items-center gap-2">
-                <el-button size="small" type="primary" :loading="nnDownloading" @click="downloadNnVoice">
-                  {{ t("media.tts.nnDownload", { size: nnCurrentVoice.sizeHint }) }}
-                </el-button>
-                <el-button v-if="nnDownloading" size="small" type="danger" plain @click="mediaTtsNnCancel">
-                  {{ t("media.cancel") }}
-                </el-button>
-              </div>
-              <el-progress
-                v-if="nnDownloading"
-                :percentage="
-                  nnDownloadTotal > 0 ? Math.round((nnDownloadBytes / nnDownloadTotal) * 100) : 0
-                "
-                :indeterminate="nnDownloadTotal === 0"
-                :show-text="false"
-                :stroke-width="6"
-              />
-              <div v-if="nnDownloading && nnDownloadTotal" class="text-[11px] text-dp-tertiary">
-                {{ fmtBytes(nnDownloadBytes) }} / {{ fmtBytes(nnDownloadTotal) }}
-              </div>
-              <div v-if="nnDownloadError" class="text-xs text-[var(--el-color-danger)] leading-[1.6]">
-                {{ nnDownloadError }}
-              </div>
-            </template>
-          </template>
+          <!-- 语速:SSML prosody rate,试听与保存均生效 -->
+          <div class="flex items-center gap-2.5">
+            <span class="text-xs text-dp-tertiary shrink-0">{{ t("media.tts.speed") }}</span>
+            <el-slider
+              v-model="edgeSpeed"
+              :min="0.5"
+              :max="1.5"
+              :step="0.1"
+              :disabled="speaking || ttsSaving"
+              class="flex-1 min-w-0"
+            />
+            <span class="text-xs text-dp-secondary w-8 text-right tabular-nums shrink-0">
+              {{ edgeSpeed.toFixed(1) }}x
+            </span>
+          </div>
+
+          <div class="text-[11px] text-dp-tertiary leading-[1.6]">
+            {{ t("media.tts.edgeHint") }}
+          </div>
         </div>
 
         <div class="flex items-center gap-2">
@@ -986,57 +878,6 @@ onBeforeUnmount(() => {
           </div>
           <div class="text-[11px] text-dp-tertiary truncate">{{ ttsDonePath }}</div>
         </template>
-      </div>
-
-      <!-- 神经网络运行环境(引擎=neural 时显示,操作卡下方) -->
-      <div
-        v-if="ttsEngine === 'neural'"
-        class="p-3 bg-dp-card-bg border border-dp-card-border rounded-[10px] shadow-dp-card flex flex-col gap-2"
-      >
-        <div class="text-[13px] font-semibold">{{ t("media.tts.nnEnvTitle") }}</div>
-
-        <div class="flex items-center gap-2 text-xs">
-          <span class="w-20 shrink-0 text-dp-secondary">sherpa-onnx</span>
-          <template v-if="nnInstalled">
-            <el-tag type="success" size="small" disable-transitions class="shrink-0">
-              {{ t("media.installed") }}
-            </el-tag>
-            <span class="truncate text-dp-tertiary font-mono text-[11px]" :title="nnPath ?? ''">
-              {{ nnPath }}
-            </span>
-          </template>
-          <template v-else>
-            <el-tag type="danger" size="small" disable-transitions class="shrink-0">
-              {{ t("media.notInstalled") }}
-            </el-tag>
-            <el-button size="small" type="primary" :loading="nnInstalling" @click="startNnInstall">
-              {{ t("media.install") }}
-            </el-button>
-          </template>
-        </div>
-
-        <el-progress
-          v-if="nnInstalling"
-          :percentage="nnRtTotal > 0 ? Math.round((nnRtBytes / nnRtTotal) * 100) : 0"
-          :indeterminate="nnRtTotal === 0"
-          :show-text="false"
-          :stroke-width="6"
-        />
-        <div v-if="nnInstalling && nnRtTotal" class="text-[11px] text-dp-tertiary">
-          {{ fmtBytes(nnRtBytes) }} / {{ fmtBytes(nnRtTotal) }}
-        </div>
-
-        <div v-if="nnInstallError" class="text-xs text-[var(--el-color-danger)] leading-[1.6]">
-          {{ nnInstallError }}
-        </div>
-        <!-- 安装日志:终端风格,自动滚底 -->
-        <div
-          v-if="nnInstalling && nnInstallLogs.length"
-          ref="nnLogBox"
-          class="max-h-52 overflow-y-auto rounded-[8px] bg-[#0d1117] px-3 py-2 font-mono text-[11px] leading-[1.7] text-[#7ee787] break-all"
-        >
-          <div v-for="(line, idx) in nnInstallLogs" :key="idx">{{ line }}</div>
-        </div>
       </div>
     </div>
   </div>

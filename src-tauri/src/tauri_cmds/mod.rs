@@ -17,7 +17,7 @@ pub mod mcp_server_cmds;
 pub mod media_cmds;
 pub mod media_stt_cmds;
 pub mod media_tts_cmds;
-pub mod media_tts_nn_cmds;
+pub mod media_tts_edge_cmds;
 pub mod monitor_cmds;
 pub mod net_tools_cmds;
 pub mod pointer_cmds;

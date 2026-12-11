@@ -4,8 +4,7 @@ import type {
   MediaAudioProbe,
   MediaSttLocalModel,
   MediaSttModelSpec,
-  MediaTtsNnStatus,
-  MediaTtsNnVoice,
+  MediaTtsEdgeVoice,
   MediaTtsVoice,
 } from "@/types";
 
@@ -76,35 +75,18 @@ export const mediaTtsSpeakStop = () => invoke<void>("media_tts_speak_stop");
 export const mediaTtsSave = (text: string, voice: string, output: string) =>
   invoke<void>("media_tts_save", { text, voice, output });
 
-/* ---------- 文字转语音（神经网络 sherpa-onnx，跨平台） ---------- */
+/* ---------- 文字转语音（微软在线神经声音 Edge TTS） ---------- */
 
-/** 检测 sherpa-onnx 运行时（合成 CLI）是否已安装 */
-export const mediaTtsNnDetect = () => invoke<MediaTtsNnStatus>("media_tts_nn_detect");
+/** 预置微软在线声音列表（静态，无需网络） */
+export const mediaTtsEdgeVoices = () => invoke<MediaTtsEdgeVoice[]>("media_tts_edge_voices");
 
-/** 下载并安装 sherpa-onnx 运行时（官方源失败自动回退镜像，断点续传） */
-export const mediaTtsNnInstall = () => invoke<void>("media_tts_nn_install");
+/** 在线试听：合成后播放，结束经 media://tts-edge-speak-done 通知；speed 语速 1.0 为常速 */
+export const mediaTtsEdgeSpeak = (text: string, voice: string, speed: number) =>
+  invoke<void>("media_tts_edge_speak", { text, voice, speed });
 
-/** 取消进行中的下载（运行时或声音模型） */
-export const mediaTtsNnCancel = () => invoke<void>("media_tts_nn_cancel");
+/** 停止在线试听 */
+export const mediaTtsEdgeSpeakStop = () => invoke<void>("media_tts_edge_speak_stop");
 
-/** 列出预置声音模型（piper vits）及本地下载状态 */
-export const mediaTtsNnVoices = () => invoke<MediaTtsNnVoice[]>("media_tts_nn_voices");
-
-/** 下载声音模型，进度经 media://tts-nn-download 事件通知 */
-export const mediaTtsNnVoiceDownload = (voice: string) =>
-  invoke<void>("media_tts_nn_voice_download", { voice });
-
-/** 删除本地声音模型 */
-export const mediaTtsNnVoiceDelete = (voice: string) =>
-  invoke<void>("media_tts_nn_voice_delete", { voice });
-
-/** 神经网络试听：合成临时 wav 并播放，结束经 media://tts-nn-speak-done 通知 */
-export const mediaTtsNnSpeak = (text: string, voice: string) =>
-  invoke<void>("media_tts_nn_speak", { text, voice });
-
-/** 停止神经网络试听 */
-export const mediaTtsNnSpeakStop = () => invoke<void>("media_tts_nn_speak_stop");
-
-/** 神经网络合成并保存（.wav 直出；.m4a 需 ffmpeg 转码），结束经 media://tts-done 通知 */
-export const mediaTtsNnSave = (text: string, voice: string, output: string) =>
-  invoke<void>("media_tts_nn_save", { text, voice, output });
+/** 在线合成并保存（.mp3 直出；.m4a/.wav 需 ffmpeg 转码），结束经 media://tts-done 通知；speed 语速 1.0 为常速 */
+export const mediaTtsEdgeSave = (text: string, voice: string, output: string, speed: number) =>
+  invoke<void>("media_tts_edge_save", { text, voice, output, speed });

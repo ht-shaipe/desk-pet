@@ -510,6 +510,11 @@ fn run_transcribe(
         let stdout = child.stdout.take();
         (child, stdout.map(BufReader::new))
     };
+    // Unix PTY:slave fd 的所有权在 Command 的 Stdio 内,spawn 后必须立即释放;
+    // 父进程若持有 slave,macOS 上 master 永远等不到 EOF(EIO),转写结束判定死锁
+    // (症状:文本已输出、whisper 已退出,但读取循环永久阻塞,界面卡在"转写中")。
+    // 实测:drop 前 read 永久阻塞;drop 后子进程退出即收到 EOF,13 秒死锁 → 1.3 秒完成。
+    drop(cmd);
     let stderr = child.stderr.take();
     if let Err(err) = transcribe_child_cell()
         .lock()

@@ -15,6 +15,8 @@ use crate::state::AppState;
 
 /// channel 服务 gRPC 端点。
 const ENDPOINT: &str = "https://hub.htui.cc";
+/// 应用接入标识（core 侧 callbacks 转发登记键）。
+pub const APP_KEY: &str = "desk-pet";
 /// 心跳间隔。
 const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(25);
 /// 初始重连退避。
@@ -92,7 +94,7 @@ async fn run(
         let hello = ClientMessage {
             payload: Some(ClientPayload::Hello(Hello {
                 device_id: device_id.clone(),
-                app_key: "desk-pet".into(),
+                app_key: APP_KEY.into(),
                 version: version.clone(),
                 device_info: Some(device_info),
                 user_info: user.clone(),

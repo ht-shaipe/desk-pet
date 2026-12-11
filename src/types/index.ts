@@ -995,29 +995,20 @@ export interface MediaTtsSpeakDone {
   error: string | null;
 }
 
-/** sherpa-onnx 运行时状态（media_tts_nn_detect 返回值） */
-export interface MediaTtsNnStatus {
-  installed: boolean;
-  /** 合成 CLI 完整路径 */
-  path: string | null;
-}
-
-/** 预置神经网络声音模型（media_tts_nn_voices 返回值，piper vits） */
-export interface MediaTtsNnVoice {
+/** 微软在线神经声音（media_tts_edge_voices 返回值） */
+export interface MediaTtsEdgeVoice {
+  /** 微软声音 ID（SSML voice name） */
   name: string;
+  /** 中文显示名 */
   label: string;
-  lang: string;
-  sizeHint: string;
-  installed: boolean;
+  /** BCP-47 语言标签 */
+  locale: string;
+  /** female / male */
+  gender: string;
 }
 
-/** 神经网络下载进度事件（media://tts-nn-download，target 为 "runtime" 或声音名） */
-export interface MediaTtsNnDownload {
-  target: string;
-  downloaded: number;
-  /** 总大小（字节），未知为 0 */
-  total: number;
-  finished: boolean;
+/** Edge 试听结束事件（media://tts-edge-speak-done） */
+export interface MediaTtsEdgeSpeakDone {
   error: string | null;
 }
 
