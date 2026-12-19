@@ -349,7 +349,7 @@ function onBodyPointerdown() {
       >
         <button
           :draggable="navEditing"
-          class="relative z-1 inline-flex items-center justify-center w-full h-8 p-0 rounded-[9px] bg-transparent text-dp-muted transition-[background,color] duration-180 ease-[ease] focus-visible:[outline:2px_solid_var(--dp-accent)] focus-visible:outline-offset-1 [&_.el-icon]:transition-transform [&_.el-icon]:duration-180 [&_.el-icon]:ease-[ease] [&:active_.el-icon]:scale-[0.86]"
+          class="relative z-1 inline-flex items-center justify-center w-full h-8 p-0 rounded-[9px] bg-transparent text-dp-muted transition-[background,color] duration-180 ease-[ease] focus-visible:[outline:2px_solid_var(--dp-accent)] focus-visible:outline-offset-1 [&_.el-icon]:transition-transform [&_.el-icon]:duration-180 [&_.el-icon]:ease-[ease] [&:active_.el-icon]:scale-[0.98]"
           :class="[
             navEditing ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer',
             !navEditing && ui.activeView === tab.view ? 'active text-white' : '',

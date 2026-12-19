@@ -29,6 +29,8 @@ npm run licenses:generate   # 依赖变更后重新生成 THIRD-PARTY-NOTICES.md
 
 ## 样式：统一 UnoCSS，不写 scoped CSS
 
+- **设计规范以 [`design-system/MASTER.md`](design-system/MASTER.md) 为准**：颜色只用 `dp-*` 语义 token，字号 / 圆角 / 阴影 / 动效使用其中定义的刻度，不新增配色体系。
+
 新样式一律用 UnoCSS 工具类；除第三方库深度覆盖等极端情况外不再新增 `<style scoped>`。
 
 ### 主题 token（uno.config.ts）

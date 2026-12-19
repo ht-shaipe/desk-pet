@@ -54,6 +54,21 @@ function mixHex(base: string, other: string, ratio: number): string {
   return `#${to2(mix(r1, r2))}${to2(mix(g1, g2))}${to2(mix(b1, b2))}`;
 }
 
+/** 强调色上的文字色：按强调色亮度在深墨与白色间取对比度更高者（主按钮等实底场景）。 */
+function onAccentText(hex: string): string {
+  const [r, g, b] = hexToRgb(hex);
+  const lin = (v: number) => {
+    const s = v / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  };
+  const luminance = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+  const contrastWhite = 1.05 / (luminance + 0.05);
+  const ink = "#0b1220";
+  const inkLuminance = 0.006;
+  const contrastInk = (luminance + 0.05) / (inkLuminance + 0.05);
+  return contrastInk > contrastWhite ? ink : "#ffffff";
+}
+
 /** 把主题色写入 DOM：覆盖 --dp-accent，并按 Element Plus 规则生成 primary 明暗变体。 */
 export function applyAccentColor(color: string | null | undefined) {
   const root = document.documentElement;
@@ -61,6 +76,7 @@ export function applyAccentColor(color: string | null | undefined) {
     const keys = [
       "--dp-accent",
       "--dp-accent-deep",
+      "--dp-on-accent",
       "--el-color-primary",
       "--el-color-primary-light-3",
       "--el-color-primary-light-5",
@@ -77,6 +93,7 @@ export function applyAccentColor(color: string | null | undefined) {
   const full = color.length === 4 ? mixHex(color, color, 0) : color;
   root.style.setProperty("--dp-accent", full);
   root.style.setProperty("--dp-accent-deep", mixHex(full, "#000000", 0.18));
+  root.style.setProperty("--dp-on-accent", onAccentText(full));
   root.style.setProperty("--el-color-primary", full);
   root.style.setProperty("--el-color-primary-light-3", mixHex(full, "#ffffff", 0.3));
   root.style.setProperty("--el-color-primary-light-5", mixHex(full, "#ffffff", 0.5));

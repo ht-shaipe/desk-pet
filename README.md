@@ -297,6 +297,7 @@ make check                  # 前端构建 + cargo check --workspace
 | [docs/backend.md](docs/backend.md) | Rust workspace、全部 Tauri 命令、事件、SQLite 表、后台任务、外部协议 |
 | [docs/release.md](docs/release.md) | Makefile 发布流程、GitHub Actions、签名、更新器、hub 上传 |
 | [docs/clipboard-sync-api.md](docs/clipboard-sync-api.md) | 剪贴板云同步服务端接口契约 |
+| [design-system/MASTER.md](design-system/MASTER.md) | 设计系统：颜色 / 字体 / 间距 / 圆角 / 阴影 / 组件规范 / 可访问性（所有页面必须遵循） |
 
 ---
 

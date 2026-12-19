@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { ElMessage, ElMessageBox } from "element-plus";
-import { DataAnalysis, Delete, Loading, WarningFilled } from "@element-plus/icons-vue";
+import { DataAnalysis, Delete, InfoFilled, Loading, WarningFilled } from "@element-plus/icons-vue";
 import { homeDir } from "@tauri-apps/api/path";
 import {
   cancelDiskCleanup,
@@ -187,10 +187,10 @@ const diskPercent = computed(() => {
 /** 用量条颜色：≥90% 红、≥75% 橙，其余走强调色渐变。 */
 const diskBarClass = computed(() => {
   if (diskPercent.value >= 90) {
-    return "bg-[#f56c6c]";
+    return "bg-[var(--el-color-danger)]";
   }
   if (diskPercent.value >= 75) {
-    return "bg-[#e6a23c]";
+    return "bg-[var(--el-color-warning)]";
   }
   return "bg-[linear-gradient(90deg,var(--dp-accent),var(--dp-accent-deep,#2f7de1))]";
 });
@@ -213,10 +213,10 @@ const phaseText = computed(() => {
 /** 状态点颜色：删除中/部分失败橙色，完成绿色，其余强调色。 */
 const statusDotClass = computed(() => {
   if (phase.value === "deleting" || (phase.value === "done" && removal.failed > 0)) {
-    return "bg-[#e6a23c]";
+    return "bg-[var(--el-color-warning)]";
   }
   if (phase.value === "scanned" || phase.value === "done") {
-    return "bg-[#67c23a]";
+    return "bg-[var(--el-color-success)]";
   }
   return "bg-dp-accent";
 });
@@ -710,7 +710,7 @@ onBeforeUnmount(() => {
       >
         <div class="flex items-start gap-2">
           <span
-            class="inline-flex size-6 shrink-0 items-center justify-center rounded-[7px] bg-dp-tag-soft text-dp-accent"
+            class="inline-flex size-6 shrink-0 items-center justify-center rounded-dp-md bg-dp-tag-soft text-dp-accent"
           >
             <el-icon :size="13"><Delete /></el-icon>
           </span>
@@ -721,7 +721,7 @@ onBeforeUnmount(() => {
               </span>
               <span
                 v-if="quickMode"
-                class="ml-auto shrink-0 rounded-full bg-dp-tag-soft px-1.5 py-[1px] text-[9.5px] text-dp-accent"
+                class="ml-auto shrink-0 rounded-full bg-dp-tag-soft px-1.5 py-[1px] text-[10px] text-dp-accent"
               >
                 {{ t("toolbox.tools.cleanup.quick.badge") }}
               </span>
@@ -736,10 +736,10 @@ onBeforeUnmount(() => {
             v-for="key in QUICK_KEYS"
             :key="key"
             type="button"
-            class="cursor-pointer rounded-full border px-2 py-[2px] text-[10px] leading-none transition-[background,color,border-color,transform] duration-150 active:scale-[0.95] disabled:cursor-not-allowed disabled:opacity-60"
+            class="focus-ring cursor-pointer rounded-full border px-2 py-[2px] text-[10px] leading-none transition-dp active:scale-[0.95] disabled:cursor-not-allowed disabled:opacity-60"
             :class="
               quickEnabled(key)
-                ? 'border-transparent bg-dp-accent text-white'
+                ? 'border-[color-mix(in_srgb,var(--dp-accent)_45%,transparent)] bg-dp-tag-soft font-medium text-[color-mix(in_srgb,var(--dp-accent)_70%,var(--dp-text-primary))]'
                 : 'border-dp-card-border bg-dp-card-bg text-dp-muted hover:text-dp-primary'
             "
             :aria-pressed="quickEnabled(key)"
@@ -782,17 +782,25 @@ onBeforeUnmount(() => {
           v-else
           size="small"
           type="primary"
-          class="mt-2 w-full active:scale-[0.99]"
+          class="focus-ring mt-2 w-full active:scale-[0.99]"
           :loading="busy && quickMode"
           :disabled="busy"
           @click="startQuickScan"
         >
           {{ t("toolbox.tools.cleanup.quick.start") }}
         </el-button>
+        <div
+          v-if="!busy"
+          class="mt-1.5 flex items-center gap-1 text-[10px] leading-[1.4] text-dp-tertiary"
+        >
+          <el-icon :size="10" class="shrink-0"><InfoFilled /></el-icon>
+          <span class="min-w-0 flex-1">{{ t("toolbox.tools.cleanup.quick.footnote") }}</span>
+        </div>
       </section>
 
       <section
         v-if="statusVisible"
+        aria-live="polite"
         class="mb-2 rounded-[10px] border border-[color-mix(in_srgb,var(--dp-accent)_35%,var(--dp-card-border))] bg-dp-card-bg px-2.5 py-[9px]"
       >
         <div class="flex items-center gap-1.5">
@@ -809,18 +817,18 @@ onBeforeUnmount(() => {
         <div class="mt-[5px] flex flex-wrap gap-x-2.5 gap-y-1 text-[10.5px] text-dp-muted">
           <span>
             {{ t("toolbox.tools.cleanup.found") }}
-            {{ phase === "scanned" ? stats.count : candidates.length }}
+            <span class="tabular-nums">{{ phase === "scanned" ? stats.count : candidates.length }}</span>
           </span>
           <span v-if="phase === 'scanning'">
             {{ progress.dirs }} {{ t("toolbox.tools.cleanup.dirs") }} ·
             {{ progress.files }} {{ t("toolbox.tools.cleanup.files") }}
           </span>
           <span v-if="phase === 'done'">
-            {{ t("toolbox.tools.cleanup.removed") }} {{ removal.removed }}
-            <template v-if="removal.failed > 0"> · {{ t("toolbox.tools.cleanup.failedCount") }} {{ removal.failed }}</template>
+            {{ t("toolbox.tools.cleanup.removed") }} <span class="tabular-nums">{{ removal.removed }}</span>
+            <template v-if="removal.failed > 0"> · {{ t("toolbox.tools.cleanup.failedCount") }} <span class="tabular-nums">{{ removal.failed }}</span></template>
           </span>
           <span v-if="phase === 'deleting'">
-            {{ t("toolbox.tools.cleanup.removed") }} {{ removal.removed }} / {{ plan?.targets.length ?? candidates.length }}
+            {{ t("toolbox.tools.cleanup.removed") }} <span class="tabular-nums">{{ removal.removed }}</span> / <span class="tabular-nums">{{ plan?.targets.length ?? candidates.length }}</span>
           </span>
         </div>
         <!-- 实测释放：statvfs 前后差值，与估算不等时解释原因 -->
@@ -828,7 +836,7 @@ onBeforeUnmount(() => {
           v-if="phase === 'done' && removalMode === 'permanent' && removal.freedBytes > 0"
           class="mt-[5px] flex flex-wrap items-center gap-x-2 text-[10.5px]"
         >
-          <span class="font-semibold text-[#67c23a]">
+          <span class="font-semibold text-[var(--el-color-success)]">
             {{ t("toolbox.tools.cleanup.freedActual", { size: fmt(removal.freedBytes) }) }}
           </span>
           <span v-if="freedExplainVisible" class="text-[10px] leading-[1.45] text-dp-tertiary">
@@ -836,7 +844,7 @@ onBeforeUnmount(() => {
           </span>
         </div>
         <div
-          class="mt-[5px] truncate rounded-[5px] bg-dp-btn-bg px-1.5 py-0.5 font-[ui-monospace,SFMono-Regular,Menlo,monospace] text-[9.5px] leading-[1.5] text-dp-tertiary"
+          class="mt-[5px] truncate rounded-[5px] bg-dp-btn-bg px-1.5 py-0.5 font-[ui-monospace,SFMono-Regular,Menlo,monospace] text-[10px] leading-[1.5] text-dp-tertiary"
           :title="progress.current"
         >
           {{ progress.current }}
@@ -846,16 +854,16 @@ onBeforeUnmount(() => {
             class="block h-full w-[32%] rounded-[99px] bg-[linear-gradient(90deg,var(--dp-accent),var(--dp-accent-deep,#2f7de1))] animate-cleanup-slide motion-reduce:h-full motion-reduce:w-full motion-reduce:opacity-50 motion-reduce:animate-none"
           />
         </div>
-        <div v-if="stats.truncated" class="mt-[5px] text-[10px] leading-[1.45] text-[#e6a23c]">
+        <div v-if="stats.truncated" class="mt-[5px] text-[10px] leading-[1.45] text-[var(--el-color-warning)]">
           {{ t("toolbox.tools.cleanup.truncated") }}
         </div>
         <!-- 扫描预算耗尽：总量是下界，必须显式标注 -->
-        <div v-if="!stats.complete && phase === 'scanned'" class="mt-[5px] text-[10px] leading-[1.45] text-[#e6a23c]">
+        <div v-if="!stats.complete && phase === 'scanned'" class="mt-[5px] text-[10px] leading-[1.45] text-[var(--el-color-warning)]">
           {{ t("toolbox.tools.cleanup.incomplete") }}
         </div>
         <div
           v-if="stats.errors > 0 && !busy"
-          class="mt-[5px] text-[10px] leading-[1.45] text-[#e6a23c]"
+          class="mt-[5px] text-[10px] leading-[1.45] text-[var(--el-color-warning)]"
         >
           {{ t("toolbox.tools.cleanup.errors", { n: stats.errors }) }}
         </div>
@@ -884,7 +892,7 @@ onBeforeUnmount(() => {
       <!-- Full Disk Access 引导：权限不足时错误计数偏高（仅 macOS） -->
       <section
         v-if="isMac && stats.errors >= 10 && !busy"
-        class="mb-2 rounded-[10px] border border-[#e6a23c55] bg-dp-card-bg px-2.5 py-[9px]"
+        class="mb-2 rounded-[10px] border border-[color-mix(in_srgb,var(--el-color-warning)_33%,transparent)] bg-dp-card-bg px-2.5 py-[9px]"
       >
         <div class="text-[10.5px] leading-[1.5] text-dp-muted">
           {{ t("toolbox.tools.cleanup.fdaHint") }}
@@ -898,7 +906,7 @@ onBeforeUnmount(() => {
       <section
         v-if="reviewOpen"
         ref="reviewSectionRef"
-        class="mb-2 rounded-[10px] border border-[#e6a23c55] bg-dp-card-bg px-2.5 py-[9px]"
+        class="mb-2 rounded-[10px] border border-[color-mix(in_srgb,var(--el-color-warning)_33%,transparent)] bg-dp-card-bg px-2.5 py-[9px]"
       >
         <div class="flex items-center gap-1.5">
           <span class="text-[11px] font-semibold text-dp-secondary">
@@ -910,15 +918,20 @@ onBeforeUnmount(() => {
           </el-button>
         </div>
         <template v-if="plan">
-          <div class="mt-1.5 text-[10.5px] text-dp-secondary">
-            {{ t("toolbox.tools.cleanup.review.count", { n: plan.targets.length }) }} ·
-            {{ fmt(plan.reclaim) }}
+          <div class="mt-1.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+            <span class="text-[15px] font-semibold tabular-nums text-dp-accent">{{ fmt(plan.reclaim) }}</span>
+            <span class="text-[10.5px] text-dp-tertiary">
+              {{ t("toolbox.tools.cleanup.review.count", { n: plan.targets.length }) }}
+            </span>
+            <span v-if="disk" class="w-full text-[10px] text-dp-tertiary">
+              {{ t("toolbox.tools.cleanup.review.afterSpace", { size: fmt(disk.available + plan.reclaim) }) }}
+            </span>
           </div>
           <div class="mt-1 max-h-24 overflow-y-auto rounded-[8px] bg-dp-btn-bg px-2 py-1">
             <div
               v-for="target in plan.targets.slice(0, 50)"
               :key="target.path"
-              class="flex items-center gap-2 text-[9.5px] leading-[1.5]"
+              class="flex items-center gap-2 text-[10px] leading-[1.5]"
             >
               <span
                 class="min-w-0 flex-1 truncate font-[ui-monospace,SFMono-Regular,Menlo,monospace] text-dp-muted"
@@ -926,7 +939,7 @@ onBeforeUnmount(() => {
               >{{ target.path }}</span>
               <span class="shrink-0 tabular-nums text-dp-tertiary">{{ fmt(target.bytes) }}</span>
             </div>
-            <div v-if="plan.targets.length > 50" class="text-[9.5px] text-dp-tertiary">
+            <div v-if="plan.targets.length > 50" class="text-[10px] text-dp-tertiary">
               …
             </div>
           </div>
@@ -934,14 +947,14 @@ onBeforeUnmount(() => {
             {{ t("toolbox.tools.cleanup.review.covered", { n: plan.covered.length }) }}
           </div>
           <template v-if="plan.blocked.length > 0">
-            <div class="mt-1 text-[10px] font-semibold text-[#e6a23c]">
+            <div class="mt-1 text-[10px] font-semibold text-[var(--el-color-warning)]">
               {{ t("toolbox.tools.cleanup.review.blocked", { n: plan.blocked.length }) }}
             </div>
             <div class="mt-0.5 max-h-20 overflow-y-auto">
               <div
                 v-for="blocked in plan.blocked"
                 :key="blocked.path"
-                class="truncate text-[9.5px] leading-[1.5] text-dp-tertiary"
+                class="truncate text-[10px] leading-[1.5] text-dp-tertiary"
                 :title="`${blocked.path}: ${blocked.error}`"
               >
                 {{ blocked.path }} — {{ blocked.error }}
@@ -971,7 +984,7 @@ onBeforeUnmount(() => {
                   <el-icon :size="11"><Delete /></el-icon>
                   {{ t("toolbox.tools.cleanup.moveToTrash") }}
                 </span>
-                <span class="mt-1 block text-[9.5px] leading-[1.4] text-dp-tertiary">
+                <span class="mt-1 block text-[10px] leading-[1.4] text-dp-tertiary">
                   {{ t("toolbox.tools.cleanup.review.trashHint") }}
                 </span>
               </button>
@@ -980,7 +993,7 @@ onBeforeUnmount(() => {
                 class="cursor-pointer rounded-[8px] border px-2 py-1.5 text-left transition-[border-color,background-color] duration-150 active:scale-[0.98]"
                 :class="
                   removalMode === 'permanent'
-                    ? 'border-[#f56c6c66] bg-[#f56c6c14]'
+                    ? 'border-[color-mix(in_srgb,var(--el-color-danger)_40%,transparent)] bg-[color-mix(in_srgb,var(--el-color-danger)_8%,transparent)]'
                     : 'border-dp-card-border bg-transparent hover:border-dp-card-hover-border'
                 "
                 :aria-pressed="removalMode === 'permanent'"
@@ -988,12 +1001,12 @@ onBeforeUnmount(() => {
               >
                 <span
                   class="flex items-center gap-1 text-[11px] leading-none"
-                  :class="removalMode === 'permanent' ? 'font-semibold text-[#f56c6c]' : 'text-dp-secondary'"
+                  :class="removalMode === 'permanent' ? 'font-semibold text-[var(--el-color-danger)]' : 'text-dp-secondary'"
                 >
                   <el-icon :size="11"><WarningFilled /></el-icon>
                   {{ t("toolbox.tools.cleanup.deletePermanently") }}
                 </span>
-                <span class="mt-1 block text-[9.5px] leading-[1.4] text-dp-tertiary">
+                <span class="mt-1 block text-[10px] leading-[1.4] text-dp-tertiary">
                   {{ t("toolbox.tools.cleanup.review.permanentHint") }}
                 </span>
               </button>

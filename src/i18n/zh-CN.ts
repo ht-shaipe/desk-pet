@@ -775,6 +775,7 @@ export default {
           review: "复核并清理",
           exit: "退出快速模式",
           noneSelected: "请至少选择一类要清理的内容",
+          footnote: "删除默认移到回收站，可在 Finder 恢复；永久删除不可恢复。",
           empty: "没有找到可快速清理的内容",
         },
     // 侧栏同键复用
@@ -827,6 +828,7 @@ export default {
           blocked: "{n} 项被安全规则拒绝",
           confirmTrash: "移到回收站（{count} 项 · {size}）",
           confirmPermanent: "永久删除（{count} 项 · {size}）",
+          afterSpace: "清理后可用约 {size}",
         },
         moveToTrash: "移到回收站",
         deletePermanently: "永久删除",

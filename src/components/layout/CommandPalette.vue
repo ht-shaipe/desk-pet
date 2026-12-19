@@ -302,7 +302,7 @@ onUnmounted(() => {
     class="absolute inset-0 z-40 flex justify-center pt-9 bg-black/25 backdrop-blur-[2px] animate-panel-in"
     @pointerdown.self="ui.closeCommandPalette()"
   >
-    <div class="w-[86%] max-w-[420px] h-fit bg-dp-card-bg border border-dp-card-border rounded-xl shadow-dp-panel overflow-hidden">
+    <div class="w-[86%] max-w-[420px] h-fit glass-material rounded-xl overflow-hidden">
       <div class="flex items-center gap-2 px-3 h-9 border-b border-dp-divider">
         <el-icon :size="13" class="text-dp-muted shrink-0"><Search /></el-icon>
         <input

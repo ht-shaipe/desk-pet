@@ -36,6 +36,31 @@
   --dp-note-input-bg: rgba(255, 255, 255, 0.75);
   --dp-dot-border: rgba(15, 23, 42, 0.2);
 
+  /* ---------- 全局设计基调 ----------
+   * 动效：统一时长与强 ease-out 曲线（收尾快、反馈及时）。
+   * 圆角：控件 8 / 小控件 6 / 卡片 10 / 弹窗 14（UnoCSS 侧为 rounded-dp-*）。 */
+  --dp-duration-fast: 120ms;
+  --dp-duration-base: 160ms;
+  --dp-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --dp-ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+
+  /* 字号刻度（UnoCSS 侧为 text-dp-*）：10 / 11 / 12 / 13 / 14 / 16，正文 13 */
+  --dp-font-2xs: 10px;
+  --dp-font-xs: 11px;
+  --dp-font-sm: 12px;
+  --dp-font-base: 13px;
+  --dp-font-md: 14px;
+  --dp-font-lg: 16px;
+
+  /* 磨砂玻璃材质（浮层 / 弹窗 / 提示共用）：半透明底 + 背景模糊 + 顶部高光。
+     底色取卡片色的 86% 透明度，深浅主题自动跟随同一套调色，不额外造灰。 */
+  --dp-glass-bg: color-mix(in srgb, var(--dp-card-bg) 86%, transparent);
+  --dp-glass-stroke: color-mix(in srgb, var(--dp-card-border) 75%, transparent);
+  --dp-glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.55);
+  --dp-glass-blur: 24px;
+  /* 强调色实底上的文字色（默认强调色为浅蓝 → 深墨）；自定义强调色由 lib/theme.ts 重新计算 */
+  --dp-on-accent: #0b1220;
+
   /* Element Plus 全局变量接管：表单控件统一到主题体系，消除默认灰 */
   --el-bg-color: var(--dp-card-bg);
   --el-bg-color-overlay: var(--dp-card-bg);
@@ -56,10 +81,19 @@
   --el-border-color-light: #d4dbe6;
   --el-border-color-lighter: #e4e9f0;
   --el-border-color-extra-light: #eef2f7;
-  --el-text-color-placeholder: #98a3b3;
+  /* EP 的文字色映射到 dp 语义色，避免 EP 自带灰色与主题文字两套体系 */
+  --el-text-color-primary: var(--dp-text-primary);
+  --el-text-color-regular: var(--dp-text-secondary);
+  --el-text-color-secondary: var(--dp-text-tertiary);
+  --el-text-color-placeholder: #6b7688;
   --el-text-color-disabled: #b6bfcc;
   --el-disabled-bg-color: #f4f6fa;
   --el-disabled-border-color: #dde3ec;
+  /* 控件圆角与过渡统一到设计基调（EP 默认 4px / 0.3s） */
+  --el-border-radius-base: 8px;
+  --el-border-radius-small: 6px;
+  --el-transition-duration: var(--dp-duration-base);
+  --el-transition-duration-fast: var(--dp-duration-fast);
   /* 弹窗/确认框圆角与宽度（默认 2px/420px：直角且宽过面板窗口） */
   --el-dialog-border-radius: 14px;
   --el-messagebox-width: 340px;
@@ -95,6 +129,7 @@ html.dark {
   --dp-danger-soft: rgba(245, 108, 108, 0.15);
   --dp-note-input-bg: rgba(0, 0, 0, 0.2);
   --dp-dot-border: rgba(255, 255, 255, 0.24);
+  --dp-glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.08);
 
   --el-bg-color: var(--dp-card-bg);
   --el-bg-color-overlay: #33353c;
@@ -108,10 +143,34 @@ html.dark {
   --el-border-color-light: #424857;
   --el-border-color-lighter: #3b414e;
   --el-border-color-extra-light: #343a46;
-  --el-text-color-placeholder: #747f94;
+  --el-text-color-primary: var(--dp-text-primary);
+  --el-text-color-regular: var(--dp-text-secondary);
+  --el-text-color-secondary: var(--dp-text-tertiary);
+  --el-text-color-placeholder: #909bad;
   --el-text-color-disabled: #5f6a7d;
   --el-disabled-bg-color: #2e323a;
   --el-disabled-border-color: #3f4450;
+  /* EP 的 dark/css-vars.css 用 html.dark（0-1-1）重设 primary 系列，压过本文件
+     :root（0-1-0）的接管；这里以同等选择器跟随用户强调色，避免出现第二种蓝。 */
+  --el-color-primary: var(--dp-accent);
+  --el-color-primary-light-3: color-mix(in srgb, var(--dp-accent) 70%, #1c1e22);
+  --el-color-primary-light-5: color-mix(in srgb, var(--dp-accent) 50%, #1c1e22);
+  --el-color-primary-light-7: color-mix(in srgb, var(--dp-accent) 30%, #1c1e22);
+  --el-color-primary-light-8: color-mix(in srgb, var(--dp-accent) 20%, #1c1e22);
+  --el-color-primary-light-9: color-mix(in srgb, var(--dp-accent) 10%, #1c1e22);
+  --el-color-primary-dark-2: var(--dp-accent-deep);
+}
+
+/* 减少透明度偏好：玻璃退化为实底并去掉模糊，保证可读性 */
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --dp-glass-bg: #ffffff;
+    --dp-glass-blur: 0px;
+  }
+
+  html.dark {
+    --dp-glass-bg: #23252b;
+  }
 }
 
 
@@ -206,6 +265,76 @@ body {
   color: var(--dp-text-primary);
   user-select: none;
   -webkit-user-select: none;
+}
+
+/* ---------- 全局交互微反馈 ---------- */
+
+/* 按钮按下有回应；过渡只动颜色 / 透明度 / 变换 */
+.el-button {
+  transition:
+    color var(--dp-duration-base) var(--dp-ease-out),
+    background-color var(--dp-duration-base) var(--dp-ease-out),
+    border-color var(--dp-duration-base) var(--dp-ease-out),
+    opacity var(--dp-duration-base) var(--dp-ease-out),
+    transform var(--dp-duration-fast) var(--dp-ease-out);
+}
+
+.el-button:not(.is-disabled):active {
+  transform: scale(0.98);
+}
+
+/* 实底主按钮的文字色跟随强调色亮度，保证对比度（text / plain / link 按钮不在强调底上，不受影响） */
+.el-button--primary:not(.is-text):not(.is-plain):not(.is-link) {
+  --el-button-text-color: var(--dp-on-accent, #ffffff);
+}
+
+.el-button:focus-visible,
+.el-checkbox:focus-within .el-checkbox__inner,
+.el-radio:focus-within .el-radio__inner {
+  outline: 2px solid color-mix(in srgb, var(--dp-accent) 70%, transparent);
+  outline-offset: 1px;
+}
+
+a:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--dp-accent) 70%, transparent);
+  outline-offset: 1px;
+}
+
+/* 文本选中使用强调色底 */
+::selection {
+  background: color-mix(in srgb, var(--dp-accent) 30%, transparent);
+}
+
+/* 所有滚动条统一到主题 thumb（view-scroll / dp-scroll 之外也保持一致） */
+.el-scrollbar__thumb {
+  background-color: color-mix(in srgb, var(--dp-text-tertiary) 55%, transparent);
+  opacity: 0.6;
+}
+.el-scrollbar__thumb:hover {
+  background-color: var(--dp-accent);
+  opacity: 0.75;
+}
+
+/* ---------- 磨砂玻璃：toast 与下拉浮层 ---------- */
+
+.el-message {
+  background: var(--dp-glass-bg) !important;
+  border-color: var(--dp-glass-stroke) !important;
+  backdrop-filter: blur(var(--dp-glass-blur)) saturate(180%);
+  box-shadow: var(--dp-glass-highlight), var(--dp-panel-shadow);
+}
+
+.el-message .el-message__content {
+  color: var(--dp-text-primary);
+}
+
+.el-select__popper.el-popper,
+.el-dropdown__popper.el-popper,
+.el-popover.el-popper {
+  background: var(--dp-glass-bg);
+  backdrop-filter: blur(var(--dp-glass-blur)) saturate(180%);
+  border-color: var(--dp-glass-stroke);
 }
 
 /* 界面缩放（设置-外观，80%-150%）：面板内容层用 CSS zoom 缩放（见 PanelContainer），

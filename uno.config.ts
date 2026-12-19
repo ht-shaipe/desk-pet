@@ -38,6 +38,22 @@ export default defineConfig({
     colors: {
       dp: dpColors,
     },
+    /* 紧凑桌面面板的字号刻度：正文 13，辅助信息不低于 10（10/11/12/13/14/16） */
+    fontSize: {
+      "dp-2xs": ["10px", "1.4"],
+      "dp-xs": ["11px", "1.45"],
+      "dp-sm": ["12px", "1.5"],
+      "dp-base": ["13px", "1.55"],
+      "dp-md": ["14px", "1.5"],
+      "dp-lg": ["16px", "1.4"],
+    },
+    /* 圆角刻度：控件 6/8、卡片 10、弹窗 14 */
+    borderRadius: {
+      "dp-sm": "6px",
+      "dp-md": "8px",
+      "dp-lg": "10px",
+      "dp-xl": "14px",
+    },
     boxShadow: {
       "dp-panel": "var(--dp-panel-shadow)",
       "dp-card": "var(--dp-card-shadow)",
@@ -82,12 +98,24 @@ export default defineConfig({
     /* 通用限高滚动区（view-root 以外）：只带主题 thumb 样式，不带 flex 约束 */
     "dp-scroll":
       "w-full [&_.el-scrollbar\\_\\_thumb]:bg-[color-mix(in_srgb,var(--dp-text-tertiary)_55%,transparent)] [&_.el-scrollbar\\_\\_thumb]:opacity-60 [&_.el-scrollbar\\_\\_thumb:hover]:bg-dp-accent [&_.el-scrollbar\\_\\_thumb:hover]:opacity-75",
+    /* 磨砂玻璃材质：半透明底 + 背景模糊 / 饱和度提升 + 顶部高光 + 细描边。
+       用于浮层（弹窗 / 提示 / 命令面板）；变量随深浅主题与「减少透明度」偏好切换。 */
+    "glass-material":
+      "bg-[var(--dp-glass-bg)] [backdrop-filter:blur(var(--dp-glass-blur))_saturate(180%)] "
+      + "border border-[var(--dp-glass-stroke)] shadow-[var(--dp-glass-highlight),var(--dp-panel-shadow)]",
     /* el-tooltip 轻量气泡：效果须配 effect="light" + popper-class="dp-tip" + :teleported="false"。
        !important 压过 EP 的 .el-popper.is-light（0-2-0），主题色全走 --dp-* 变量。 */
     "dp-tip":
-      "!rounded-[8px] !border !border-dp-card-border !bg-dp-panel-bg !px-2.5 !py-1.5 !text-[11px] !leading-[1.55] !text-dp-secondary shadow-dp-panel [&_.el-popper\\_\\_arrow]:hidden",
+      "!rounded-[8px] !border !border-[var(--dp-glass-stroke)] !bg-[var(--dp-glass-bg)] [backdrop-filter:blur(var(--dp-glass-blur))_saturate(180%)] "
+      + "!px-2.5 !py-1.5 !text-[11px] !leading-[1.55] !text-dp-secondary shadow-[var(--dp-glass-highlight),var(--dp-panel-shadow)] [&_.el-popper\\_\\_arrow]:hidden",
     /* 窗口边缘缩放手柄：透明命中区，悬停仅变对应方向光标（不做颜色高亮，否则会误以为是一条 UI 边框） */
     "rs-hint": "fixed pointer-events-auto",
+    /* 统一交互过渡：只动颜色 / 透明度 / 变换，150ms 强 ease-out；减动效时直接切换 */
+    "transition-dp":
+      "transition-[color,background-color,border-color,opacity,transform,box-shadow] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none",
+    /* 键盘焦点环：仅 focus-visible 出现，2px 强调色 */
+    "focus-ring":
+      "focus-visible:[outline:2px_solid_color-mix(in_srgb,var(--dp-accent)_70%,transparent)] focus-visible:outline-offset-1",
     /* AI 聊天 markdown 排版规范（v-html 生成，代码色用 color-mix(currentColor) 适配深浅主题）。
        注意：快捷类名不能以 sm-/md-/lg-/xl-/2xl- 等断点前缀开头，否则被 UnoCSS 当作变体吞掉不生成 */
     "chat-md-body": "min-w-0 [word-break:break-word] [&_p]:my-0 [&_p+p]:mt-[0.45em] "
@@ -118,7 +146,7 @@ export default defineConfig({
       + "[&>_:last-child]:after:animate-blink [&>_:last-child]:after:text-dp-accent",
     /* 面板内小弹窗基座：贴 dp 主题卡片 token、紧凑分区（class 落在 .el-dialog 根上，同 Chat.vue 基准） */
     "dp-dialog":
-      "bg-dp-panel-bg rounded-[14px] border border-dp-card-border shadow-dp-panel overflow-hidden "
+      "glass-material rounded-[14px] overflow-hidden "
       + "[&_.el-dialog\\_\\_header]:px-[16px] [&_.el-dialog\\_\\_header]:py-[12px] "
       + "[&_.el-dialog\\_\\_headerbtn]:top-[12px] [&_.el-dialog\\_\\_headerbtn]:right-[12px] "
       + "[&_.el-dialog\\_\\_title]:text-[13.5px] [&_.el-dialog\\_\\_title]:font-medium [&_.el-dialog\\_\\_title]:text-dp-primary "

@@ -777,6 +777,7 @@ export default {
           review: "Review & clean",
           exit: "Exit quick mode",
           noneSelected: "Select at least one category to clean",
+          footnote: "Deletions go to Trash by default (recoverable in Finder); permanent deletion cannot be undone.",
           empty: "Nothing to quick-clean was found",
         },
         filter: {
@@ -828,6 +829,7 @@ export default {
           blocked: "{n} items rejected by safety rules",
           confirmTrash: "Move to Trash ({count} items · {size})",
           confirmPermanent: "Delete permanently ({count} items · {size})",
+          afterSpace: "About {size} free after cleaning",
         },
         moveToTrash: "Move to Trash",
         deletePermanently: "Delete permanently",
