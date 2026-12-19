@@ -215,3 +215,65 @@ pub struct HttpRespRecord {
     /// ISO 时间字符串
     pub create_time: String,
 }
+
+/// 密码保险箱条目：password_enc / secret_fields_enc 存 base64(nonce || AES-256-GCM 密文)。
+/// 加解密只发生在 src-tauri 命令层，store 层只读写密文不感知密钥。
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct PasswordEntry {
+    pub id: String,
+    /// 条目类型：website | server | database | payment | note | wifi
+    #[serde(default = "default_password_kind")]
+    pub kind: String,
+    /// 分类名，空串归入默认分类（沿用 http_saved 的 group_name 模式，不建独立分类表）
+    pub category: String,
+    pub title: String,
+    pub username: String,
+    /// base64(nonce(12B) || AES-256-GCM 密文+tag)，store 层透传
+    pub password_enc: String,
+    pub url: String,
+    pub notes: String,
+    /// 类型专属明文字段 JSON（{"host":"…","port":"5432"}），由前端序列化，store 透传
+    pub extra: String,
+    /// 额外敏感字段密文（如卡号/CVV）：base64(nonce(12B) || AES-256-GCM(JSON(secrets)))，store 透传
+    pub secret_fields_enc: String,
+    pub favorite: bool,
+    /// ISO 时间字符串
+    pub create_time: String,
+    /// ISO 时间字符串
+    pub update_time: String,
+    /// 解密后的明文密码（非表字段：列表/保存命令返回值携带，store 层忽略不落库）
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub password: String,
+    /// 解密后的额外敏感字段（非表字段：命令层填充/消费，store 层忽略不落库）
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub secrets: std::collections::BTreeMap<String, String>,
+}
+
+/// kind 默认值：旧备份 JSON / 旧表行无 kind 时按网站登录条目处理。
+fn default_password_kind() -> String {
+    "website".to_string()
+}
+
+/// Default 的 kind 取 "website"（与 serde 默认一致），其余字段零值。
+impl Default for PasswordEntry {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            kind: default_password_kind(),
+            category: String::new(),
+            title: String::new(),
+            username: String::new(),
+            password_enc: String::new(),
+            url: String::new(),
+            notes: String::new(),
+            extra: String::new(),
+            secret_fields_enc: String::new(),
+            favorite: false,
+            create_time: String::new(),
+            update_time: String::new(),
+            password: String::new(),
+            secrets: std::collections::BTreeMap::new(),
+        }
+    }
+}

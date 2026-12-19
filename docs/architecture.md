@@ -9,7 +9,7 @@ Desk Pet 是**单进程、多 WebView 窗口**的 Tauri 2 应用：
 
 - 一个 Rust 主进程，持有 SQLite 连接、后台任务与系统资源；
 - 一个常驻的主窗口 `main`，承载「精灵 + 面板」两种形态；
-- 若干按需创建的独立窗口（磁盘分析、图库、文档、接口请求、文本对比、悬浮监控条、更新小窗）；
+- 若干按需创建的独立窗口（磁盘分析、图库、文档、接口请求、文本对比、多媒体处理、悬浮监控条、快捷搜索、状态浮层、更新小窗、卸载提示）；
 - 一个独立的 `notify` 窗口，使用独立 HTML 入口 `notify.html` 渲染番茄钟提醒浮层。
 
 ```text
@@ -74,6 +74,7 @@ Desk Pet 是**单进程、多 WebView 窗口**的 Tauri 2 应用：
 | `images` | `index.html?view=images[&tab=compress]` | `ImagesApp.vue` | `images_open` |
 | `docs` | `index.html?view=docs` | `DocsApp.vue` | `docs_open` |
 | `http` | `index.html?view=http` | `HttpApp.vue` | `http_open` |
+| `media` | `index.html?view=media` | `MediaApp.vue` | `media_open` |
 | `textdiff` | `index.html?view=textdiff` | `TextDiffApp.vue` | `textdiff_open` |
 | `monitorbar` | `index.html?view=monitorbar` | `FloatingMonitorApp.vue` | `monitorbar_toggle` |
 | `updater` | `index.html?view=updater` | `UpdaterWindow.vue` | `updater_open` |
@@ -88,8 +89,7 @@ Desk Pet 是**单进程、多 WebView 窗口**的 Tauri 2 应用：
 - 窗口已存在时聚焦并 `unminimize`，不重复创建；部分窗口支持事件切换内部视图（如 `images://set-view`）。
 - 隐藏 Dock（accessory 模式）下新窗口不会自动前置，创建后显式 `show` + `set_focus`。
 - 独立窗口启动时会读取 `settings.json` 同步主题、主题色与语言，不依赖主窗口状态。
-- `quicksearch` 与其他窗口不同：**常驻隐藏复用**（首次创建后不再销毁），因此主窗口改主题 / 主题色 /
-  语言时通过广播事件（`theme://changed`、`i18n://locale-changed`）让它实时跟随，而不是只在挂载时读一次设置。
+- `quicksearch` 与 `statuspop` 与其他窗口不同：**常驻隐藏复用**（首次创建后隐藏而不销毁，重显时只重定位），因此主窗口改主题 / 主题色 / 语言时通过广播事件（`theme://changed`、`i18n://locale-changed`）让它们实时跟随，而不是只在挂载时读一次设置。
 
 > 独立窗口不加载精灵 / 剪贴板 / 托盘逻辑，避免重复轮询与状态分叉。前端入口分流在
 > `src/main.ts` 的 `bootstrap()`。
@@ -108,7 +108,7 @@ Desk Pet 是**单进程、多 WebView 窗口**的 Tauri 2 应用：
 ### 3.1 Rust 侧（`src-tauri/src/lib.rs`）
 
 1. 注册插件：单实例、通知、HTTP、自启动、文件对话框、更新器、进程。
-2. 注册全部 Tauri 命令（157 个，清单见 [backend.md](backend.md)）。
+2. 注册全部 Tauri 命令（200 个，清单见 [backend.md](backend.md)）。
 3. 注册 `img://` 异步协议：在主线程回调中只取 URI，实际解码 / 读盘丢到阻塞线程池。
 4. `setup`：
    1. 解析并创建应用数据目录；
@@ -157,12 +157,15 @@ Desk Pet 是**单进程、多 WebView 窗口**的 Tauri 2 应用：
 
 | 目录 | 职责 | 约定 |
 | --- | --- | --- |
-| `src/views/` | 面板内的 8 个页面 | 根节点使用 `view-root`，滚动使用 `view-scroll` |
-| `src/*App.vue` | 独立窗口根组件 | 自行同步外观与窗口 resize |
-| `src/components/toolbox/` | 工具注册表与工具组件 | 新工具只需改 `registry.ts` + `tools/` + i18n |
+| `src/views/` | 面板内的 9 个页面（launcher / pomodoro / clipboard / stash / passwords / toolbox / chat / account / settings） | 根节点使用 `view-root`，滚动使用 `view-scroll` |
+| `src/*App.vue` | 独立窗口根组件（analyzer / images / docs / http / media / textdiff / monitorbar / statuspop / quicksearch / uninstall / updater） | 自行同步外观与窗口 resize |
+| `src/components/toolbox/` | 工具注册表与工具组件（13 个工具，含 `media` / `devkit`） | 新工具只需改 `registry.ts` + `tools/` + i18n |
 | `src/components/pet/` | 精灵渲染、拖拽、时钟 / 徽标 | 位置与尺寸由 `windowCtl` 驱动 |
-| `src/components/layout/` | 面板容器、标签导航、头部拖动 | 标签切换只改 `ui.activeView` |
-| `src/stores/` | Pinia 状态 | 配置、剪贴板、收藏、启动器、番茄钟、UI |
+| `src/components/layout/` | 面板容器、标签导航、导航布局编辑器、命令面板 | 标签切换只改 `ui.activeView`；导航顺序 / 隐藏存 localStorage |
+| `src/components/password/` | 密码类型注册表、密码生成器 | 类型专属字段与加密字段走 `PasswordEntry` 契约 |
+| `src/components/media/` | 视频音轨提取、语音转写 / TTS 页签 | 监听 `media://*` 进度与结果事件 |
+| `src/components/http/`、`src/components/disk/`、`src/components/settings/` | 接口请求编辑器 / 侧栏 / 响应树、磁盘 treemap、MCP 服务设置 | 纯展示 / 表单组件 |
+| `src/stores/` | Pinia 状态 | 配置、剪贴板、收藏、启动器、番茄钟、UI（含命令面板、活跃视图） |
 | `src/composables/` | 有副作用的组合逻辑 | 云同步、gRPC 通道、拖拽、更新器 |
 | `src/api/` | `invoke` / HTTP / 事件封装 | 命名与 Rust 命令一一对应，统一返回类型化 Promise |
 | `src/lib/` | 纯逻辑与基础设施 | 窗口控制、主题、stash 格式、AI 工具、日志、toast |
@@ -180,16 +183,16 @@ Desk Pet 是**单进程、多 WebView 窗口**的 Tauri 2 应用：
 | `src-tauri/src/mcp_server.rs` | 内置 MCP stdio 服务端协议（JSON-RPC 2.0，`handle_line` 纯函数可测） |
 | `src-tauri/src/bin/mcp_server.rs` | `desk-pet-mcp` 二进制入口：设置页「AI 接入」，AI 客户端 stdio 拉起 |
 | `src-tauri/src/tray.rs` | 托盘菜单、显隐、国际化重建 |
-| `src-tauri/src/state.rs` | `AppState`：Store、剪贴板缓存、通道、MCP、任务取消标志、监控采样器 |
+| `src-tauri/src/state.rs` | `AppState`：Store、剪贴板缓存与敏感文本跳过集合、通道、MCP、任务取消标志、监控采样器、保持唤醒、语义搜索管线与下载 / 向量化标志 |
 | `src-tauri/src/paths.rs` | 应用数据目录解析与创建 |
 
 ### 4.3 可复用 crate
 
 | crate | 依赖 Tauri | 职责 |
 | --- | --- | --- |
-| `deskpet-store` | 否 | SQLite 持久化、设置读写、旧数据迁移、头像、图库 / 文档数据层 |
-| `deskpet-os` | 否 | 应用启动、快捷操作、剪贴板、文件落盘、图片压缩 / 水印、系统监控、设备信息、macOS 菜单栏 / 窗口圆角 |
-| `deskpet-disk` | 否 | 磁盘扫描、分配大小计量、分类、删除护栏、treemap 布局、insights |
+| `deskpet-store` | 否 | SQLite 持久化、设置读写、旧数据迁移、头像、图库 / 文档 / 历史性能 / 向量数据、密码保险箱加密与备份格式（`vault.rs`） |
+| `deskpet-os` | 否 | 应用启动、快捷操作、剪贴板、文件落盘、文件哈希、图片压缩 / 水印、系统监控、设备信息、macOS 菜单栏 / 窗口圆角 / 截图、计量网络探测、低电量判断、线程 QoS、lsof / 端口扫描 |
+| `deskpet-disk` | 否 | 磁盘扫描、分配大小计量、分类、删除护栏、treemap 布局、insights、通用目录分析（`analysis.rs`） |
 | `deskpet-embed` | 否 | 语义搜索：WordPiece 分词、candle CPU 推理（bge-small-zh）、OpenAI 兼容 `/embeddings`、模型按需下载、向量对账 / 余弦检索 |
 | `channel-client` | 否 | gRPC 双向流客户端；proto 副本 + 已提交的生成代码，构建不依赖 protoc |
 
@@ -201,13 +204,19 @@ Desk Pet 是**单进程、多 WebView 窗口**的 Tauri 2 应用：
 
 ```rust
 pub struct AppState {
-    pub clipboard: Mutex<Vec<ClipEntry>>,        // 剪贴板内存缓存
-    pub store: Mutex<Store>,                     // SQLite 连接
-    pub channel: Mutex<Option<ChannelHandle>>,   // gRPC 通道发送端
+    pub clipboard: Mutex<Vec<ClipEntry>>,          // 剪贴板内存缓存
+    pub clipboard_secrets: Mutex<HashMap<String, u64>>, // 密码等敏感文本的剪贴板跳过集合（value 为到期 ms）
+    pub store: Mutex<Store>,                       // SQLite 连接
+    pub channel: Mutex<Option<ChannelHandle>>,     // gRPC 通道发送端与取消信号
     pub mcp: Mutex<HashMap<String, McpServerHandle>>,
     pub image_tasks: Mutex<HashMap<i64, Arc<AtomicBool>>>, // 图库扫描 / 去重取消标志
     pub doc_tasks: Mutex<HashMap<i64, Arc<AtomicBool>>>,   // 文档扫描取消标志
-    pub monitor: Mutex<Monitor>,                 // 监控采样器（跨调用保存计数）
+    pub monitor: Mutex<Monitor>,                   // 监控采样器（跨调用保存计数）
+    pub keep_awake: Mutex<Option<KeepAwakeGuard>>, // caffeinate -i 子进程句柄（Drop 时自动 kill）
+    pub embed: EmbedPipeline,                      // 语义搜索管线（模型标签 + 内存向量缓存）
+    pub embed_backfill: Mutex<Option<Arc<AtomicBool>>>, // 后台标题向量化取消标志
+    pub embed_backfill_retry: AtomicBool,          // 向量化进行中再次触发时置位，结束后补跑
+    pub embed_download: Mutex<Option<Arc<AtomicBool>>>, // 本地嵌入模型下载取消标志
 }
 ```
 
@@ -216,8 +225,8 @@ pub struct AppState {
 - **SQLite 串行访问**：所有数据库操作在 `state.store.lock()` 内完成；耗时扫描不要在持锁期间执行。
 - **主线程只做窗口操作**：`WebviewWindowBuilder`、`set_dock_visibility` 等通过
   `app.run_on_main_thread` 调度；CPU 采样、图片解码、文件扫描走 `spawn_blocking`。
-- **取消标志**：长任务（图库扫描、去重、文档扫描）写入 `AtomicBool`，命令侧 `*_task_cancel` 置位。
-- **序号守卫**：前端对可能乱序返回的请求（监控采样、删除计划）使用递增序号丢弃过期响应。
+- **取消标志**：长任务（图库扫描 / 去重、文档扫描、嵌入模型下载、标题向量化）写入 `AtomicBool`，命令侧 `*_cancel` 置位；媒体安装 / 转写 / 提取通过 `media_*_cancel` 取消并 kill 子进程。
+- **返回顺序保护**：前端对可能乱序返回的请求（监控采样、删除计划）使用递增序号丢弃过期响应。
 
 ## 6. 事件
 
@@ -231,6 +240,11 @@ Rust → 前端的 Tauri 事件按域命名，前端在对应 store / 根组件�
 | `images://thumb-ready` | Rust → images | 单张缩略图生成完成 |
 | `images://dedup-progress` | Rust → images | 去重任务进度 |
 | `images://set-view` | Rust → images | 已打开的图库窗口切换内部视图 |
+| `media://install-log` / `media://install-done` | Rust → 全部窗口 | ffmpeg / whisper.cpp 的 Homebrew 安装日志与结束 |
+| `media://extract-progress` / `media://extract-done` | Rust → 全部窗口 | 视频音轨提取进度与结束 |
+| `media://stt-model-download` | Rust → 全部窗口 | whisper ggml 模型下载进度与结束 |
+| `media://transcribe-progress` / `media://transcribe-partial` / `media://transcribe-done` | Rust → 全部窗口 | 语音转写进度、实时增量文本与结果 |
+| `media://tts-done` / `media://tts-speak-done` / `media://tts-edge-speak-done` | Rust → 全部窗口 | 系统 TTS / Edge TTS 保存与试听结束 |
 | `monitorbar://state` | Rust → 全部窗口 | 悬浮监控条开关状态 |
 | `monitorbar://click-through` | 主窗口 → 悬浮条 | 鼠标穿透开关 |
 | `monitorbar://sections` | 主窗口 → 悬浮条 | CPU / 内存 / 网速分区开关 |
@@ -242,6 +256,9 @@ Rust → 前端的 Tauri 事件按域命名，前端在对应 store / 根组件�
 | `channel://push-notice` | Rust → notify | 推送提醒浮层 |
 | `pomodoro://session-done` | 主窗口 → notify | 番茄钟阶段完成 |
 | `quicksearch://shown` | Rust → quicksearch | 搜索窗呼出，前端清空输入并聚焦 |
+| `statuspop://shown` | Rust → statuspop | 状态浮层重显，前端刷新数据与外观 |
+| `embed://download-progress` / `embed://backfill-progress` | Rust → 全部窗口 | 本地嵌入模型下载 / 标题向量化进度 |
+| `embed://config-changed` | Rust → 全部窗口 | 嵌入配置保存生效 |
 | `app://open-view` | Rust → main | `main_open` 唤起主窗口后的深链跳转 |
 | `uninstall://app` / `uninstall://dismissed` / `uninstall://cleaned` | Rust → uninstall / main | 卸载提示窗生命周期（发现 / 移出废纸篓 / 清理完成） |
 | `http-sse` / `http-sse-done` | Rust → 全部 | `http` 窗口 SSE 流式请求事件与结束 |
@@ -250,8 +267,8 @@ Rust → 前端的 Tauri 事件按域命名，前端在对应 store / 根组件�
 | `app://name-changed` | 前端 → Rust | 应用名变更，重建托盘提示 |
 
 > 磁盘清理 / 分析的扫描进度**不走 Tauri 事件**，而是本地 `127.0.0.1:<随机端口>/cleanup/events/<job>`
-> 的 SSE。原因是扫描事件高频、体积大，SSE 有天然背压与断线语义，且 `axum` 实现简单；服务启动时校验
-> `Origin`，只允许 Tauri / localhost 来源。
+> （其中「通用磁盘分析」使用同端口服务的 `/analysis/events/<job>`）的 SSE。原因是扫描事件高频、体积大，
+> SSE 有天然背压与断线语义，且 `axum` 实现简单；服务启动时校验 `Origin`，只允许 Tauri / localhost 来源。
 
 ## 7. 关键数据流
 
@@ -318,6 +335,7 @@ Rust → 前端的 Tauri 事件按域命名，前端在对应 store / 根组件�
 ```
 
 - 分析窗口树缓存按 `scanId` LRU 保留 2 份，10 分钟 TTL；窗口关闭可显式释放。
+- 通用磁盘分析（`disk_analysis_start`）走独立 SSE 端点 `/analysis/events/<job>`，结果快照保留 10 分钟 / 最近 4 份；`disk_analysis_plan` / `disk_analysis_delete` 只接受该快照内的条目并复用 `removal::plan` 护栏。
 - 删除前必须生成计划；永久删除不可恢复，默认回收站。
 - `deskpet-disk` 的删除护栏包含路径规范化、符号链接检查、家目录 / 整仓保护等。
 
@@ -373,6 +391,68 @@ SVG 渲染 CPU / 内存 / 网络三张趋势图；`history_apps_at` 取点击时
 
 与 `mcp.rs`（MCP 客户端，连接外部 MCP 服务器供 AI 对话调用）互为两端，二者独立。
 
+### 7.9 密码保险箱
+
+```text
+Passwords.vue（列表 / 编辑对话框 / 密码生成器 / 导入导出）
+  └─ invoke list_passwords / upsert_password / delete_password ...
+       └─ password_cmds 用 vault.key 做 AES-256-GCM 加解密
+            ├─ password_enc 存密码密文，secret_fields_enc 存卡号/CVV 等额外敏感字段密文
+            └─ 其余字段（标题 / 用户名 / URL / 备注 / extra 明文 JSON）直接存 SQLite
+复制密码
+  └─ copy_password_secret：先登记 AppState.clipboard_secrets → 写剪贴板 → TTL 线程清空
+       └─ 1s 剪贴板轮询命中跳过集合：不进历史、不落库、不广播
+导出 / 导入备份
+  └─ 用户口令经 PBKDF2-HMAC-SHA256（210k 次）派生密钥 → AES-256-GCM 加密全部条目 JSON
+```
+
+安全边界（本地密钥与 DB 同机同目录，属轻量混淆；导出文件才是口令真加密）见
+[feature-passwords.md](feature-passwords.md)。
+
+### 7.10 多媒体处理
+
+```text
+工具箱「多媒体处理」/ 工具深链
+  └─ media_open → 创建或聚焦独立窗口 media（900×640）
+       ├─ 视频处理：ffmpeg_detect → （未装）ffmpeg_install（Homebrew，事件日志）
+       │    └─ media_probe_audio → media_extract_audio（copy/mp3/wav）
+       │         └─ 进度 media://extract-progress、结束 media://extract-done
+       └─ 语音处理
+            ├─ 语音转文字：whisper_detect → whisper_install + 模型下载（ggml，HF/镜像）
+            │    └─ media_transcribe：ffmpeg 转 16k WAV → whisper-cli；partial / progress / done 事件
+            └─ 文字转语音：系统 say / Edge TTS；试听与保存结果事件 media://tts-*
+```
+
+重任务（安装、模型下载、提取、转写、合成）都在后台线程并降 utility QoS；取消命令 kill 子进程或置
+取消标志。模型目录为 `<app_data_dir>/models/whisper/`。
+
+### 7.11 菜单栏监控芯片与状态浮层
+
+```text
+MonitorTool / 设置开启菜单栏芯片
+  └─ 前端定时 monitor_sample → monitor_menubar_set（绘制芯片图挂到系统菜单栏）
+点击菜单栏芯片
+  └─ Rust 点击回调 → status_popover_toggle
+       ├─ 首次：创建 statuspop 窗口（336×480，常驻隐藏复用）
+       └─ 重显：按芯片屏幕位置重定位 → emit statuspop://shown
+            └─ StatusPopoverApp：采样数据 / Top 应用内存 / 清理释放 / 结束应用
+失焦或 Esc → status_popover_close（记录时间戳避免与芯片点击互抢，隐藏而非销毁）
+```
+
+芯片样式与悬浮条共用 `sections`（cpu / mem / net）及 2s 刷新节奏；隐藏 Dock 时仍可从菜单栏访问。
+
+### 7.12 命令面板、导航布局与界面缩放
+
+- **命令面板（`CommandPalette.vue`）**：展开态下按 `Cmd/Ctrl+Shift+P` 开关；输入按「前缀 > 包含 >
+  关键词」加权过滤，支持方向键与 Enter / Esc。命令涵盖切换视图、面板 / 主题 / 番茄钟、剪贴板操作、
+  13 个工具箱工具、检查更新、退出等（全局快捷键切换面板显隐是另一条 Rust 侧 `shortcut_panel` 路径）。
+- **导航布局编辑器（`PanelContainer.vue`）**：展开态导航右上角进入编辑，拖拽排序、点击隐藏 / 恢复、
+  重置；布局存 `localStorage` 的 `panel.navLayout`（order 恒含全量 tab，hidden 为子集），至少保留一个
+  可见标签；隐藏当前视图时自动切到第一个可见标签。
+- **界面缩放（`ui_scale` 80–150）**：设置-外观滑块写入 `settings.ui_scale` 与 `:root --dp-ui-zoom`；
+  面板内容层用 CSS `zoom` 并补偿宽高 `100/zoom`，外壳（圆角 / 阴影 / 定位）不缩放；body 直挂的
+  Element Plus 浮层通过 `--dp-ui-zoom` 跟随。
+
 ## 8. 外部协议
 
 | 协议 | 位置 | 说明 |
@@ -383,8 +463,10 @@ SVG 渲染 CPU / 内存 / 网络三张趋势图；`history_apps_at` 取点击时
 | 实时通道 | `src-tauri/src/channel.rs` | gRPC `channel.v1.ChannelService/Open`，双向流 |
 | MCP | `src-tauri/src/mcp.rs` | `rmcp` 0.8，stdio 子进程 / Streamable HTTP |
 | 内置 MCP 服务端 | `src-tauri/src/mcp_server.rs` + `bin/mcp_server.rs` | `desk-pet-mcp` stdio 二进制，手写 JSON-RPC 2.0，4 只读工具 |
-| 自动更新 | `tauri.conf.json` + `useUpdater.ts` | `tauri-plugin-updater`，签名校验 |
+| 自动更新 | `tauri.conf.json` + `useUpdater.ts` | `tauri-plugin-updater`，minisign 签名校验 |
 | 发布上传 | `.github/workflows/hub-upload.yml` | `POST /api/core/release/upload`，multipart |
+| 微软 Edge TTS | `src-tauri/src/tauri_cmds/media_tts_edge_cmds.rs` | 用户触发试听 / 保存时连接 `speech.platform.bing.com` WSS 合成端点（免费、无 key） |
+| whisper 模型下载 | `src-tauri/src/tauri_cmds/media_stt_cmds.rs` | `huggingface.co` 直链，可选 `hf-mirror.com` 镜像 |
 
 ## 9. 平台差异与踩坑记录
 
@@ -414,8 +496,8 @@ SVG 渲染 CPU / 内存 / 网络三张趋势图；`history_apps_at` 取点击时
 
 | 需求 | 扩展位置 |
 | --- | --- |
-| 新增面板标签页 | `stores/ui.ts` 的 `PanelView` + `PanelContainer.vue` 的 `tabs` + 新建 `views/` + i18n |
-| 新增工具箱工具 | `components/toolbox/tools/` + `registry.ts` + i18n |
+| 新增面板标签页 | `stores/ui.ts` 的 `PanelView` + `PanelContainer.vue` 的 `ALL_TABS` + 新建 `views/` + i18n（导航布局自动按全量顺序兼容） |
+| 新增工具箱工具 | `components/toolbox/tools/` + `registry.ts` + i18n（另需在 `ui.openToolboxTool` / 命令面板按需登记） |
 | 新增独立窗口 | `index.html?view=xxx` 根组件 + `main.ts` 分支 + Rust 创建命令 + `capabilities/default.json` |
 | 新增 Tauri 命令 | `tauri_cmds/<域>.rs` + `lib.rs` 注册 + `api/<域>.ts` 封装 |
 | 新增数据表 | `deskpet-store/src/store.rs` 的 `DDL` + 幂等迁移 + 数据访问方法 + 文档 |

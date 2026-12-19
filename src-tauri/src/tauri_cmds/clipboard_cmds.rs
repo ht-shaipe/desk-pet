@@ -280,6 +280,17 @@ pub fn start_poll(app: AppHandle) {
                 .filter(|t| !t.is_empty());
 
             if let Some(text) = text {
+                // 密码保险箱复制的敏感文本：命中跳过集合则完全不进入历史
+                // （不更新 last_text、不落库、不广播）；集合过期清理由复制命令的 TTL 线程负责
+                if app
+                    .state::<AppState>()
+                    .clipboard_secrets
+                    .lock()
+                    .unwrap()
+                    .contains_key(&text)
+                {
+                    continue;
+                }
                 if last_text.as_deref() == Some(text.as_str()) {
                     continue;
                 }

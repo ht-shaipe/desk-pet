@@ -6,6 +6,7 @@ export type PanelView =
   | "pomodoro"
   | "clipboard"
   | "stash"
+  | "passwords"
   | "toolbox"
   | "chat"
   | "account"

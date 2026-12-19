@@ -11,12 +11,14 @@ import { getAppIcon, getAppIconPath, launchItem, listApps } from "@/api/launcher
 import { quickAction } from "@/api/system";
 import { useLauncherStore } from "@/stores/launcher";
 import { useConfigStore } from "@/stores/config";
+import { useUiStore } from "@/stores/ui";
 import { fuzzyMatch } from "@/lib/search";
 import type { AppEntry, LaunchType, LauncherItem } from "@/types";
 
 const { t } = useI18n();
 const store = useLauncherStore();
 const config = useConfigStore();
+const ui = useUiStore();
 const editMode = ref(false);
 const dialogVisible = ref(false);
 const editingId = ref<string | null>(null);
@@ -59,6 +61,8 @@ const quickVisible = computed(() =>
 async function onQuickAction(item: QuickItem) {
   try {
     await quickAction(item.action);
+    // 快捷操作已生效：收起面板，把屏幕让给系统结果
+    ui.collapse();
   } catch (e) {
     ElMessage.error(String(e));
   }
@@ -125,6 +129,8 @@ async function onLaunch(item: LauncherItem) {
     await launchItem(item);
     // 记录启动历史：置顶/最近启动排序与快捷搜索频率权重用
     store.recordLaunch(item.id);
+    // 启动成功即收起面板；失败时保留面板显示错误
+    ui.collapse();
   } catch (e) {
     ElMessage.error(t("launcher.launchFail", { err: String(e) }));
   }

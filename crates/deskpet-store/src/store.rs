@@ -5,7 +5,7 @@ use crate::Result;
 use crate::migrate::migrate_json;
 use crate::models::{
     ChatEntry, ClipEntry, Favorite, HttpEnv, HttpHistory, HttpRespRecord, HttpSaved,
-    LauncherConfig, LauncherItem, Note,
+    LauncherConfig, LauncherItem, Note, PasswordEntry,
 };
 
 const DB_FILE: &str = "deskpet.db";
@@ -406,7 +406,23 @@ CREATE TABLE IF NOT EXISTS metric_sample (
     cpu_temp REAL,
     fan_rpm INTEGER,
     top_apps TEXT NOT NULL DEFAULT '[]'
-);";
+);
+CREATE TABLE IF NOT EXISTS password_entry (
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL DEFAULT 'website',
+    category TEXT NOT NULL DEFAULT '',
+    title TEXT NOT NULL DEFAULT '',
+    username TEXT NOT NULL DEFAULT '',
+    password_enc TEXT NOT NULL DEFAULT '',
+    url TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',
+    extra TEXT NOT NULL DEFAULT '',
+    secret_fields_enc TEXT NOT NULL DEFAULT '',
+    favorite INTEGER NOT NULL DEFAULT 0,
+    create_time TEXT NOT NULL DEFAULT '',
+    update_time TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_password_entry_cat ON password_entry(category);";
 
 /// 本地存储：SQLite（WAL），打开时建表并按需迁移旧 JSON 数据。
 pub struct Store {
@@ -455,6 +471,19 @@ impl Store {
         );
         let _ = conn.execute(
             "ALTER TABLE launcher ADD COLUMN last_launched_at INTEGER NOT NULL DEFAULT 0",
+            [],
+        );
+        // 旧 password_entry 表无多类型列时补加（同上，幂等；存量行 kind 归 website）
+        let _ = conn.execute(
+            "ALTER TABLE password_entry ADD COLUMN kind TEXT NOT NULL DEFAULT 'website'",
+            [],
+        );
+        let _ = conn.execute(
+            "ALTER TABLE password_entry ADD COLUMN extra TEXT NOT NULL DEFAULT ''",
+            [],
+        );
+        let _ = conn.execute(
+            "ALTER TABLE password_entry ADD COLUMN secret_fields_enc TEXT NOT NULL DEFAULT ''",
             [],
         );
         migrate_json(&conn, dir)?;
@@ -1045,6 +1074,168 @@ impl Store {
         };
         Ok(count)
     }
+
+    /* ---------- 密码保险箱（store 层只读写密文，不感知密钥） ---------- */
+
+    /// 全部密码条目（收藏在前，其余按更新时间新 → 旧）。
+    pub fn list_password_entries(&self) -> Result<Vec<PasswordEntry>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, kind, category, title, username, password_enc, url, notes, extra,
+                    secret_fields_enc, favorite, create_time, update_time
+             FROM password_entry
+             ORDER BY favorite DESC, update_time DESC, rowid DESC",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok(PasswordEntry {
+                id: row.get(0)?,
+                kind: row.get(1)?,
+                category: row.get(2)?,
+                title: row.get(3)?,
+                username: row.get(4)?,
+                password_enc: row.get(5)?,
+                url: row.get(6)?,
+                notes: row.get(7)?,
+                extra: row.get(8)?,
+                secret_fields_enc: row.get(9)?,
+                favorite: row.get::<_, i64>(10)? != 0,
+                create_time: row.get(11)?,
+                update_time: row.get(12)?,
+                password: String::new(),
+                secrets: std::collections::BTreeMap::new(),
+            })
+        })?;
+        Ok(rows.filter_map(|r| r.ok()).collect())
+    }
+
+    /// 新增或更新密码条目（id 空则生成；时间缺省补当前），返回落库条目。
+    pub fn upsert_password_entry(&self, item: &PasswordEntry) -> Result<PasswordEntry> {
+        let mut saved = item.clone();
+        if saved.id.trim().is_empty() {
+            saved.id = format!("p-{}", uuid::Uuid::new_v4());
+        }
+        let now = iso_now();
+        let create_time = if saved.create_time.trim().is_empty() {
+            now.clone()
+        } else {
+            saved.create_time.clone()
+        };
+        let update_time = if saved.update_time.trim().is_empty() {
+            now.clone()
+        } else {
+            saved.update_time.clone()
+        };
+        self.conn.execute(
+            "INSERT INTO password_entry (id, kind, category, title, username, password_enc,
+                                         url, notes, extra, secret_fields_enc, favorite,
+                                         create_time, update_time)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+             ON CONFLICT(id) DO UPDATE SET
+                kind = excluded.kind,
+                category = excluded.category,
+                title = excluded.title,
+                username = excluded.username,
+                password_enc = excluded.password_enc,
+                url = excluded.url,
+                notes = excluded.notes,
+                extra = excluded.extra,
+                secret_fields_enc = excluded.secret_fields_enc,
+                favorite = excluded.favorite,
+                update_time = excluded.update_time",
+            rusqlite::params![
+                saved.id,
+                saved.kind,
+                saved.category,
+                saved.title,
+                saved.username,
+                saved.password_enc,
+                saved.url,
+                saved.notes,
+                saved.extra,
+                saved.secret_fields_enc,
+                saved.favorite,
+                create_time,
+                update_time
+            ],
+        )?;
+        saved.create_time = create_time;
+        saved.update_time = update_time;
+        Ok(saved)
+    }
+
+    /// 批量导入密码条目（INSERT OR REPLACE，id 空则生成），事务一次提交，返回条数。
+    pub fn upsert_password_entries_batch(&self, items: &[PasswordEntry]) -> Result<usize> {
+        if items.is_empty() {
+            return Ok(0);
+        }
+        let now = iso_now();
+        let tx = self.conn.unchecked_transaction()?;
+        let mut count = 0usize;
+        for item in items {
+            let id = if item.id.trim().is_empty() {
+                format!("p-{}", uuid::Uuid::new_v4())
+            } else {
+                item.id.clone()
+            };
+            let create_time = if item.create_time.trim().is_empty() {
+                now.clone()
+            } else {
+                item.create_time.clone()
+            };
+            let update_time = if item.update_time.trim().is_empty() {
+                now.clone()
+            } else {
+                item.update_time.clone()
+            };
+            tx.execute(
+                "INSERT OR REPLACE INTO password_entry (id, kind, category, title, username,
+                                                        password_enc, url, notes, extra,
+                                                        secret_fields_enc, favorite,
+                                                        create_time, update_time)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+                rusqlite::params![
+                    id,
+                    item.kind,
+                    item.category,
+                    item.title,
+                    item.username,
+                    item.password_enc,
+                    item.url,
+                    item.notes,
+                    item.extra,
+                    item.secret_fields_enc,
+                    item.favorite,
+                    create_time,
+                    update_time
+                ],
+            )?;
+            count += 1;
+        }
+        tx.commit()?;
+        Ok(count)
+    }
+
+    /// 删除密码条目（按 id），返回受影响条数。
+    pub fn delete_password_entry(&self, id: &str) -> Result<usize> {
+        Ok(self
+            .conn
+            .execute("DELETE FROM password_entry WHERE id = ?1", [id])?)
+    }
+
+    /// 重命名分类（整组迁移），返回受影响条数。
+    pub fn rename_password_category(&self, old: &str, new: &str) -> Result<usize> {
+        Ok(self.conn.execute(
+            "UPDATE password_entry SET category = ?2, update_time = ?3 WHERE category = ?1",
+            rusqlite::params![old, new, iso_now()],
+        )?)
+    }
+
+    /// 删除分类：条目迁回默认分类（category = ''），返回受影响条数。
+    pub fn delete_password_category(&self, name: &str) -> Result<usize> {
+        Ok(self.conn.execute(
+            "UPDATE password_entry SET category = '', update_time = ?2 WHERE category = ?1",
+            rusqlite::params![name, iso_now()],
+        )?)
+    }
 }
 
 /// 每个请求键保留的响应历史上限。
@@ -1627,5 +1818,127 @@ mod tests {
 
         store.clear_http_history().unwrap();
         assert!(store.list_http_history(100).unwrap().is_empty());
+    }
+
+    #[test]
+    fn password_entry_crud_and_category_ops() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path()).unwrap();
+
+        // 新增：id 空自动生成、时间缺省补当前
+        let e1 = PasswordEntry {
+            id: String::new(),
+            kind: "server".into(),
+            category: "工作".into(),
+            title: "GitHub".into(),
+            username: "u1".into(),
+            password_enc: "enc-1".into(),
+            url: "https://github.com".into(),
+            extra: r#"{"host":"10.0.0.1","port":"22"}"#.into(),
+            secret_fields_enc: "senc-1".into(),
+            ..Default::default()
+        };
+        let saved1 = store.upsert_password_entry(&e1).unwrap();
+        assert!(!saved1.id.is_empty(), "id 空时自动生成");
+        assert!(!saved1.create_time.is_empty());
+        assert!(!saved1.update_time.is_empty());
+
+        // 收藏条目排最前（Default 的 kind 为 website）
+        let e2 = PasswordEntry {
+            id: "p-2".into(),
+            category: "工作".into(),
+            title: "置顶条目".into(),
+            password_enc: "enc-2".into(),
+            favorite: true,
+            ..Default::default()
+        };
+        assert_eq!(e2.kind, "website");
+        store.upsert_password_entry(&e2).unwrap();
+        let list = store.list_password_entries().unwrap();
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0].id, "p-2", "收藏在前");
+        // password / secrets 为解密后明文，store 层不落库不返回
+        assert!(list.iter().all(|e| e.password.is_empty()));
+        assert!(list.iter().all(|e| e.secrets.is_empty()));
+        // 多类型列完整往返
+        let reloaded = list.iter().find(|e| e.id == saved1.id).unwrap();
+        assert_eq!(reloaded.kind, "server");
+        assert_eq!(reloaded.extra, r#"{"host":"10.0.0.1","port":"22"}"#);
+        assert_eq!(reloaded.secret_fields_enc, "senc-1");
+        assert_eq!(reloaded.secrets.len(), 0);
+
+        // 更新：同 id 覆盖，create_time 冲突时不被覆盖
+        let mut edited = saved1.clone();
+        edited.title = "GitHub 编辑".into();
+        edited.update_time = String::new();
+        let saved2 = store.upsert_password_entry(&edited).unwrap();
+        assert_eq!(saved2.id, saved1.id);
+        assert_eq!(saved2.title, "GitHub 编辑");
+        assert_eq!(saved2.create_time, saved1.create_time, "create_time 保留");
+
+        // 分类重命名 / 删除（条目迁回默认分类）
+        assert_eq!(store.rename_password_category("工作", "Work").unwrap(), 2);
+        assert_eq!(store.delete_password_category("Work").unwrap(), 2);
+        let list = store.list_password_entries().unwrap();
+        assert!(list.iter().all(|e| e.category.is_empty()));
+
+        // 删除条目
+        assert_eq!(store.delete_password_entry(&saved1.id).unwrap(), 1);
+        assert_eq!(store.list_password_entries().unwrap().len(), 1);
+
+        // 批量导入：id 空生成、同 id REPLACE
+        let batch = vec![
+            PasswordEntry {
+                id: "p-3".into(),
+                title: "批量1".into(),
+                password_enc: "enc-3".into(),
+                ..Default::default()
+            },
+            PasswordEntry {
+                id: String::new(),
+                title: "批量2".into(),
+                password_enc: "enc-4".into(),
+                ..Default::default()
+            },
+        ];
+        assert_eq!(store.upsert_password_entries_batch(&batch).unwrap(), 2);
+        let list = store.list_password_entries().unwrap();
+        assert_eq!(list.len(), 3);
+        assert!(list.iter().any(|e| e.title == "批量1"));
+        // 空批次无害
+        assert_eq!(store.upsert_password_entries_batch(&[]).unwrap(), 0);
+    }
+
+    #[test]
+    fn password_entry_legacy_table_migrates_kind() {
+        let dir = tempfile::tempdir().unwrap();
+        {
+            // 旧版表结构：无 kind / extra / secret_fields_enc
+            let conn = rusqlite::Connection::open(dir.path().join(DB_FILE)).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE password_entry (
+                    id TEXT PRIMARY KEY,
+                    category TEXT NOT NULL DEFAULT '',
+                    title TEXT NOT NULL DEFAULT '',
+                    username TEXT NOT NULL DEFAULT '',
+                    password_enc TEXT NOT NULL DEFAULT '',
+                    url TEXT NOT NULL DEFAULT '',
+                    notes TEXT NOT NULL DEFAULT '',
+                    favorite INTEGER NOT NULL DEFAULT 0,
+                    create_time TEXT NOT NULL DEFAULT '',
+                    update_time TEXT NOT NULL DEFAULT ''
+                );
+                INSERT INTO password_entry (id, title, password_enc)
+                VALUES ('p-old', '旧条目', 'enc');",
+            )
+            .unwrap();
+        }
+        let store = Store::open(dir.path()).unwrap();
+        let list = store.list_password_entries().unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].id, "p-old");
+        assert_eq!(list[0].kind, "website", "存量行补列后归 website");
+        assert_eq!(list[0].extra, "");
+        assert_eq!(list[0].secret_fields_enc, "");
     }
 }

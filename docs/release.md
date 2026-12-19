@@ -249,6 +249,19 @@ hub-upload:
 请求头含 `X-GitHub-Event: release.completed` 与 `Idempotency-Key: <run_id>`。回调失败只记 warning，
 不会把已完成的发布标记为失败。
 
+
+### 3.8 其他工作流
+
+与发版流程独立的两个 workflow：
+
+- `.github/workflows/ci.yml`：每次推送 `main` 或 PR 触发的日常质量门禁。`frontend` job 跑
+  `npm run check:i18n` + `npm run build`（含 `vue-tsc`）；`rust` job 在 macOS runner 上跑
+  `cargo fmt --all --check`、`cargo clippy --workspace --all-targets --locked -- -D warnings` 与
+  `cargo test --workspace --locked`。任一失败即红，发版前问题不拖到 release 才暴露。
+- `.github/workflows/window-shots.yml`：手动 `workflow_dispatch`，构建应用后以 `DESKPET_CI_SHOTS`
+  让应用自行截取全部自有窗口（PNG）并上传 artifact，可用于 release notes 配图或跨版本 UI 走查；
+  前端 `ci_shots_dir` 命令返回输出目录，未设置时返回 `null`。
+
 ## 4. 发布质量保障
 
 发版 CI 在「构建完成」与「上传资产」之间内联了三道检查（体积门禁、机密扫描、性能度量），
@@ -357,7 +370,7 @@ gh secret set CALLBACK_TOKEN
 
 - [ ] `git status` 干净或确认 `make release` 要一并提交的改动。
 - [ ] 当前分支正确（通常是 `main` / `master`），且已同步远程。
-- [ ] `make check` 通过；Rust 逻辑改动已跑 `cargo test --workspace`。
+- [ ] `make check` 通过；`npm run check:i18n`、`cargo fmt --all --check`、`cargo clippy --workspace --all-targets -- -D warnings` 与 Rust 逻辑改动后的 `cargo test --workspace` 通过。
 - [ ] 3 个版本文件一致，目标 tag 不存在。
 - [ ] 依赖有变更时，第三方许可清单已按当前可用方式更新。
 - [ ] 发布后确认 GitHub Release 资产齐全：两套 macOS `.dmg` / `.app.tar.gz` / `.sig`、Windows `.msi` /

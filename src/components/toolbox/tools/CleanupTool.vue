@@ -2,14 +2,12 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { ElMessage, ElMessageBox } from "element-plus";
-import { FolderOpened, Loading } from "@element-plus/icons-vue";
+import { DataAnalysis, Delete, Loading, WarningFilled } from "@element-plus/icons-vue";
 import { homeDir } from "@tauri-apps/api/path";
-import { open } from "@tauri-apps/plugin-dialog";
 import {
   cancelDiskCleanup,
   deleteDiskCleanup,
   getDiskUsage,
-  listDiskVolumes,
   openFullDiskAccess,
   planDiskCleanup,
   scanDiskCleanup,
@@ -21,30 +19,43 @@ import type {
   CleanupRemovalMode,
   DiskCandidate,
   DiskUsage,
-  DiskVolume,
   RemovalPlan,
 } from "@/types";
 
 const { t } = useI18n();
 
 type Phase = "idle" | "scanning" | "scanned" | "deleting" | "done";
-type ResultFilter = "all" | "cache" | "build" | "deps" | "logs" | "trash" | "downloads" | "other";
-
-/** 每类最多直接渲染的条目数，避免上千条 DOM 拖慢面板 */
-const PREVIEW_LIMIT = 60;
-/** "值得看看"的最小字节阈值（64MB，与后端 insights 对齐） */
-const INSIGHT_MIN_BYTES = 64 * 1024 * 1024;
-
-const FILTERS: ResultFilter[] = ["all", "cache", "build", "deps", "logs", "trash", "downloads", "other"];
+/** 快速清理的三类内容：Rust target 构建目录 / 缓存 / 全部日志 */
+type QuickCategory = "target" | "cache" | "logs";
+/** 归入「缓存」的额外规则（npm 的 _cacache 分类是 toolchain，但语义是缓存） */
+const CACHE_RULE_IDS = new Set(["npm-cacache"]);
 
 const phase = ref<Phase>("idle");
 const root = ref("");
 const logDays = ref(7);
-const candidates = ref<DiskCandidate[]>([]);
-const deletedPaths = ref(new Set<string>());
-const failedPaths = ref(new Set<string>());
-const deletingPath = ref("");
 
+// 快速清理：勾选类别 → 扫描 → 自动勾选命中项 → 打开复核清单（删除仍需确认）
+const quickTarget = ref(true);
+const quickCache = ref(true);
+const quickLogs = ref(true);
+/** 当前扫描是否由快速清理发起（scanDone 时据此自动勾选与复核） */
+const quickMode = ref(false);
+const QUICK_KEYS: QuickCategory[] = ["target", "cache", "logs"];
+
+function quickEnabled(key: QuickCategory): boolean {
+  return key === "target" ? quickTarget.value : key === "cache" ? quickCache.value : quickLogs.value;
+}
+
+function toggleQuick(key: QuickCategory) {
+  if (key === "target") {
+    quickTarget.value = !quickTarget.value;
+  } else if (key === "cache") {
+    quickCache.value = !quickCache.value;
+  } else {
+    quickLogs.value = !quickLogs.value;
+  }
+}
+const candidates = ref<DiskCandidate[]>([]);
 const stats = reactive({ count: 0, bytes: 0, errors: 0, truncated: false, complete: true });
 const progress = reactive({ dirs: 0, files: 0, bytes: 0, current: "" });
 const removal = reactive({
@@ -87,11 +98,6 @@ function invalidatePlan() {
   plan.value = null;
 }
 
-const resultFilter = ref<ResultFilter>("all");
-const sortBy = ref<"bytes" | "modified">("bytes");
-// 名称子串搜索（忽略大小写）
-const nameFilter = ref("");
-
 const activeJobId = ref("");
 const scanJobId = ref("");
 const stream = ref<EventSource | null>(null);
@@ -102,90 +108,63 @@ const diskLoading = ref(false);
 let diskSeq = 0;
 
 // 可扫描卷（外接/网络卷；根分区不允许整卷扫描）
-const volumes = ref<DiskVolume[]>([]);
-// 当前选中的卷（与 root 同步；root 不在卷列表时回退空串显示占位符）
-const selectedVolume = ref("");
 // 实时预览（扫描中只读）
 const scanningPreview = ref<{ name: string; bytes: number; files: number }[]>([]);
 const isMac = ref(false);
 
 // 手动输入路径（目录选择器看不到 /tmp 等隐藏目录时直接粘贴路径）
-const editingPath = ref(false);
-const pathDraft = ref("");
 let homeDirCache = "";
 
 const busy = computed(() => phase.value === "scanning" || phase.value === "deleting");
 const statusVisible = computed(() => phase.value !== "idle");
 
-/** 结果过滤：chips 与 reclaim/规则字段的映射。 */
-function matchFilter(item: DiskCandidate, filter: ResultFilter): boolean {
-  switch (filter) {
-    case "all":
-      return true;
+/** 快速清理启用的类别（顺序即展示顺序）。 */
+const quickCategories = computed<QuickCategory[]>(() =>
+  (["target", "cache", "logs"] as QuickCategory[]).filter((category) =>
+    category === "target" ? quickTarget.value : category === "cache" ? quickCache.value : quickLogs.value,
+  ),
+);
+
+function isQuickMatch(item: DiskCandidate, category: QuickCategory): boolean {
+  switch (category) {
+    case "target":
+      return item.ruleId === "rust-target";
     case "cache":
       return (
-        item.category === "cache" &&
         item.reclaim !== "trash" &&
         item.ruleId !== "log-files" &&
         item.ruleId !== "logs-upper" &&
-        item.ruleId !== "logs-lower"
+        item.ruleId !== "logs-lower" &&
+        (item.category === "cache" || CACHE_RULE_IDS.has(item.ruleId))
       );
-    case "build":
-      return item.reclaim === "buildOutput";
-    case "deps":
-      return item.reclaim === "packageStore" || item.reclaim === "reinstallable";
     case "logs":
-      return (
-        item.ruleId === "log-files" ||
-        item.ruleId === "logs-upper" ||
-        item.ruleId === "logs-lower"
-      );
-    case "trash":
-      return item.reclaim === "trash";
-    case "downloads":
-      return item.ruleId === "downloads-old";
-    case "other":
-      return FILTERS.filter((key) => key !== "all" && key !== "other").every(
-        (key) => !matchFilter(item, key),
-      );
+      // *.log 文件 + Logs/logs 目录（目录命中后其内部不再单独产出候选，必须整体纳入才算“全部日志”）
+      return item.ruleId === "log-files" || item.ruleId === "logs-upper" || item.ruleId === "logs-lower";
   }
 }
 
-const filteredCandidates = computed(() => {
-  const needle = nameFilter.value.trim().toLowerCase();
-  const items = candidates.value.filter(
-    (item) =>
-      matchFilter(item, resultFilter.value) &&
-      (needle === "" || item.name.toLowerCase().includes(needle)),
-  );
-  return items.sort((a, b) =>
-    sortBy.value === "bytes" ? b.bytes - a.bytes : b.modified - a.modified,
-  );
-});
+function quickMatches(item: DiskCandidate): boolean {
+  return quickCategories.value.some((category) => isQuickMatch(item, category));
+}
 
-/** 推荐清理 = 规则表标记默认勾选的安全项。 */
-const recommended = computed(() =>
-  candidates.value.filter((item) => item.defaultSelected && item.risk === "safe"),
+/** 快速清理结果按类别汇总（数量 + 字节）。 */
+const quickSummary = computed(() =>
+  quickCategories.value.map((category) => {
+    const items = candidates.value.filter((item) => isQuickMatch(item, category));
+    return {
+      category,
+      count: items.length,
+      bytes: items.reduce((sum, item) => sum + item.bytes, 0),
+    };
+  }),
 );
-const recommendedBytes = computed(() => recommended.value.reduce((sum, item) => sum + item.bytes, 0));
 
-/** 值得看看：有可回收原因且 ≥64MB 的 Top 8（与后端口径一致）。 */
-const insights = computed(() =>
-  candidates.value
-    .filter((item) => item.reclaim && item.bytes >= INSIGHT_MIN_BYTES)
-    .sort((a, b) => b.bytes - a.bytes)
-    .slice(0, 8),
+const quickTotalCount = computed(() =>
+  quickSummary.value.reduce((sum, row) => sum + row.count, 0),
 );
 
 const totalBytes = computed(() =>
   phase.value === "done" ? removal.bytes : stats.bytes || progress.bytes,
-);
-
-const selectedBytes = computed(() =>
-  candidates.value.reduce(
-    (sum, item) => (selectedPaths.value.has(item.path) ? sum + item.bytes : sum),
-    0,
-  ),
 );
 
 /** 实测释放与估算明显不符时（<90%）给出解释。 */
@@ -216,25 +195,6 @@ const diskBarClass = computed(() => {
   return "bg-[linear-gradient(90deg,var(--dp-accent),var(--dp-accent-deep,#2f7de1))]";
 });
 
-// 全选只覆盖 Safe 项：Risky 永不进入一键全选。
-const selectableCandidates = computed(() =>
-  filteredCandidates.value.filter((item) => item.risk === "safe"),
-);
-const allSelected = computed(
-  () =>
-    selectableCandidates.value.length > 0 &&
-    selectableCandidates.value.every((item) => selectedPaths.value.has(item.path)),
-);
-const someSelected = computed(
-  () =>
-    filteredCandidates.value.some((item) => selectedPaths.value.has(item.path)) &&
-    !allSelected.value,
-);
-/** 已选计数分母：过滤激活时按过滤后的列表，否则按全部候选 */
-const listedCount = computed(() =>
-  resultFilter.value === "all" ? candidates.value.length : filteredCandidates.value.length,
-);
-
 const phaseText = computed(() => {
   switch (phase.value) {
     case "scanning":
@@ -260,34 +220,6 @@ const statusDotClass = computed(() => {
   }
   return "bg-dp-accent";
 });
-
-function riskDotClass(risk: DiskCandidate["risk"]): string {
-  if (risk === "safe") {
-    return "bg-[#67c23a]";
-  }
-  if (risk === "caution") {
-    return "bg-[#e6a23c]";
-  }
-  return "bg-[#f56c6c]";
-}
-
-/** 候选行的说明：优先可回收原因，其次类别。 */
-function itemLabel(item: DiskCandidate): string {
-  return item.reclaim
-    ? t(`toolbox.tools.cleanup.reclaim.${item.reclaim}`)
-    : t(`toolbox.tools.cleanup.category.${item.category}`);
-}
-
-function rowTitle(item: DiskCandidate): string {
-  const base = `${item.path} · ${t(`toolbox.tools.cleanup.category.${item.category}`)} · ${t(
-    `toolbox.tools.cleanup.risk.${item.risk}`,
-  )}`;
-  return item.complete ? base : `${base} · ${t("toolbox.tools.cleanup.incomplete")}`;
-}
-
-function failureOf(path: string): string | undefined {
-  return removal.failures?.find((failure) => failure.path === path)?.error;
-}
 
 /** 预览条宽度：按当前预览里的最大字节占比。 */
 function previewPercent(bytes: number): number {
@@ -329,66 +261,6 @@ async function loadDiskUsage(path: string) {
   }
 }
 
-async function pickRoot() {
-  if (busy.value) {
-    return;
-  }
-  try {
-    const picked = await open({
-      directory: true,
-      multiple: false,
-      title: t("toolbox.tools.cleanup.rootTitle"),
-    });
-    if (typeof picked === "string" && picked) {
-      root.value = picked;
-      resetResults();
-    }
-  } catch (e) {
-    ElMessage.error(t("toolbox.tools.cleanup.failed", { err: String(e) }));
-  }
-}
-
-function startPathInput() {
-  if (busy.value) {
-    return;
-  }
-  pathDraft.value = root.value;
-  editingPath.value = true;
-}
-
-async function confirmPathInput() {
-  let value = pathDraft.value.trim();
-  if (!value) {
-    editingPath.value = false;
-    return;
-  }
-  if (value === "~") {
-    value = homeDirCache || (await homeDir());
-  } else if (value.startsWith("~/")) {
-    value = (homeDirCache || (await homeDir())) + value.slice(1);
-  }
-  if (!value.startsWith("/")) {
-    ElMessage.warning(t("toolbox.tools.cleanup.pathInvalid"));
-    return;
-  }
-  root.value = value;
-  editingPath.value = false;
-  resetResults();
-}
-
-function volumeLabel(volume: DiskVolume): string {
-  return t("toolbox.tools.cleanup.volumeLabel", { path: volume.path, free: fmt(volume.available) });
-}
-
-/** 卷下拉切换：更新扫描根目录并丢弃旧扫描结果。 */
-function onPickVolume(path: string) {
-  if (!path || path === root.value) {
-    return;
-  }
-  root.value = path;
-  resetResults();
-}
-
 async function onOpenAnalyzer() {
   try {
     await openDiskAnalyzer();
@@ -405,71 +277,6 @@ async function onOpenFullDiskAccess() {
   }
 }
 
-function toggleItem(path: string, checked?: boolean) {
-  if (deletedPaths.value.has(path) || reviewOpen.value || planLoading.value) {
-    return;
-  }
-  invalidatePlan();
-  const next = new Set(selectedPaths.value);
-  const want = checked ?? !next.has(path);
-  if (want) {
-    next.add(path);
-  } else {
-    next.delete(path);
-  }
-  selectedPaths.value = next;
-}
-
-/** 点击筛选 chip 只切换视图，不改变选择；勾选必须由用户显式完成。 */
-function applyFilterSelection(filter: ResultFilter) {
-  if (reviewOpen.value || planLoading.value) {
-    return;
-  }
-  resultFilter.value = filter;
-}
-
-/** 全选/取消全选：只作用于当前过滤后的列表中的 Safe 项。 */
-function toggleSelectAll(checked: boolean) {
-  if (reviewOpen.value || planLoading.value) {
-    return;
-  }
-  invalidatePlan();
-  const next = new Set(selectedPaths.value);
-  for (const item of filteredCandidates.value) {
-    if (deletedPaths.value.has(item.path)) {
-      continue;
-    }
-    if (checked) {
-      if (item.risk === "safe") {
-        next.add(item.path);
-      }
-    } else {
-      next.delete(item.path);
-    }
-  }
-  selectedPaths.value = next;
-}
-
-/** 只勾选安全项（Risky 永远不进推荐与一键全选）。 */
-function selectSafe() {
-  if (reviewOpen.value || planLoading.value) {
-    return;
-  }
-  invalidatePlan();
-  selectedPaths.value = new Set(
-    candidates.value.filter((item) => item.risk === "safe").map((item) => item.path),
-  );
-}
-
-/** 只保留推荐清理（规则表默认勾选集）。 */
-function selectRecommendedOnly() {
-  if (reviewOpen.value || planLoading.value) {
-    return;
-  }
-  invalidatePlan();
-  selectedPaths.value = new Set(recommended.value.map((item) => item.path));
-}
-
 function closeStream() {
   stream.value?.close();
   stream.value = null;
@@ -482,17 +289,12 @@ function resetResults() {
   closeStream();
   phase.value = "idle";
   candidates.value = [];
-  deletedPaths.value = new Set();
-  failedPaths.value = new Set();
   selectedPaths.value = new Set();
-  deletingPath.value = "";
   planSeq += 1;
   reviewOpen.value = false;
   planLoading.value = false;
   plan.value = null;
   removalMode.value = "trash";
-  resultFilter.value = "all";
-  nameFilter.value = "";
   Object.assign(stats, { count: 0, bytes: 0, errors: 0, truncated: false, complete: true });
   Object.assign(progress, { dirs: 0, files: 0, bytes: 0, current: "" });
   scanningPreview.value = [];
@@ -583,6 +385,19 @@ function handleEvent(data: CleanupEvent) {
       });
       progress.files = data.files;
       progress.bytes = data.bytes;
+      if (quickMode.value) {
+        // 快速清理：只勾选 target / 缓存 / 日志三类命中项，并直接进入复核
+        const quick = candidates.value.filter(quickMatches);
+        selectedPaths.value = new Set(quick.map((item) => item.path));
+        phase.value = "scanned";
+        closeStream();
+        if (quick.length > 0) {
+          void openReview();
+        } else {
+          ElMessage.info(t("toolbox.tools.cleanup.quick.empty"));
+        }
+        break;
+      }
       // 默认只勾选规则表标记的安全项（Risky/Caution 需用户手动选）
       selectedPaths.value = new Set(
         candidates.value
@@ -593,13 +408,10 @@ function handleEvent(data: CleanupEvent) {
       closeStream();
       break;
     case "deleting":
-      deletingPath.value = data.path;
       progress.current = data.path;
       break;
     case "deleted":
-      deletingPath.value = "";
       if (data.ok) {
-        deletedPaths.value.add(data.path);
         removal.removed += 1;
         removal.bytes += data.bytes;
         // 每删一项刷新上方磁盘占用，让清理进度更直观
@@ -609,7 +421,6 @@ function handleEvent(data: CleanupEvent) {
         next.delete(data.path);
         selectedPaths.value = next;
       } else {
-        failedPaths.value.add(data.path);
         removal.failed += 1;
       }
       break;
@@ -621,8 +432,8 @@ function handleEvent(data: CleanupEvent) {
       removal.freeBefore = data.freeBefore;
       removal.freeAfter = data.freeAfter;
       removal.failures = data.failures;
-      deletingPath.value = "";
       phase.value = "done";
+      quickMode.value = false;
       invalidatePlan();
       closeStream();
       // 收尾兜底：防抖窗口内的最后几条删除也要体现在磁盘统计里
@@ -650,6 +461,7 @@ function handleEvent(data: CleanupEvent) {
       if (data.mode === "scan") {
         candidates.value = [];
         phase.value = "idle";
+        quickMode.value = false;
       } else {
         phase.value = "done";
       }
@@ -661,6 +473,7 @@ function handleEvent(data: CleanupEvent) {
       if (data.mode === "scan") {
         candidates.value = [];
         phase.value = "idle";
+        quickMode.value = false;
       } else {
         phase.value = "done";
       }
@@ -669,12 +482,50 @@ function handleEvent(data: CleanupEvent) {
   }
 }
 
-async function startScan() {
+/**
+ * 快速清理：以当前用户目录为根扫描，日志时间设为「全部」，
+ * 扫描完成后自动勾选 target / 缓存 / 日志并打开复核清单。
+ */
+async function startQuickScan() {
+  if (busy.value) {
+    return;
+  }
+  if (quickCategories.value.length === 0) {
+    ElMessage.warning(t("toolbox.tools.cleanup.quick.noneSelected"));
+    return;
+  }
+  // 快速清理固定以当前用户目录为根（与普通扫描的目录选择无关）
+  const home = homeDirCache || (await homeDir().catch(() => ""));
+  if (home) {
+    root.value = home;
+  }
+  if (!root.value) {
+    ElMessage.warning(t("toolbox.tools.cleanup.rootInvalid"));
+    return;
+  }
+  if (quickLogs.value) {
+    // 「所有的 log 文件」：0 = 不限修改时间
+    logDays.value = 0;
+  }
+  await beginScan(true);
+}
+
+/** 退出快速模式（丢弃待复核的计划，保留扫描结果）。 */
+function exitQuick() {
+  if (busy.value) {
+    return;
+  }
+  invalidatePlan();
+  quickMode.value = false;
+}
+
+async function beginScan(quick: boolean) {
   if (!root.value) {
     ElMessage.warning(t("toolbox.tools.cleanup.rootInvalid"));
     return;
   }
   resetResults();
+  quickMode.value = quick;
   phase.value = "scanning";
   try {
     const job = await scanDiskCleanup(root.value, logDays.value);
@@ -682,6 +533,7 @@ async function startScan() {
     connect(job.jobId, job.url);
   } catch (e) {
     phase.value = "idle";
+    quickMode.value = false;
     ElMessage.error(t("toolbox.tools.cleanup.failed", { err: String(e) }));
   }
 }
@@ -800,17 +652,10 @@ onMounted(async () => {
     // 取不到用户目录时由用户手动选择
   }
   isMac.value = (await getPlatform()) === "macos";
-  try {
-    volumes.value = await listDiskVolumes();
-    selectedVolume.value = volumes.value.find((v) => v.path === root.value)?.path ?? "";
-  } catch {
-    volumes.value = [];
-  }
 });
 
-// 进入工具默认目录、选择目录或手动输入路径后刷新磁盘占用；同时同步卷下拉选中态
+// 进入工具后刷新家目录所在卷的磁盘占用
 watch(root, (value) => {
-  selectedVolume.value = volumes.value.some((v) => v.path === value) ? value : "";
   if (value) {
     void loadDiskUsage(value);
   }
@@ -859,84 +704,91 @@ onBeforeUnmount(() => {
       </template>
     </Teleport>
     <el-scrollbar class="view-scroll">
-      <section class="mb-2 rounded-[10px] border border-dp-card-border bg-dp-card-bg px-2.5 py-[9px]">
-        <div class="mb-1.5 text-[10.5px] font-semibold tracking-[0.03em] text-dp-tertiary">
-          {{ t("toolbox.tools.cleanup.root") }}
-        </div>
-        <div v-if="!editingPath" class="flex min-w-0 items-center gap-1.5">
-          <el-icon class="shrink-0 text-dp-accent" :size="14"><FolderOpened /></el-icon>
+      <!-- 快速清理：一键扫描并勾选 target / 缓存 / 日志，删除仍走复核清单 -->
+      <section
+        class="mb-2 rounded-[10px] border border-[color-mix(in_srgb,var(--dp-accent)_30%,var(--dp-card-border))] bg-dp-card-bg px-2.5 py-[9px]"
+      >
+        <div class="flex items-start gap-2">
           <span
-            class="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap text-[11.5px]"
-            :class="root ? 'text-dp-secondary' : 'text-dp-tertiary'"
-            :title="root"
+            class="inline-flex size-6 shrink-0 items-center justify-center rounded-[7px] bg-dp-tag-soft text-dp-accent"
           >
-            {{ root || t("toolbox.tools.cleanup.rootEmpty") }}
+            <el-icon :size="13"><Delete /></el-icon>
           </span>
-          <el-button size="small" text type="primary" :disabled="busy" @click="startPathInput">
-            {{ t("toolbox.tools.cleanup.pathInput") }}
-          </el-button>
-          <el-button size="small" text type="primary" :disabled="busy" @click="pickRoot">
-            {{ t("toolbox.tools.cleanup.choose") }}
-          </el-button>
-          <el-button size="small" text type="primary" :disabled="!root" @click="onOpenAnalyzer">
-            {{ t("toolbox.tools.cleanup.openAnalyzer") }}
-          </el-button>
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-1.5">
+              <span class="text-[11px] font-semibold text-dp-secondary">
+                {{ t("toolbox.tools.cleanup.quick.title") }}
+              </span>
+              <span
+                v-if="quickMode"
+                class="ml-auto shrink-0 rounded-full bg-dp-tag-soft px-1.5 py-[1px] text-[9.5px] text-dp-accent"
+              >
+                {{ t("toolbox.tools.cleanup.quick.badge") }}
+              </span>
+            </div>
+            <div class="mt-0.5 text-[10px] leading-[1.45] text-dp-tertiary">
+              {{ t("toolbox.tools.cleanup.quick.hint") }}
+            </div>
+          </div>
         </div>
-        <div v-else class="flex min-w-0 items-center gap-1.5">
-          <el-input
-            v-model="pathDraft"
-            size="small"
-            class="min-w-0 flex-1 [&_.el-input\_\_inner]:text-[11.5px] [&_.el-input\_\_wrapper]:px-2 [&_.el-input\_\_wrapper]:py-0"
-            placeholder="/tmp ~ 或绝对路径"
-            autofocus
-            @keyup.enter="confirmPathInput"
-            @keyup.esc="editingPath = false"
-          />
-          <el-button size="small" text type="primary" @click="confirmPathInput">
-            {{ t("common.confirm") }}
-          </el-button>
-          <el-button size="small" text @click="editingPath = false">
-            {{ t("common.cancel") }}
-          </el-button>
+        <div class="mt-2 flex flex-wrap items-center gap-1">
+          <button
+            v-for="key in QUICK_KEYS"
+            :key="key"
+            type="button"
+            class="cursor-pointer rounded-full border px-2 py-[2px] text-[10px] leading-none transition-[background,color,border-color,transform] duration-150 active:scale-[0.95] disabled:cursor-not-allowed disabled:opacity-60"
+            :class="
+              quickEnabled(key)
+                ? 'border-transparent bg-dp-accent text-white'
+                : 'border-dp-card-border bg-dp-card-bg text-dp-muted hover:text-dp-primary'
+            "
+            :aria-pressed="quickEnabled(key)"
+            :disabled="busy"
+            @click="toggleQuick(key)"
+          >
+            {{ t(`toolbox.tools.cleanup.quick.${key}`) }}
+          </button>
         </div>
-        <div
-          v-if="volumes.length > 0"
-          class="mt-2 flex items-center gap-1.5 border-t border-dashed border-dp-divider pt-2"
+        <template v-if="quickMode && phase === 'scanned'">
+          <div class="mt-2 flex flex-col gap-[3px] border-t border-dashed border-dp-divider pt-1.5">
+            <div
+              v-for="row in quickSummary"
+              :key="row.category"
+              class="flex items-center gap-1.5 text-[10px]"
+            >
+              <span class="text-dp-muted">{{ t(`toolbox.tools.cleanup.quick.${row.category}`) }}</span>
+              <span class="ml-auto tabular-nums text-dp-tertiary">{{ row.count }} · {{ fmt(row.bytes) }}</span>
+            </div>
+            <div v-if="quickTotalCount === 0" class="text-[10px] text-dp-tertiary">
+              {{ t("toolbox.tools.cleanup.quick.empty") }}
+            </div>
+            <div class="mt-1 flex items-center gap-1.5">
+              <el-button size="small" text @click="exitQuick">
+                {{ t("toolbox.tools.cleanup.quick.exit") }}
+              </el-button>
+              <el-button
+                size="small"
+                type="primary"
+                class="ml-auto"
+                :disabled="selectedPaths.size === 0 || busy"
+                @click="openReview"
+              >
+                {{ t("toolbox.tools.cleanup.quick.review") }}
+              </el-button>
+            </div>
+          </div>
+        </template>
+        <el-button
+          v-else
+          size="small"
+          type="primary"
+          class="mt-2 w-full active:scale-[0.99]"
+          :loading="busy && quickMode"
+          :disabled="busy"
+          @click="startQuickScan"
         >
-          <span class="text-[11px] text-dp-muted">{{ t("toolbox.tools.cleanup.pickVolume") }}</span>
-          <el-select
-            v-model="selectedVolume"
-            size="small"
-            class="ml-auto flex-1"
-            :placeholder="t('toolbox.tools.cleanup.pickVolume')"
-            :disabled="busy"
-            @change="onPickVolume"
-          >
-            <el-option
-              v-for="volume in volumes"
-              :key="volume.path"
-              :value="volume.path"
-              :label="volumeLabel(volume)"
-            />
-          </el-select>
-        </div>
-        <div class="mt-2 flex items-center gap-2 border-t border-dashed border-dp-divider pt-2">
-          <span class="text-[11px] text-dp-muted">{{ t("toolbox.tools.cleanup.logAge") }}</span>
-          <el-select
-            v-model="logDays"
-            size="small"
-            class="ml-auto w-32"
-            :disabled="busy"
-            @change="resetResults"
-          >
-            <el-option :value="7" :label="t('toolbox.tools.cleanup.age.d7')" />
-            <el-option :value="30" :label="t('toolbox.tools.cleanup.age.d30')" />
-            <el-option :value="0" :label="t('toolbox.tools.cleanup.age.all')" />
-          </el-select>
-        </div>
-        <div class="mt-1.5 text-[10px] leading-[1.45] text-dp-tertiary">
-          {{ t("toolbox.tools.cleanup.ageHint") }}
-        </div>
+          {{ t("toolbox.tools.cleanup.quick.start") }}
+        </el-button>
       </section>
 
       <section
@@ -948,7 +800,7 @@ onBeforeUnmount(() => {
           <span class="text-xs font-semibold text-dp-secondary">{{ phaseText }}</span>
           <el-icon v-if="busy" class="is-loading text-dp-accent" :size="12"><Loading /></el-icon>
           <span
-            class="ml-auto text-[11px] font-semibold text-dp-accent"
+            class="ml-auto text-[11px] font-semibold tabular-nums text-dp-accent"
             :title="t('toolbox.tools.cleanup.reclaimableHint')"
           >
             {{ fmt(totalBytes) }}
@@ -984,7 +836,7 @@ onBeforeUnmount(() => {
           </span>
         </div>
         <div
-          class="mt-[5px] overflow-hidden text-ellipsis whitespace-nowrap font-[ui-monospace,SFMono-Regular,Menlo,monospace] text-[10px] text-dp-tertiary"
+          class="mt-[5px] truncate rounded-[5px] bg-dp-btn-bg px-1.5 py-0.5 font-[ui-monospace,SFMono-Regular,Menlo,monospace] text-[9.5px] leading-[1.5] text-dp-tertiary"
           :title="progress.current"
         >
           {{ progress.current }}
@@ -1042,177 +894,6 @@ onBeforeUnmount(() => {
         </el-button>
       </section>
 
-      <!-- 推荐清理：规则表默认勾选的安全项 -->
-      <section
-        v-if="phase === 'scanned' && recommended.length > 0"
-        class="mb-2 rounded-[10px] border border-[color-mix(in_srgb,var(--dp-accent)_35%,var(--dp-card-border))] bg-dp-card-bg px-2.5 py-[9px]"
-      >
-        <div class="flex items-center gap-1.5">
-          <span class="text-[11px] font-semibold text-dp-secondary">
-            {{ t("toolbox.tools.cleanup.recommended") }}
-          </span>
-          <span class="text-[10px] text-dp-tertiary">
-            {{ recommended.length }} · {{ fmt(recommendedBytes) }}
-          </span>
-          <el-button
-            size="small"
-            text
-            type="primary"
-            class="ml-auto"
-            :disabled="busy || reviewOpen || planLoading"
-            @click="selectSafe"
-          >
-            {{ t("toolbox.tools.cleanup.selectSafe") }}
-          </el-button>
-          <el-button
-            size="small"
-            text
-            :disabled="busy || reviewOpen || planLoading"
-            @click="selectRecommendedOnly"
-          >
-            {{ t("common.reset") }}
-          </el-button>
-        </div>
-        <div class="mt-[3px] text-[10px] leading-[1.45] text-dp-tertiary">
-          {{ t("toolbox.tools.cleanup.recommendedHint") }}
-        </div>
-      </section>
-
-      <!-- 值得看看：Top N 可回收大项，点击直接勾选 -->
-      <section v-if="phase === 'scanned' && insights.length > 0" class="mb-2">
-        <div class="px-0.5 pb-1 text-[10.5px] font-semibold tracking-[0.03em] text-dp-tertiary">
-          {{ t("toolbox.tools.cleanup.worthALook") }}
-        </div>
-        <div class="overflow-hidden rounded-[10px] border border-dp-card-border bg-dp-card-bg">
-          <button
-            v-for="item in insights"
-            :key="item.path"
-            type="button"
-            class="flex w-full cursor-pointer items-center gap-1.5 border-t border-dp-divider px-2.5 py-[5px] text-left first:border-t-0 hover:bg-dp-hover-bg"
-            :disabled="busy || deletedPaths.has(item.path)"
-            @click="toggleItem(item.path)"
-          >
-            <span class="min-w-0 flex-1 truncate text-[10px] leading-[1.4] text-dp-muted" :title="item.path">
-              {{ item.path }}
-            </span>
-            <span class="shrink-0 text-[9.5px] text-dp-tertiary">
-              {{ t(`toolbox.tools.cleanup.reclaim.${item.reclaim}`) }}
-            </span>
-            <span class="shrink-0 text-[10px] text-dp-tertiary">{{ fmt(item.bytes) }}</span>
-          </button>
-        </div>
-      </section>
-
-      <section v-if="filteredCandidates.length > 0" class="mt-0.5">
-        <div class="flex items-center gap-2 px-0.5 pb-1.5 pt-0.5">
-          <el-checkbox
-            class="shrink-0 text-[10.5px]"
-            :model-value="allSelected"
-            :indeterminate="someSelected"
-            :disabled="busy || phase === 'done' || failedPaths.size > 0 || reviewOpen || planLoading"
-            @change="(v: boolean) => toggleSelectAll(v)"
-          >
-            {{ t("toolbox.tools.cleanup.selectAllSafe") }}
-          </el-checkbox>
-          <span class="mb-0 text-[10.5px] font-semibold tracking-[0.03em] text-dp-tertiary">
-            {{ t("toolbox.tools.cleanup.results") }}
-          </span>
-          <el-input
-            v-model="nameFilter"
-            size="small"
-            clearable
-            class="ml-auto w-28 [&_.el-input\_\_inner]:text-[10.5px] [&_.el-input\_\_wrapper]:px-2 [&_.el-input\_\_wrapper]:py-0"
-            :placeholder="t('toolbox.tools.cleanup.searchPlaceholder')"
-          />
-          <span class="shrink-0 text-[10.5px] text-dp-tertiary">
-            {{ t("toolbox.tools.cleanup.selected") }} {{ selectedPaths.size }} / {{ listedCount }} ·
-            {{ fmt(selectedBytes) }}
-          </span>
-        </div>
-        <!-- 过滤 chips + 排序 -->
-        <div class="mb-1.5 flex flex-wrap items-center gap-1 px-0.5">
-          <button
-            v-for="key in FILTERS"
-            :key="key"
-            type="button"
-            class="cursor-pointer rounded-full border px-2 py-[2px] text-[10px] transition-[background,color] duration-150"
-            :class="
-              resultFilter === key
-                ? 'border-transparent bg-dp-accent text-white'
-                : 'border-dp-card-border bg-dp-card-bg text-dp-muted hover:text-dp-primary'
-            "
-            :disabled="reviewOpen || planLoading"
-            @click="applyFilterSelection(key)"
-          >
-            {{ t(`toolbox.tools.cleanup.filter.${key}`) }}
-          </button>
-          <button
-            type="button"
-            class="ml-auto cursor-pointer rounded-full border border-dp-card-border bg-dp-card-bg px-2 py-[2px] text-[10px] text-dp-muted hover:text-dp-primary"
-            @click="sortBy = sortBy === 'bytes' ? 'modified' : 'bytes'"
-          >
-            {{ sortBy === "bytes" ? t("toolbox.tools.cleanup.sortSize") : t("toolbox.tools.cleanup.sortTime") }}
-          </button>
-        </div>
-        <div class="overflow-hidden rounded-[10px] border border-dp-card-border bg-dp-card-bg">
-          <div
-            v-for="item in filteredCandidates.slice(0, PREVIEW_LIMIT)"
-            :key="item.path"
-            class="cursor-pointer border-t border-dp-divider px-2.5 py-[5px] first:border-t-0"
-            :class="{ 'hover:bg-dp-hover-bg': !busy && !deletedPaths.has(item.path) }"
-            @click="!busy && !deletedPaths.has(item.path) && toggleItem(item.path)"
-          >
-            <div class="flex items-center gap-1.5">
-              <el-checkbox
-                class="shrink-0 [&_.el-checkbox\_\_label]:p-0"
-                :model-value="selectedPaths.has(item.path)"
-                :disabled="busy || deletedPaths.has(item.path) || reviewOpen || planLoading"
-                @change="(v: boolean) => toggleItem(item.path, v)"
-                @click.stop
-              />
-              <span
-                class="size-1.5 shrink-0 rounded-full"
-                :class="riskDotClass(item.risk)"
-                :title="t(`toolbox.tools.cleanup.risk.${item.risk}`)"
-                aria-hidden="true"
-              />
-              <span
-                class="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap font-[ui-monospace,SFMono-Regular,Menlo,monospace] text-[10px] leading-[1.4] text-dp-muted [&.failed]:text-[#f56c6c] [&.removed]:text-dp-tertiary [&.removed]:line-through [&.removed]:opacity-60"
-                :class="{
-                  removed: deletedPaths.has(item.path),
-                  failed: failedPaths.has(item.path),
-                }"
-                :title="failedPaths.has(item.path) ? failureOf(item.path) ?? item.path : rowTitle(item)"
-              >{{ item.path }}</span>
-              <el-icon v-if="deletingPath === item.path" class="is-loading shrink-0 text-dp-accent" :size="11">
-                <Loading />
-              </el-icon>
-              <span class="shrink-0 text-[10px] text-dp-tertiary">{{ fmt(item.bytes) }}</span>
-            </div>
-            <div class="mt-[1px] flex items-center gap-1.5 pl-[26px] text-[9.5px] leading-[1.4] text-dp-tertiary">
-              <span>{{ t(`toolbox.tools.cleanup.category.${item.category}`) }}</span>
-              <span v-if="item.reclaim" class="text-dp-muted">· {{ itemLabel(item) }}</span>
-              <span v-if="!item.complete" class="text-[#e6a23c]">
-                · {{ t("toolbox.tools.cleanup.incomplete") }}
-              </span>
-            </div>
-          </div>
-          <div
-            v-if="filteredCandidates.length > PREVIEW_LIMIT"
-            class="border-t border-dp-divider px-2.5 py-[5px] text-[10px] text-dp-tertiary"
-          >
-            {{ t("toolbox.tools.cleanup.more", { n: filteredCandidates.length - PREVIEW_LIMIT }) }}
-          </div>
-        </div>
-      </section>
-
-      <div
-        v-if="phase === 'scanned' && candidates.length === 0"
-        class="px-3 py-6 text-center text-[11px] text-dp-tertiary"
-      >
-        {{ t("toolbox.tools.cleanup.empty") }}
-      </div>
-
       <!-- 复核清单：targets / covered / blocked + 删除方式 -->
       <section
         v-if="reviewOpen"
@@ -1237,10 +918,13 @@ onBeforeUnmount(() => {
             <div
               v-for="target in plan.targets.slice(0, 50)"
               :key="target.path"
-              class="truncate font-[ui-monospace,SFMono-Regular,Menlo,monospace] text-[9.5px] leading-[1.5] text-dp-muted"
-              :title="target.path"
+              class="flex items-center gap-2 text-[9.5px] leading-[1.5]"
             >
-              {{ target.path }}
+              <span
+                class="min-w-0 flex-1 truncate font-[ui-monospace,SFMono-Regular,Menlo,monospace] text-dp-muted"
+                :title="target.path"
+              >{{ target.path }}</span>
+              <span class="shrink-0 tabular-nums text-dp-tertiary">{{ fmt(target.bytes) }}</span>
             </div>
             <div v-if="plan.targets.length > 50" class="text-[9.5px] text-dp-tertiary">
               …
@@ -1268,20 +952,52 @@ onBeforeUnmount(() => {
             <div class="text-[10.5px] font-semibold text-dp-tertiary">
               {{ t("toolbox.tools.cleanup.review.mode") }}
             </div>
-            <el-radio-group v-model="removalMode" class="mt-1 flex flex-col gap-0.5">
-              <el-radio value="trash" class="mr-0 h-auto items-start py-0.5 [&_.el-radio\_\_label]:pl-2">
-                <span class="flex flex-col leading-[1.35]">
-                  <span class="text-[11px] text-dp-secondary">{{ t("toolbox.tools.cleanup.moveToTrash") }}</span>
-                  <span class="text-[10px] text-dp-tertiary">{{ t("toolbox.tools.cleanup.review.trashHint") }}</span>
+            <div class="mt-1 grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                class="cursor-pointer rounded-[8px] border px-2 py-1.5 text-left transition-[border-color,background-color] duration-150 active:scale-[0.98]"
+                :class="
+                  removalMode === 'trash'
+                    ? 'border-[color-mix(in_srgb,var(--dp-accent)_55%,transparent)] bg-dp-tag-soft'
+                    : 'border-dp-card-border bg-transparent hover:border-dp-card-hover-border'
+                "
+                :aria-pressed="removalMode === 'trash'"
+                @click="removalMode = 'trash'"
+              >
+                <span
+                  class="flex items-center gap-1 text-[11px] leading-none"
+                  :class="removalMode === 'trash' ? 'font-semibold text-dp-accent' : 'text-dp-secondary'"
+                >
+                  <el-icon :size="11"><Delete /></el-icon>
+                  {{ t("toolbox.tools.cleanup.moveToTrash") }}
                 </span>
-              </el-radio>
-              <el-radio value="permanent" class="mr-0 h-auto items-start py-0.5 [&_.el-radio\_\_label]:pl-2">
-                <span class="flex flex-col leading-[1.35]">
-                  <span class="text-[11px] text-dp-secondary">{{ t("toolbox.tools.cleanup.deletePermanently") }}</span>
-                  <span class="text-[10px] text-dp-tertiary">{{ t("toolbox.tools.cleanup.review.permanentHint") }}</span>
+                <span class="mt-1 block text-[9.5px] leading-[1.4] text-dp-tertiary">
+                  {{ t("toolbox.tools.cleanup.review.trashHint") }}
                 </span>
-              </el-radio>
-            </el-radio-group>
+              </button>
+              <button
+                type="button"
+                class="cursor-pointer rounded-[8px] border px-2 py-1.5 text-left transition-[border-color,background-color] duration-150 active:scale-[0.98]"
+                :class="
+                  removalMode === 'permanent'
+                    ? 'border-[#f56c6c66] bg-[#f56c6c14]'
+                    : 'border-dp-card-border bg-transparent hover:border-dp-card-hover-border'
+                "
+                :aria-pressed="removalMode === 'permanent'"
+                @click="removalMode = 'permanent'"
+              >
+                <span
+                  class="flex items-center gap-1 text-[11px] leading-none"
+                  :class="removalMode === 'permanent' ? 'font-semibold text-[#f56c6c]' : 'text-dp-secondary'"
+                >
+                  <el-icon :size="11"><WarningFilled /></el-icon>
+                  {{ t("toolbox.tools.cleanup.deletePermanently") }}
+                </span>
+                <span class="mt-1 block text-[9.5px] leading-[1.4] text-dp-tertiary">
+                  {{ t("toolbox.tools.cleanup.review.permanentHint") }}
+                </span>
+              </button>
+            </div>
             <el-button
               :type="removalMode === 'permanent' ? 'danger' : 'primary'"
               class="mt-2 w-full [&_.el-button]:ml-0"
@@ -1305,37 +1021,13 @@ onBeforeUnmount(() => {
       </section>
     </el-scrollbar>
 
-    <div class="flex shrink-0 flex-col gap-1.5 border-t border-dp-divider px-px pb-0.5 pt-[7px]">
-      <div class="flex gap-2 [&_.el-button]:ml-0">
-        <el-button
-          v-if="phase === 'idle'"
-          type="primary"
-          class="flex-1"
-          :disabled="!root"
-          @click="startScan"
-        >
-          {{ t("toolbox.tools.cleanup.scan") }}
-        </el-button>
-        <el-button v-else-if="busy" plain type="danger" class="flex-1" @click="stop">
-          {{ t("toolbox.tools.cleanup.stop") }}
-        </el-button>
-        <template v-else-if="phase === 'scanned'">
-          <el-button class="flex-1" @click="startScan">
-            {{ t("toolbox.tools.cleanup.rescan") }}
-          </el-button>
-          <el-button
-            type="primary"
-            class="flex-1"
-            :disabled="selectedPaths.size === 0 || reviewOpen"
-            @click="openReview"
-          >
-            {{ t("toolbox.tools.cleanup.review.title") }}
-          </el-button>
-        </template>
-        <el-button v-else class="flex-1" @click="startScan">
-          {{ t("toolbox.tools.cleanup.rescan") }}
-        </el-button>
-      </div>
+    <div class="flex shrink-0 gap-2 border-t border-dp-divider px-px pb-0.5 pt-[7px] [&_.el-button]:ml-0">
+      <el-button v-if="busy" plain type="danger" class="flex-1" @click="stop">
+        {{ t("toolbox.tools.cleanup.stop") }}
+      </el-button>
+      <el-button v-else class="flex-1" :icon="DataAnalysis" @click="onOpenAnalyzer">
+        {{ t("toolbox.tools.cleanup.deepAnalyze") }}
+      </el-button>
     </div>
   </div>
 </template>

@@ -6,13 +6,13 @@
     <title>Desk Pet · 桌面上的小精灵</title>
     <meta
       name="description"
-      content="Desk Pet 是一款基于 Tauri 2 + Vue 3 + Rust 的跨平台桌面宠物：透明置顶、自由拖拽，单击展开启动器、便签、番茄钟、剪贴板与工具箱。"
+      content="Desk Pet 是一款基于 Tauri 2 + Vue 3 + Rust 的跨平台桌面宠物：透明置顶、自由拖拽，单击展开启动器、剪贴板、收藏、密码保险箱、番茄钟与工具箱。"
     />
     <meta name="theme-color" content="#080a0f" />
     <meta property="og:title" content="Desk Pet · 桌面上的小精灵" />
     <meta
       property="og:description"
-      content="拖到屏幕任何角落待命，单击展开启动器、便签、番茄钟、剪贴板与工具箱。"
+      content="拖到屏幕任何角落待命，单击展开启动器、剪贴板、收藏、密码保险箱、番茄钟与工具箱。"
     />
     <meta property="og:type" content="website" />
     <link rel="icon" type="image/png" href="assets/icon.png" />
@@ -75,6 +75,10 @@
       <symbol id="i-pin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
         <path d="M9 3h6l-.9 5.4 3.9 3.1v2H6v-2l3.9-3.1z" />
         <path d="M12 13.5V21" />
+      </symbol>
+      <symbol id="i-key" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="8" cy="15.5" r="4" />
+        <path d="M11 12.5L20 3.5M16.5 7l3 3M14 9.5l2 2" />
       </symbol>
       <symbol id="i-drag" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
         <path d="M12 3v18M3 12h18M9.5 5.5L12 3l2.5 2.5M9.5 18.5L12 21l2.5-2.5M5.5 9.5L3 12l2.5 2.5M18.5 9.5L21 12l-2.5 2.5" />
@@ -190,7 +194,7 @@
             <p class="eyebrow"><span class="pulse-dot"></span>Tauri 2 · Vue 3 · Rust</p>
             <h1>桌面上的小精灵，<br /><span class="grad">随叫随到的工作台</span></h1>
             <p class="lede">
-              拖到任意角落待命，单击展开启动器、便签、番茄钟、剪贴板与工具箱。轻巧、置顶、开机即用。
+              拖到任意角落待命，单击展开启动器、剪贴板、收藏、密码保险箱、番茄钟与工具箱。轻巧、置顶、开机即用。
             </p>
             <div class="cta-row">
               <!-- app.js 按访问平台把 href 换成对应 hub 直链（macOS dmg / Windows exe）；
@@ -233,23 +237,26 @@
                 </div>
 
                 <div class="mock-tabs" role="group" aria-label="功能预览切换">
-                  <button type="button" class="mock-tab is-active" data-tab="launcher" aria-label="启动器" aria-pressed="true">
-                    <svg class="icon"><use href="#i-grid" /></svg>
-                  </button>
-                  <button type="button" class="mock-tab" data-tab="notes" aria-label="便签" aria-pressed="false">
-                    <svg class="icon"><use href="#i-note" /></svg>
-                  </button>
-                  <button type="button" class="mock-tab" data-tab="pomodoro" aria-label="番茄钟" aria-pressed="false">
-                    <svg class="icon"><use href="#i-timer" /></svg>
+                  <button type="button" class="mock-tab" data-tab="chat" aria-label="AI 接入" aria-pressed="false">
+                    <svg class="icon"><use href="#i-sparkles" /></svg>
                   </button>
                   <button type="button" class="mock-tab" data-tab="clipboard" aria-label="剪贴板" aria-pressed="false">
                     <svg class="icon"><use href="#i-clipboard" /></svg>
                   </button>
+                  <button type="button" class="mock-tab" data-tab="stash" aria-label="收藏" aria-pressed="false">
+                    <svg class="icon"><use href="#i-note" /></svg>
+                  </button>
+                  <button type="button" class="mock-tab" data-tab="passwords" aria-label="密码" aria-pressed="false">
+                    <svg class="icon"><use href="#i-key" /></svg>
+                  </button>
                   <button type="button" class="mock-tab" data-tab="toolbox" aria-label="工具箱" aria-pressed="false">
                     <svg class="icon"><use href="#i-toolbox" /></svg>
                   </button>
-                  <button type="button" class="mock-tab" data-tab="quick" aria-label="快捷操作" aria-pressed="false">
-                    <svg class="icon"><use href="#i-sparkles" /></svg>
+                  <button type="button" class="mock-tab is-active" data-tab="launcher" aria-label="启动器" aria-pressed="true">
+                    <svg class="icon"><use href="#i-grid" /></svg>
+                  </button>
+                  <button type="button" class="mock-tab" data-tab="pomodoro" aria-label="番茄钟" aria-pressed="false">
+                    <svg class="icon"><use href="#i-timer" /></svg>
                   </button>
                   <button type="button" class="mock-tab" data-tab="account" aria-label="账户" aria-pressed="false">
                     <svg class="icon"><use href="#i-user" /></svg>
@@ -271,7 +278,7 @@
                 </div>
               </div>
 
-              <div class="stage-note">真实面板尺寸 388 × 588（可拖拽调整）</div>
+              <div class="stage-note">真实面板尺寸 460 × 600（最小尺寸，可拖拽调整）</div>
             </div>
           </div>
         </div>
@@ -279,7 +286,7 @@
         <div class="shell">
           <dl class="stats reveal">
             <div><dt>72 × 72</dt><dd>待命窗口尺寸</dd></div>
-            <div><dt>388 × 588</dt><dd>默认展开面板</dd></div>
+            <div><dt>460 × 600</dt><dd>展开面板最小尺寸</dd></div>
             <div><dt>500 <small>条</small></dt><dd>剪贴板历史上限</dd></div>
             <div><dt>6 <small>小时</small></dt><dd>自动更新检查</dd></div>
           </dl>
@@ -323,8 +330,8 @@
             </article>
             <article class="card reveal">
               <span class="card-icon"><svg class="icon"><use href="#i-note" /></svg></span>
-              <h3>便签</h3>
-              <p>随手记录、多色彩区分，输入防抖自动保存，切走或重启都不会丢内容。</p>
+              <h3>收藏与便签</h3>
+              <p>仓库、文章、图片、书签与便签统一收藏；分类标签、拼音搜索、仓库数据刷新与云同步。</p>
             </article>
             <article class="card reveal">
               <span class="card-icon"><svg class="icon"><use href="#i-timer" /></svg></span>
@@ -349,7 +356,7 @@
             <article class="card reveal">
               <span class="card-icon"><svg class="icon"><use href="#i-toolbox" /></svg></span>
               <h3>工具箱</h3>
-              <p>注册表式小工具集合，按需懒加载；内置二维码生成与解析，新增工具只需三步。</p>
+              <p>注册表式小工具集合，按需懒加载；内置二维码、编解码、图片压缩、多媒体处理、生成与转换等 13 个工具。</p>
             </article>
             <article class="card reveal">
               <span class="card-icon"><svg class="icon"><use href="#i-user" /></svg></span>
@@ -435,8 +442,8 @@ npm run tauri build  <span class="c-comment"># 打包发布</span></code></pre>
               <div class="data-note">
                 <h3>数据都在本地</h3>
                 <p>
-                  SQLite（<code>deskpet.db</code>）保存便签、剪贴板与启动项，<code>settings.json</code>
-                  保存设置，位于 <code>~/Library/Application Support/com.deskpet.desktop/</code>
+                  SQLite（<code>deskpet.db</code>）保存剪贴板、收藏、密码保险箱、启动项、聊天、图库与文档索引，
+                  <code>settings.json</code> 保存设置，位于 <code>~/Library/Application Support/com.deskpet.desktop/</code>
                   （Windows 为 <code>%APPDATA%\com.deskpet.desktop\</code>）。
                 </p>
               </div>
@@ -468,9 +475,19 @@ npm run tauri build  <span class="c-comment"># 打包发布</span></code></pre>
                     <td><span class="yes">支持</span></td>
                   </tr>
                   <tr>
-                    <th scope="row">启动器 / 便签 / 番茄钟 / 剪贴板</th>
+                    <th scope="row">启动器 / 收藏与便签 / 番茄钟 / 剪贴板</th>
                     <td><span class="yes">支持</span></td>
                     <td><span class="yes">支持</span></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">密码保险箱 / 工具箱 / 多媒体处理（ffmpeg、whisper）</th>
+                    <td><span class="yes">支持</span></td>
+                    <td><span class="yes">支持</span></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">系统 TTS、菜单栏监控芯片与状态浮层</th>
+                    <td><span class="yes">支持</span></td>
+                    <td><span class="no">不支持</span></td>
                   </tr>
                   <tr>
                     <th scope="row">全局快捷搜索 / 自定义快捷键</th>

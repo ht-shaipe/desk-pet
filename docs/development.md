@@ -8,7 +8,7 @@
 
 | 依赖 | 要求 | 说明 |
 | --- | --- | --- |
-| Node.js | 20+ | 前端构建与 Tauri CLI；本文的 i18n 校验脚本需要 22.6+ |
+| Node.js | 20+ | 前端构建与 Tauri CLI；`npm run check:i18n` 为无依赖 Node 脚本 |
 | Rust | stable | `rustup` 安装；workspace 使用 edition 2024 |
 | macOS | Xcode Command Line Tools | `xcode-select --install` |
 | Windows | WebView2 + MSVC 构建工具 | 安装 Visual Studio Build Tools 的「使用 C++ 的桌面开发」 |
@@ -32,9 +32,12 @@ Tauri 窗口。只跑 `npm run dev` 时页面能打开，但所有 `invoke` / �
 | `npm run dev` | 仅启动 Vite | 调纯前端样式 |
 | `npm run tauri dev` | 完整桌面开发环境 | 联调 Tauri 命令 / 窗口 |
 | `npm run build` | `vue-tsc --noEmit` + `vite build` | **所有前端改动** |
+| `npm run check:i18n` | 检查 `zh-CN.ts` / `en.ts` flat 键位集合完全相等 | 新增 / 修改 i18n 文案 |
 | `cargo check` | 检查主 crate | Rust 小改 |
 | `cargo check --workspace` | 检查全部 crate | **所有 Rust 改动** |
-| `cargo test --workspace` | 跑 workspace 单元 / 集成测试 | Rust 逻辑改动 |
+| `cargo fmt --all` | 格式化全部 Rust 代码（CI 跑 `--check`） | 提交 Rust 改动前 |
+| `cargo clippy --workspace --all-targets -- -D warnings` | CI 同款 clippy 门禁（含测试目标） | Rust 改动 / 提交前 |
+| `cargo test --workspace` | 跑 workspace 单元 / 集成测试（CI 用 `--locked`） | Rust 逻辑改动 |
 | `make check` | `npm run build` + `cargo check --workspace` | 提交前 / 发布前 |
 | `npm run tauri build` | 打当前平台安装包 | 验证打包、发版 |
 
@@ -50,6 +53,23 @@ Tauri 窗口。只跑 `npm run dev` 时页面能打开，但所有 `invoke` / �
 - 新增 npm / Cargo 依赖后，重新执行 `npm run build` 与 `cargo check --workspace`，并提交锁文件。
 - 依赖变更还应更新 `THIRD-PARTY-NOTICES.md`：运行 `npm run licenses:generate`
   （`scripts/gen-third-party-licenses.mjs`）重新生成并提交。
+
+### 2.2 CI 与质量门禁
+
+`.github/workflows/ci.yml` 在每次 push `main` / PR 上跑，任一失败即红：
+
+- **frontend job**：`npm run check:i18n` + `npm run build`（含 `vue-tsc --noEmit`）。
+- **rust job**（macOS runner）：`cargo fmt --all --check`、
+  `cargo clippy --workspace --all-targets --locked -- -D warnings`、`cargo test --workspace --locked`。
+
+Rust 质量约定位于根 `Cargo.toml` 的 `[workspace.lints]`，各 crate 用 `[lints] workspace = true` 引用
+（新增 crate 必须带上）。当前 deny：`clippy::dbg_macro`、`todo`、`unimplemented`；存量的
+`print_stdout` / `unwrap_used` / `mod_module_files` 等列在根清单注释中，修完再逐步开闸。
+clippy 告警必须清零；确实无法避免时用 `#[expect(clippy::xxx, reason = "...")]` 写明理由，
+不要写无理由的 `#[allow]`。
+
+另有 `.github/workflows/window-shots.yml`（手动触发）：构建应用后以 `DESKPET_CI_SHOTS` 让应用自行截取
+全部自有窗口并上传 artifact；前端 `ci_shots_dir` 返回非空时会自动打开演示窗口供截图。
 
 ## 3. 代码边界
 
@@ -115,11 +135,12 @@ Tauri 窗口。只跑 `npm run dev` 时页面能打开，但所有 `invoke` / �
    `height: 100%` 或 scoped CSS。
 3. **挂载**：在 `src/components/layout/PanelContainer.vue`：
    - `import Xxx from "@/views/Xxx.vue"`；
-   - 在 `tabs` 数组加 `{ view: "xxx", label: t("tabs.xxx"), icon: SomeIcon }`；
+   - 在 `ALL_TABS` 数组加 `{ view: "xxx", label: () => t("tabs.xxx"), icon: SomeIcon }`（顺序即默认导航顺序；
+     `ALL_TABS` 驱动 `DEFAULT_ORDER`，已有 `panel.navLayout` 会自动补齐新 tab）；
    - 在内容区 `<Transition>` 中加一个 `v-else-if="ui.activeView === 'xxx'"` 分支。
 4. **文案**：`src/i18n/{zh-CN,en}.ts` 同时加 `tabs.xxx` 与页面自己的键。
 5. **深链（可选）**：`ui.openView("xxx")` 已能展开并切换；若需要 AI 工具或启动器跳转，复用该方法。
-6. 跑 `npm run build`，手动检查 8 个标签切换、面板最小尺寸 300×420 下是否溢出。
+6. 跑 `npm run build` 与 `npm run check:i18n`，手动检查 9 个标签切换、面板最小尺寸 460×600 下是否溢出。
 
 > 标签内容是 `v-if` 按需挂载，不是 `v-show`。页面卸载会丢本地 `ref` 状态；需要跨切换保留的状态放进
 > Pinia store。
@@ -141,9 +162,10 @@ Tauri 窗口。只跑 `npm run dev` 时页面能打开，但所有 `invoke` / �
    ```
 
 3. 在 `zh-CN.ts` / `en.ts` 的 `toolbox.tools.xxx` 下加 `title`、`desc` 以及工具自身文案。
-4. **独立窗口型工具**：若工具需要大画布（参考 `http` / `textdiff` / `docconv`），不要塞进面板详情，
+4. **独立窗口型工具**：若工具需要大画布（参考 `http` / `textdiff` / `docconv` / `media`），不要塞进面板详情，
    而是在 `src/views/Toolbox.vue` 的 `STANDALONE_WINDOW_IDS` 中登记，并在 `openStandaloneWindow()` 与
-   `ui.openToolboxTool()` 中分流到对应的 `xxx_open` 命令；组件仍可保留在注册表里作为入口卡片。
+   `ui.openToolboxTool()` 中分流到对应的 `xxx_open` 命令；组件仍可保留在注册表里作为入口卡片
+   （命令面板同样通过 `ui.openToolboxTool()` 打开工具，会自动走同一分流）。
 5. 有 CPU 密集或文件 IO 的操作（压缩、解析、格式转换）放 Rust 命令并 `spawn_blocking`，不要在
    WebView 主线程做。
 
@@ -196,7 +218,8 @@ UnoCSS 与 Element Plus 的样式 chunk 顺序，导致主窗口样式被 EP 反
    - SQLite 操作持 `state.store.lock()`，不要在锁内做文件扫描 / 解码；
    - 窗口创建、`set_dock_visibility`、菜单栏绘制走 `app.run_on_main_thread`；
    - 磁盘扫描、图片解码、文档转换、日志解析走 `spawn_blocking` 或专用线程。
-6. 长任务加取消标志（`AppState.image_tasks` / `doc_tasks` 的模式），并提供 `*_cancel` 命令。
+6. 长任务加取消标志（`AppState.image_tasks` / `doc_tasks` 的模式，或 `embed_*` / 媒体模块的静态标志
+   与子进程句柄），并提供 `*_cancel` 命令。
 
 ### 4.5 新增数据表 / 字段 / 迁移
 
@@ -229,21 +252,8 @@ UnoCSS 与 Element Plus 的样式 chunk 顺序，导致主窗口样式被 EP 反
 - 新增文案先加 `zh-CN.ts`，再补 `en.ts`；不要留空字符串占位（缺失时会回退英文或直接显示 key）。
 - 托盘菜单在 Rust 侧按 `locale` 重建，所以语言切换必须 `emit("i18n://locale-changed", locale)`。
 
-校验键位（Node 22.6+ 需带 `--experimental-strip-types`，Node 23.6+ 可省略；Node 20 需升级或用 `tsx`）：
-
-```bash
-node --experimental-strip-types --input-type=module -e "
-const flat = (o, p = '') => Object.entries(o).flatMap(([k, v]) =>
-  v && typeof v === 'object' ? flat(v, p + k + '.') : [p + k]);
-const zh = (await import('./src/i18n/zh-CN.ts')).default;
-const en = (await import('./src/i18n/en.ts')).default;
-const a = new Set(flat(zh)), b = new Set(flat(en));
-const onlyZh = [...a].filter((k) => !b.has(k));
-const onlyEn = [...b].filter((k) => !a.has(k));
-console.log({ zh: a.size, en: b.size, onlyZh, onlyEn });
-process.exit(onlyZh.length || onlyEn.length ? 1 : 0);
-"
-```
+校验键位：`npm run check:i18n`（`scripts/check-i18n.mjs`，用轻量词法器提取两份 TS 对象字面量的 flat key，
+无需 TypeScript 依赖；键位不对齐时退出码 1 并列出缺失键）。
 
 ## 5. UI 规范（UnoCSS）
 
@@ -287,7 +297,7 @@ EP 根元素自身的 class 直接写在组件上；内部元素用任意变体�
 - 语义类名只留给 JS 钩子或任意变体标记（`active`、`removed`、`failed`、`dragging`）。
 - 减动效加 `motion-reduce:animate-none` / `motion-reduce:opacity-50`。
 - 快捷类名不能以 `sm-` / `md-` / `lg-` / `xl-` / `2xl-` 开头，否则会被 UnoCSS 当成断点变体吞掉。
-- 面板宽度只有 388（最小 300），字号/间距多用任意值（`text-[10.5px]`），不要套桌面端大间距。
+- 面板窗口 460×600（展开态最小 460×600），字号/间距多用任意值（`text-[10.5px]`），不要套桌面端大间距。
 - `el-tooltip` 统一 `effect="light"` + `popper-class="dp-tip"`，面板内加 `:teleported="false"`，避免收起时
   气泡锚点归零后闪现在精灵位置。
 
@@ -368,9 +378,11 @@ Rust 代码变更后需 `cargo build` 并重新复制二进制；前端改动经
 ## 7. 提交前检查清单
 
 - [ ] `npm run build` 通过（含 `vue-tsc`）。
-- [ ] `cargo check --workspace` 通过；改 Rust 逻辑时 `cargo test --workspace` 通过。
-- [ ] 新增/修改文案在 `zh-CN.ts` 与 `en.ts` 中键位一致（跑 4.7 的脚本）。
-- [ ] 面板在 300×420 与 388×588 下都不溢出；独立窗口在最小尺寸下可操作。
+- [ ] `npm run check:i18n` 通过。
+- [ ] `cargo fmt --all --check`、`cargo clippy --workspace --all-targets -- -D warnings`、
+      `cargo check --workspace` 通过；改 Rust 逻辑时 `cargo test --workspace` 通过。
+- [ ] 新增/修改文案在 `zh-CN.ts` 与 `en.ts` 中键位一致（见 4.7）。
+- [ ] 面板在 460×600（默认 / 最小尺寸）下不溢出；独立窗口在最小尺寸下可操作。
 - [ ] 新 Tauri 命令已注册、已封装到 `src/api`、权限已声明。
 - [ ] 数据库改动幂等，重复启动不报错、不丢数据。
 - [ ] 依赖变更已更新锁文件；`THIRD-PARTY-NOTICES.md` 按当前可用方式同步。

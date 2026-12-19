@@ -572,6 +572,29 @@ export interface HttpRespRecordItem {
   create_time: string;
 }
 
+/** 密码保险箱条目（store 模型 snake_case；password_enc / secret_fields_enc 为本机 AES 密文，前端只透传） */
+export interface PasswordEntry {
+  id: string;
+  /** 条目类型：website | server | database | payment | note | wifi */
+  kind: string;
+  category: string;
+  title: string;
+  username: string;
+  password_enc: string;
+  url: string;
+  notes: string;
+  /** 类型专属明文字段 JSON（{"host":"…","port":"5432"}），前端序列化/解析 */
+  extra: string;
+  secret_fields_enc: string;
+  favorite: boolean;
+  create_time: string;
+  update_time: string;
+  /** 解密后的明文密码：列表/保存返回值携带；保存时填写由后端加密入库 */
+  password?: string;
+  /** 解密后的额外敏感字段（卡号/CVV 等）：保存时发送全量期望状态由后端加密 */
+  secrets?: Record<string, string>;
+}
+
 /** SSE 单个事件 */
 export interface HttpSseEvent {
   event?: string | null;
@@ -672,6 +695,49 @@ export interface CleanupStream {
   jobId: string;
   url: string;
 }
+
+/** 通用磁盘分析条目（大文件 / 过期文件）。 */
+export interface DiskAnalysisEntry {
+  path: string;
+  name: string;
+  isDir: boolean;
+  /** 分配大小口径；目录为子树聚合值 */
+  bytes: number;
+  /** 修改时间（Unix 秒，0 = 未知） */
+  modified: number;
+}
+
+/** 通用磁盘分析任务返回的 SSE 连接信息。 */
+export interface DiskAnalysisStream {
+  jobId: string;
+  url: string;
+}
+
+/** 通用磁盘分析 SSE 事件。 */
+export type DiskAnalysisEvent =
+  | { type: "started"; root: string }
+  | {
+      type: "progress";
+      dirs: number;
+      files: number;
+      bytes: number;
+      current: string;
+      elapsedMs: number;
+    }
+  | {
+      type: "done";
+      root: string;
+      totalBytes: number;
+      totalFiles: number;
+      totalDirs: number;
+      errors: number;
+      truncated: boolean;
+      durationMs: number;
+      largeFiles: DiskAnalysisEntry[];
+      oldFiles: DiskAnalysisEntry[];
+    }
+  | { type: "cancelled" }
+  | { type: "failed"; error: string };
 
 /** 可扫描卷（根分区 + 外接/网络卷）。 */
 export interface DiskVolume {

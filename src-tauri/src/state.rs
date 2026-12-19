@@ -40,6 +40,10 @@ pub struct AppState {
     pub embed_backfill_retry: AtomicBool,
     /// 语义搜索：本地模型下载取消标志，None 表示空闲
     pub embed_download: Mutex<Option<Arc<AtomicBool>>>,
+    /// 密码保险箱：敏感文本的剪贴板跳过集合（key = 文本，value = 过期时间戳 ms）。
+    /// 命中集合的剪贴板捕获不进历史；过期清理由复制命令的 TTL 线程负责
+    /// （轮询不做过期清理：到期瞬间剪贴板可能尚未被清空，提前摘除会泄露进历史）。
+    pub clipboard_secrets: Mutex<HashMap<String, u64>>,
 }
 
 impl AppState {
@@ -57,6 +61,7 @@ impl AppState {
             embed_backfill: Mutex::new(None),
             embed_backfill_retry: AtomicBool::new(false),
             embed_download: Mutex::new(None),
+            clipboard_secrets: Mutex::new(HashMap::new()),
         }
     }
 }

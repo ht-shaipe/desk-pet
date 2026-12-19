@@ -124,6 +124,13 @@ export default defineConfig({
       + "[&_.el-dialog\\_\\_title]:text-[13.5px] [&_.el-dialog\\_\\_title]:font-medium [&_.el-dialog\\_\\_title]:text-dp-primary "
       + "[&_.el-dialog\\_\\_body]:px-[16px] [&_.el-dialog\\_\\_body]:py-[10px] "
       + "[&_.el-dialog\\_\\_footer]:px-[16px] [&_.el-dialog\\_\\_footer]:pt-[8px] [&_.el-dialog\\_\\_footer]:pb-[14px]",
+    /* 紧凑内边距版本：表单类弹窗想尽量把宽度让给内容时用（仍保留 dp-dialog 的外观） */
+    "dp-dialog-compact":
+      "dp-dialog !p-0 "
+      + "[&_.el-dialog\\_\\_header]:!px-[10px] [&_.el-dialog\\_\\_header]:!py-[5px] "
+      + "[&_.el-dialog\\_\\_headerbtn]:!top-[5px] [&_.el-dialog\\_\\_headerbtn]:!right-[5px] "
+      + "[&_.el-dialog\\_\\_body]:!px-[10px] [&_.el-dialog\\_\\_body]:!py-[3px] "
+      + "[&_.el-dialog\\_\\_footer]:!px-[10px] [&_.el-dialog\\_\\_footer]:!pt-[1px] [&_.el-dialog\\_\\_footer]:!pb-[6px]",
     /* 弹窗内紧凑表单：EP 默认 18px 行距在 352px 弹窗里过松，统一收紧 */
     "dp-form":
       "[&_.el-form-item]:mb-[10px] [&_.el-form-item\\_\\_label]:text-[10.5px] [&_.el-form-item\\_\\_label]:leading-[1.3] "

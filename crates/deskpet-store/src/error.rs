@@ -7,6 +7,8 @@ pub enum StoreError {
     Db(#[from] rusqlite::Error),
     #[error("JSON 解析错误: {0}")]
     Json(#[from] serde_json::Error),
+    #[error("密码保险箱错误: {0}")]
+    Vault(String),
     #[error("{0}")]
     Other(String),
 }

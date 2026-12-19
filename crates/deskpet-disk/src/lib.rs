@@ -6,6 +6,7 @@
 //! - 所有危险操作集中在 [`removal`]，配真实临时目录测试；
 //! - 平台差异用 `#[cfg]` 收口。
 
+pub mod analysis;
 pub mod classify;
 pub mod insights;
 pub mod pool;

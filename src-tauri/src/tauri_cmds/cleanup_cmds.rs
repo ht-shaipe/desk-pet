@@ -604,13 +604,16 @@ pub async fn disk_cleanup_plan(
 /// 面板候选是整目录删除：信息位（reclaim=None）和高风险项（Risky）不允许
 /// 整体删除；Caution 项只能由用户逐项显式勾选。
 fn apply_panel_policy(scan: &ScanResult, plan: &mut removal::Plan) {
+    // 一次建索引：逐 target 线性查 values 是 O(targets × candidates)，
+    // 全盘扫描 + 大量勾选时会拖慢删除计划的生成。
+    let by_real: HashMap<PathBuf, &CachedCandidate> = scan
+        .candidates
+        .values()
+        .map(|candidate| (candidate.real.clone(), candidate))
+        .collect();
     let mut blocked = Vec::new();
     plan.targets.retain(|target| {
-        let candidate = scan
-            .candidates
-            .values()
-            .find(|candidate| candidate.real == target.path);
-        let Some(candidate) = candidate else {
+        let Some(candidate) = by_real.get(&target.path) else {
             blocked.push(removal::Blocked {
                 path: target.path.clone(),
                 reason: "找不到该目录的扫描记录，请重新扫描".to_string(),

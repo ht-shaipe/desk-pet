@@ -32,6 +32,19 @@
 - **云同步默认关闭**。开启（需先登录）后，收藏条目会批量上传到 `hub.htui.cc`（upsert + 增量拉取，删除会同步墓碑，冲突按 last-write-wins 合并）。
 - 「GitHub / Gitee 数据刷新」会以只读方式访问对应平台的公开 API 拉取仓库信息。
 
+#### 密码保险箱（Passwords）
+
+- 条目（类型：网站 / 服务器 / 数据库 / 支付 / 私密笔记 / WiFi；标题 / 分类 / 用户名 / 网址 / 备注 / 类型专属字段如主机、库名、SSID）与加密后的机密保存在**本地 SQLite**，不上传、不与任何云端同步。
+- 本地存储为**轻量加密**：密码及卡号、CVV 等敏感字段经 AES-256-GCM 加密，密钥为本地随机生成并存放于同一机器的应用数据目录（`vault.key`）。这能防止随手翻看数据库，**不能**防止本机恶意程序或整机数据被拷贝。重要机密请使用「导出加密备份」功能（导出文件为口令派生密钥的真加密）。
+- 复制密码、卡号等机密时不进入剪贴板历史；剪贴板内容默认 20 秒后自动清空。
+- 导出 / 导入的备份文件由你设置的口令加密（PBKDF2-HMAC-SHA256 + AES-256-GCM）；口令不存储，丢失即无法解密。
+
+#### 多媒体处理（Media）
+
+- 你选择的视频 / 音频文件只在本机由 ffmpeg / whisper.cpp 读取与处理，生成的音轨、转写文本与 TTS 音频保存在你指定的本地位置，不上传。
+- 首次使用若通过 Homebrew 一键安装 ffmpeg / whisper.cpp，会联网访问 Homebrew 源；语音转文字模型从 HuggingFace（可选 `hf-mirror.com` 镜像）下载到应用数据目录 `models/whisper/`。
+- 系统 TTS（macOS `say`）完全离线；微软 Edge TTS 仅在你点击试听 / 保存时连接 `speech.platform.bing.com` 合成语音，输入文本会发送到该服务。
+
 #### AI 对话（Chat）
 
 - 模型配置（`base_url`、`api_key`、模型名）由你自行填写，**明文保存在本地 `settings.json`**，不上传给 Desk Pet 的任何服务器。
@@ -83,6 +96,9 @@ Desk Pet 自身只访问以下端点：
 | 更新清单 | `https://hub.htui.cc/apps/desk-pet/latest.json`、GitHub Releases | 启动与每 6 小时检查 |
 | AI 模型 / embeddings | 你自定义的 OpenAI 兼容地址 | 你使用 AI 对话 / 语义搜索（API 模式）时 |
 | 收藏仓库数据刷新 | GitHub / Gitee 公开 API | 你手动刷新时 |
+| 语音转文字模型下载 | `huggingface.co` / `hf-mirror.com` | 你在多媒体处理中下载模型时 |
+| 微软 Edge TTS | `speech.platform.bing.com` | 你在多媒体处理中点击 Edge 声音试听 / 保存时 |
+| Homebrew 依赖安装 | Homebrew 源（`brew install ffmpeg` / `whisper-cpp`） | 你在多媒体处理中点击一键安装时 |
 
 关于 gRPC 实时通道的细节：
 
@@ -132,7 +148,20 @@ Desk Pet 自身只访问以下端点：
 - **Cloud sync is off by default.** When enabled (login required), entries are batch-uploaded to `hub.htui.cc` (upsert + incremental pull; deletions sync as tombstones; conflicts merge last-write-wins).
 - "GitHub / Gitee data refresh" reads repository info from those platforms' public APIs.
 
-#### AI chat
+#### Password vault (Passwords)
+
+- Entries (kinds: website / server / database / payment / secure note / WiFi; title / category / username / URL / notes / kind-specific fields such as host, database name, SSID) and the encrypted secrets are stored in **local SQLite** — never uploaded, never synced to any cloud.
+- Local storage is **lightly encrypted**: passwords and sensitive fields such as card numbers and CVV are AES-256-GCM encrypted, using a locally generated random key stored in the app data directory (`vault.key`) on the same machine. This deters casual snooping into the database but does **not** protect against local malware or full-disk data theft. For important secrets use "Export encrypted backup" (the export file is truly encrypted with a key derived from your passphrase).
+- Copying a password, card number, or other secret bypasses clipboard history; the clipboard is auto-cleared after 20 seconds by default.
+- Exported / imported backup files are encrypted with your passphrase (PBKDF2-HMAC-SHA256 + AES-256-GCM); the passphrase is not stored, and losing it makes the backup unrecoverable.
+
+#### Media processing (Media)
+
+- Video / audio files you pick are read and processed only on your machine by ffmpeg / whisper.cpp; extracted audio, transcripts, and TTS output are saved to the local path you choose and never uploaded.
+- If you use one-click Homebrew installation for ffmpeg / whisper.cpp, it contacts Homebrew sources; speech-to-text models are downloaded from HuggingFace (or the optional `hf-mirror.com` mirror) into `models/whisper/` under the app data directory.
+- System TTS (macOS `say`) is fully offline; Microsoft Edge TTS contacts `speech.platform.bing.com` only when you click preview / save, sending the input text to that service.
+
+#### AI chat (Chat)
 
 - Model configuration (`base_url`, `api_key`, model name) is entered by you and stored **in plain text in local `settings.json`** — never uploaded to any Desk Pet server.
 - When chatting, conversation content is sent to **the model provider you configured** (any OpenAI-compatible API), along with your API key. Desk Pet does not relay or remotely store your conversations.
@@ -183,6 +212,9 @@ Desk Pet itself only contacts the following endpoints:
 | Update manifest | `https://hub.htui.cc/apps/desk-pet/latest.json`, GitHub Releases | Startup check + every 6 hours |
 | AI models / embeddings | Your custom OpenAI-compatible URL | When you use AI chat / semantic search (API mode) |
 | Favorite repo data refresh | GitHub / Gitee public APIs | When you manually refresh |
+| Speech-to-text model download | `huggingface.co` / `hf-mirror.com` | When you download a model in Media processing |
+| Microsoft Edge TTS | `speech.platform.bing.com` | When you preview / save an Edge voice in Media processing |
+| Homebrew dependency install | Homebrew sources (`brew install ffmpeg` / `whisper-cpp`) | When you click one-click install in Media processing |
 
 Notes on the gRPC real-time channel:
 

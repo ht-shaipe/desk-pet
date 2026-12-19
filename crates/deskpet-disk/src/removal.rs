@@ -10,7 +10,10 @@
 use std::{
     fs, io,
     path::{Path, PathBuf},
-    sync::atomic::{AtomicBool, Ordering},
+    sync::{
+        Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 
@@ -406,7 +409,7 @@ pub struct Failure {
 
 /// 单目标删除完成回调：`(目标, 是否成功, 释放字节数, 失败原因)`，
 /// 供 [`execute`] 逐项转发 SSE 进度。
-pub type OnDone<'a> = &'a mut dyn FnMut(&Target, bool, u64, Option<&str>);
+pub type OnDone<'a> = &'a mut (dyn FnMut(&Target, bool, u64, Option<&str>) + Send);
 
 /// 执行删除计划。
 ///
@@ -417,7 +420,7 @@ pub fn execute(
     mode: RemovalMode,
     home: &Path,
     cancel: &AtomicBool,
-    on_start: &mut dyn FnMut(&Target),
+    on_start: &mut (dyn FnMut(&Target) + Send),
     on_done: OnDone<'_>,
 ) -> DeleteOutcome {
     let mut outcome = DeleteOutcome {
@@ -610,34 +613,74 @@ pub fn execute(
             }
         }
         RemovalMode::Permanent => {
-            for target in valid_targets {
-                if cancel.load(Ordering::Relaxed) {
-                    break;
-                }
-                on_start(target);
-                // 回调可能触发取消（例如测试/上层状态切换）；取消后不得落盘。
-                if cancel.load(Ordering::Relaxed) {
-                    break;
-                }
-                let result = delete_permanent(target, &plan.root, cancel);
-                match result {
-                    Ok(()) => {
-                        outcome.removed += 1;
-                        outcome.estimated_bytes =
-                            outcome.estimated_bytes.saturating_add(target.bytes);
-                        on_done(target, true, target.bytes, None);
+            // 多目标并行删除：计划已吸收嵌套项，目标之间互不相交，每个目标内部
+            // 仍走原有的单线程安全遍历。4 线程实测约为单线程的 2 倍（APFS 元数据
+            // 操作有上限，再加线程收益递减）；目标太少时顺序执行，省掉线程开销。
+            const PERMANENT_WORKERS: usize = 4;
+            let workers = if valid_targets.len() >= 8 {
+                PERMANENT_WORKERS.min(valid_targets.len())
+            } else {
+                1
+            };
+            let totals = Mutex::new((0u64, 0u64, 0u64, Vec::<Failure>::new()));
+            let on_start = Mutex::new(on_start);
+            let on_done = Mutex::new(on_done);
+            let next = std::sync::atomic::AtomicUsize::new(0);
+            let root = plan.root.as_path();
+            // worker 之间共享的是引用与 Mutex；回调只在单个事件期间短暂持锁，
+            // 不会把一次长删除锁成串行。
+            let run_worker = || {
+                loop {
+                    if cancel.load(Ordering::Relaxed) {
+                        break;
                     }
-                    Err(error) => {
-                        outcome.failed += 1;
-                        let error = error.to_string();
-                        on_done(target, false, 0, Some(error.as_str()));
-                        outcome.failures.push(Failure {
-                            path: target.path.clone(),
-                            error,
-                        });
+                    let index = next.fetch_add(1, Ordering::Relaxed);
+                    let Some(target) = valid_targets.get(index) else {
+                        break;
+                    };
+                    (on_start.lock().unwrap())(target);
+                    // 回调可能触发取消（例如测试/上层状态切换）；取消后不得落盘。
+                    if cancel.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    match delete_permanent(target, root, cancel) {
+                        Ok(()) => {
+                            {
+                                let mut totals = totals.lock().unwrap();
+                                totals.0 += 1;
+                                totals.2 = totals.2.saturating_add(target.bytes);
+                            }
+                            (on_done.lock().unwrap())(target, true, target.bytes, None);
+                        }
+                        Err(error) => {
+                            let error = error.to_string();
+                            {
+                                let mut totals = totals.lock().unwrap();
+                                totals.1 += 1;
+                                totals.3.push(Failure {
+                                    path: target.path.clone(),
+                                    error: error.clone(),
+                                });
+                            }
+                            (on_done.lock().unwrap())(target, false, 0, Some(error.as_str()));
+                        }
                     }
                 }
+            };
+            if workers == 1 {
+                run_worker();
+            } else {
+                std::thread::scope(|scope| {
+                    for _ in 0..workers {
+                        scope.spawn(run_worker);
+                    }
+                });
             }
+            let (removed, failed, bytes, failures) = totals.into_inner().unwrap();
+            outcome.removed += removed;
+            outcome.failed += failed;
+            outcome.estimated_bytes = outcome.estimated_bytes.saturating_add(bytes);
+            outcome.failures.extend(failures);
         }
     }
 

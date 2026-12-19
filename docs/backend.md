@@ -8,9 +8,10 @@
 ```text
 Cargo.toml                 # workspace 根：统一依赖版本 + release profile
 crates/
-  deskpet-store/           # SQLite、设置、迁移、头像、图库 / 文档数据层（不依赖 Tauri）
-  deskpet-os/              # 应用启动、快捷操作、剪贴板、文件、图片、监控、菜单栏、窗口圆角
-  deskpet-disk/            # 磁盘扫描、大小计量、分类、删除护栏、treemap、insights
+  deskpet-store/           # SQLite、设置、迁移、头像、图库 / 文档数据层、密码保险箱加密（不依赖 Tauri）
+  deskpet-os/              # 应用启动、快捷操作、剪贴板、文件、图片、监控、菜单栏、窗口圆角、计量网络、QoS
+  deskpet-disk/            # 磁盘扫描、大小计量、分类、删除护栏、treemap、insights、通用分析
+  deskpet-embed/           # 语义搜索：分词、本地模型推理、下载与向量化管线
   channel-client/          # gRPC 双向流客户端（proto 副本 + 已提交生成代码）
 src-tauri/
   src/lib.rs               # Builder、插件、命令注册、启动时序
@@ -26,9 +27,9 @@ src-tauri/
 
 | crate | 关键模块 | 职责 |
 | --- | --- | --- |
-| `deskpet-store` | `store.rs`、`settings.rs`、`avatar.rs`、`gallery.rs`、`docs.rs`、`opencode.rs` | 打开 SQLite（WAL）、建表 / 补列 / 迁移、设置读写、头像落盘、图库 / 文档查询 |
-| `deskpet-os` | `apps.rs`、`launch.rs`、`actions.rs`、`clipboard.rs`、`files.rs`、`icons.rs`、`imaging.rs`、`watermark.rs`、`monitor.rs`、`menubar.rs`、`window.rs`、`pointer.rs`、`device.rs`、`http.rs`、`template.rs`、`proc.rs`、`smc.rs`、`disk.rs`、`animation.rs` | 系统集成与可独立测试的文件 / 图片 / 采样 / HTTP（共享 Cookie jar、SSE）逻辑 |
-| `deskpet-disk` | `scan.rs`、`size.rs`、`classify.rs`、`tree.rs`、`removal.rs`、`treemap.rs`、`insights.rs`、`space.rs`、`pool.rs`、`uninstall.rs` | 扫描、硬链接去重、分类、风险与删除护栏、treemap 布局、应用卸载残留扫描 / 清理 |
+| `deskpet-store` | `store.rs`、`settings.rs`、`models.rs`、`migrate.rs`、`avatar.rs`、`gallery.rs`、`docs.rs`、`opencode.rs`、`metrics.rs`、`title_vector.rs`、`vault.rs` | 打开 SQLite（WAL）、建表 / 补列 / 迁移、设置读写、头像落盘、图库 / 文档 / 历史性能 / 向量数据、密码保险箱加密与导出格式 |
+| `deskpet-os` | `apps.rs`、`launch.rs`、`actions.rs`、`clipboard.rs`、`files.rs`、`icons.rs`、`imaging.rs`、`watermark.rs`、`hash.rs`、`monitor.rs`、`menubar.rs`、`window.rs`、`pointer.rs`、`device.rs`、`http.rs`、`template.rs`、`proc.rs`、`lsof.rs`、`portscan.rs`、`smc.rs`、`disk.rs`、`animation.rs`、`network.rs`、`power.rs`、`thread_qos.rs` | 系统集成与可独立测试的文件 / 图片 / 哈希 / 采样 / HTTP（共享 Cookie jar、SSE）逻辑 |
+| `deskpet-disk` | `scan.rs`、`size.rs`、`classify.rs`、`tree.rs`、`removal.rs`、`treemap.rs`、`insights.rs`、`space.rs`、`pool.rs`、`uninstall.rs`、`analysis.rs` | 扫描、硬链接去重、分类、风险与删除护栏、treemap 布局、应用卸载残留扫描 / 清理、通用目录分析（单遍遍历 / 结果上限 / 取消回调） |
 | `deskpet-embed` | `tokenizer.rs`、`model.rs`、`api.rs`、`download.rs`、`pipeline.rs` | 语义搜索：WordPiece 分词、candle CPU 推理（bge-small-zh-v1.5）、OpenAI 兼容 `/embeddings`、模型按需下载、向量缓存与对账 / 余弦检索 |
 | `channel-client` | `client.rs`、`channel.v1.rs`、`proto/channel.proto` | tonic 客户端：Hello、心跳、重连、任务确认 / 进度、用户资料上报 |
 
@@ -49,6 +50,7 @@ workspace 根 `Cargo.toml` 对 release 开启 `lto = true`、`codegen-units = 1`
 | 字段 | 类型 | 用途 |
 | --- | --- | --- |
 | `clipboard` | `Mutex<Vec<ClipEntry>>` | 剪贴板内存历史；SQLite 为持久化来源 |
+| `clipboard_secrets` | `Mutex<HashMap<String, u64>>` | 复制密码等敏感文本的轮询跳过集合；value 为到期毫秒时间戳（清理由 TTL 线程负责） |
 | `store` | `Mutex<Store>` | 唯一 SQLite 连接；所有 DB 操作串行 |
 | `channel` | `Mutex<Option<ChannelHandle>>` | gRPC 通道发送端与取消信号 |
 | `mcp` | `Mutex<HashMap<String, McpServerHandle>>` | 已连接 MCP 服务器，key 为配置 id |
@@ -70,7 +72,7 @@ workspace 根 `Cargo.toml` 对 release 开启 `lto = true`、`codegen-units = 1`
 
 ## 3. Tauri 命令目录
 
-共 **148** 个命令，全部在 `src-tauri/src/lib.rs` 的 `generate_handler!` 注册。前端封装在 `src/api/*.ts`。
+共 **200** 个命令，全部在 `src-tauri/src/lib.rs` 的 `generate_handler!` 注册。前端封装在 `src/api/*.ts`。
 参数列按 Rust 侧 `snake_case` 展示；前端 `invoke` 的 key 用 camelCase（`data_url` → `dataUrl`）。
 
 ### 3.1 设置与头像（`settings_cmds.rs`）
@@ -120,7 +122,28 @@ workspace 根 `Cargo.toml` 对 release 开启 `lto = true`、`codegen-units = 1`
 | `read_favorite_import_file` | `path` | `String` | 读取用户选择的 JSON，上限 8 MB |
 | `write_favorite_export_file` | `path`、`content` | `()` | 导出 JSON |
 
-### 3.5 聊天记录（`chat_cmds.rs`）
+### 3.5 密码保险箱（`password_cmds.rs`）
+
+加密与导出格式见 [feature-passwords.md](feature-passwords.md)。vault 密钥为
+`app_data_dir/vault.key`（32B 随机，首用生成，`OnceLock` 进程内缓存）。
+条目分六类（`kind`：website/server/database/payment/note/wifi），类型专属明文字段在
+`extra` JSON 列、敏感字段（卡号/CVV）在 `secret_fields_enc` 加密列，均由命令层处理。
+
+| 命令 | 参数 | 返回 | 说明 |
+| --- | --- | --- | --- |
+| `list_passwords` | — | `Vec<PasswordEntry>` | 全量；排序 favorite DESC、update_time DESC；password/secrets 填充解密明文 |
+| `upsert_password` | `entry` | `PasswordEntry` | 新增 / 编辑；`password` 为空保留原密文，`secrets` 为全量期望状态（非空重加密、为空清空 `secret_fields_enc`），`id` 为空生成 `p-<uuid>` |
+| `delete_password` | `id` | `usize` | 删除单条 |
+| `rename_password_category` | `old`、`new` | `usize` | 批量改分类 |
+| `delete_password_category` | `name` | `usize` | 条目分类迁回空串，不删条目 |
+| `copy_password_secret` | `text`、`ttl_ms` | `()` | 复制并跳过剪贴板历史；TTL 线程到期清剪贴板（内容未变时） |
+| `export_passwords` | `passphrase` | `String` | 导出 JSON（PBKDF2 + AES-256-GCM，见 feature-passwords.md） |
+| `import_passwords` | `content`、`passphrase` | `usize` | 导入加密备份；保留原 id / 时间，重复即覆盖 |
+| `import_passwords_csv` | `content` | `usize` | 导入 Chrome/Edge CSV；分类记 `Imported`、kind 为 `website` |
+| `read_password_import_file` | `path` | `String` | 读取导入文件，上限 16 MB |
+| `write_password_export_file` | `path`、`content` | `()` | 写出备份文件 |
+
+### 3.6 聊天记录（`chat_cmds.rs`）
 
 | 命令 | 参数 | 返回 | 说明 |
 | --- | --- | --- | --- |
@@ -130,11 +153,14 @@ workspace 根 `Cargo.toml` 对 release 开启 `lto = true`、`codegen-units = 1`
 | `delete_chat_messages_from` | `id` | `usize` | 删除该条及之后，用于重新执行 |
 | `clear_chat_messages` | — | `()` | 清空 |
 
-### 3.6 系统与指针（`system_cmds.rs`、`pointer_cmds.rs`）
+### 3.7 系统与指针（`system_cmds.rs`、`pointer_cmds.rs`）
 
 | 命令 | 参数 | 返回 | 说明 |
 | --- | --- | --- | --- |
 | `get_platform` | — | `String` | `std::env::consts::OS`（`macos` / `windows`） |
+| `is_low_power_mode` | — | `bool` | 系统是否处于低电量模式（macOS Low Power Mode）；桌宠据此暂停装饰性动画 |
+| `network_is_expensive` | — | `Option<bool>` | 当前网络是否计量（热点 / 网络共享），更新下载前流量守卫用；`null` 表示未知（非 macOS 或尚未探测），前端按不计量处理 |
+| `ci_shots_dir` | — | `Option<String>` | 读取 `DESKPET_CI_SHOTS` 环境变量，CI 截图模式返回输出目录，否则 `null` |
 | `quick_action` | `action` | `()` | 深浅模式、静音、锁屏、睡眠、打开系统设置页 |
 | `system_state_get` | `name` | `Result<bool>` | 查询开关状态：`dark` / `mute` / `monitorbar` / `keep-awake`（`dark`、`mute`、`keep-awake` 仅 macOS） |
 | `system_state_set` | `name`、`on` | `Result<bool>` | set 语义设置上述开关；`keep-awake` 起停 `caffeinate -i` 子进程 |
@@ -144,7 +170,7 @@ workspace 根 `Cargo.toml` 对 release 开启 `lto = true`、`codegen-units = 1`
 | `debug_log` | `scope`、`message` | `String` | 追加到 `debug.log`，返回文件路径 |
 | `pointer_state` | — | `PointerState` | 全局光标坐标 + 左键状态，macOS 手动 resize 用 |
 
-### 3.7 工具箱（`toolbox_cmds.rs`）
+### 3.8 工具箱（`toolbox_cmds.rs`）
 
 | 命令 | 参数 | 返回 | 说明 |
 | --- | --- | --- | --- |
@@ -159,12 +185,14 @@ workspace 根 `Cargo.toml` 对 release 开启 `lto = true`、`codegen-units = 1`
 | `http_request` | `spec` | `HttpResponseData` | Rust 代理发送，绕开 WebView 跨域，回传头 / 耗时 / 体积 |
 | `document_convert` | `path` | `DocumentConvertResult` | 任意格式转 Markdown；扫描版 PDF 返回 `needs_ocr` |
 | `save_document_markdown` | `path`、`content` | `()` | 保存转换结果 |
+| `hash_file` | `path` | `Result<FileHashes>` | 流式读取一次计算 MD5 / SHA-1 / SHA-256 / BLAKE3（小写 hex）与字节数；阻塞线程池执行 |
 
 `CompressParamsDto`：`quality`、`max_dim`、`format`、`target_kb`、`watermark`（文字 / 图片 / 盲水印）。
+`FileHashes`：`size`、`md5`、`sha1`、`sha256`、`blake3`。
 `document_convert` 支持 doc/docx、ppt 系、xls 系、odt/ods/odp、rtf、epub、csv、pdf 等 12 种格式，
 按内容签名探测，扩展名只作兜底。
 
-### 3.8 磁盘清理（`cleanup_cmds.rs`）
+### 3.9 磁盘清理（`cleanup_cmds.rs`）
 
 | 命令 | 参数 | 返回 | 说明 |
 | --- | --- | --- | --- |
@@ -176,7 +204,7 @@ workspace 根 `Cargo.toml` 对 release 开启 `lto = true`、`codegen-units = 1`
 | `disk_cleanup_delete` | `scan_job_id`、`paths`、`mode` | `CleanupStream` | `trash` / `permanent`，返回新 SSE 地址 |
 | `disk_cleanup_cancel` | `job_id` | `()` | 幂等取消扫描或删除 |
 
-### 3.9 磁盘分析（`analyze_cmds.rs`）
+### 3.10 磁盘分析（`analyze_cmds.rs`）
 
 | 命令 | 参数 | 返回 | 说明 |
 | --- | --- | --- | --- |
@@ -191,7 +219,38 @@ workspace 根 `Cargo.toml` 对 release 开启 `lto = true`、`codegen-units = 1`
 
 树缓存按 `scanId` LRU 保留 2 份、10 分钟 TTL。
 
-### 3.10 文档管理（`docs_cmds.rs`）
+### 3.11 通用磁盘分析（`disk_analysis_cmds.rs`）
+
+只读分析：目录总大小、大文件排行、过期文件排行。扫描逻辑在 `deskpet-disk` 的
+`analysis` 模块（单遍遍历、分配大小口径、硬链接去重、支持取消/进度回调），命令层只做任务编排与 SSE。
+
+| 命令 | 参数 | 返回 | 说明 |
+| --- | --- | --- | --- |
+| `disk_analysis_start` | `root`、`min_large_mb?`（默认 100）、`old_days?`（默认 90，0=不收集）、`max_depth?`（默认 30） | `DiskAnalysisStream` | 启动分析，返回 `{ jobId, url }`（`url` 为 `/analysis/events/<job>`） |
+| `disk_analysis_cancel` | `job_id` | `()` | 取消任务；任务已结束时返回错误 |
+| `disk_analysis_plan` | `job_id`、`paths` | `PlanResponse` | 复核清单（targets / covered / blocked / reclaim）；只接受该分析结果中的条目 |
+| `disk_analysis_delete` | `job_id`、`paths`、`mode` | `CleanupStream` | `trash` / `permanent`；返回 `/cleanup/events/<job>`，复用删除阶段事件 |
+
+分析结果快照保留 **10 分钟 / 最近 4 份**；过期后 `plan` / `delete` 返回“分析结果已失效，请重新分析”。删除前会重新执行 `removal::plan` 守卫复查（系统目录、家目录、跨挂载、符号链接、类型变化等），未通过项进入 `blocked`，全部被拒时命令直接报错。
+
+SSE 事件（`type` 区分）：
+
+| `type` | 关键字段 |
+| --- | --- |
+| `started` | `root` |
+| `progress` | `dirs`、`files`、`bytes`、`current`、`elapsedMs`（默认 150ms 节流） |
+| `done` | `root`、`totalBytes`、`totalFiles`、`totalDirs`、`errors`、`truncated`、`durationMs`、`largeFiles[]`、`oldFiles[]` |
+| `cancelled` / `failed` | — / `error` |
+
+删除阶段（`disk_analysis_delete` 返回的 `CleanupStream`）订阅 `/cleanup/events/<job>`，事件为清理模块的删除类型：`started(mode=delete)`、`deleting`、`deleted`、`deleteDone`、`cancelled`、`failed`。
+
+条目字段：`path`、`name`、`isDir`、`bytes`（目录为子树聚合）、`modified`（Unix 秒）。
+`truncated=true` 表示达到深度/条目/结果数量上限，结果不完整。路径沿用清理扫描的展示前缀
+（如 `/tmp` → `/private/tmp` 时仍显示 `/tmp/...`）。
+
+> 分析阶段只读；删除由 `disk_analysis_plan` + `disk_analysis_delete` 对分析结果中的条目执行，复用清理模块的删除护栏与 SSE 事件。
+
+### 3.12 文档管理（`docs_cmds.rs`）
 
 | 命令 | 参数 | 返回 | 说明 |
 | --- | --- | --- | --- |
@@ -207,7 +266,7 @@ workspace 根 `Cargo.toml` 对 release 开启 `lto = true`、`codegen-units = 1`
 
 `DocQueryDto`：`dir_id?`、`search`、`ext?`、`sort_by?`、`sort_order?`、`limit`、`offset`。
 
-### 3.11 图库（`images_cmds.rs`）
+### 3.13 图库（`images_cmds.rs`）
 
 | 命令 | 参数 | 返回 | 说明 |
 | --- | --- | --- | --- |
@@ -236,7 +295,7 @@ workspace 根 `Cargo.toml` 对 release 开启 `lto = true`、`codegen-units = 1`
 `img://` 不是命令，而是自定义 URI 协议：`img://localhost/{thumb|full}/{id}?v=<mtime>`，路径按 id 从 DB
 反查，杜绝目录遍历；Windows 下走 `http://img.localhost/...`。
 
-### 3.12 系统监控（`monitor_cmds.rs`）
+### 3.14 系统监控（`monitor_cmds.rs`）
 
 | 命令 | 参数 | 返回 | 说明 |
 | --- | --- | --- | --- |
@@ -251,7 +310,7 @@ workspace 根 `Cargo.toml` 对 release 开启 `lto = true`、`codegen-units = 1`
 
 `sections` 为 `{ cpu, mem, net }`，与悬浮条共用同一组开关。
 
-### 3.13 实时通道（`channel_cmds.rs`）
+### 3.15 实时通道（`channel_cmds.rs`）
 
 | 命令 | 参数 | 返回 | 说明 |
 | --- | --- | --- | --- |
@@ -263,7 +322,7 @@ workspace 根 `Cargo.toml` 对 release 开启 `lto = true`、`codegen-units = 1`
 
 `channel_start` 首次生成并持久化 `device_id`；`save_settings` 不会覆盖它。
 
-### 3.14 MCP（`mcp_cmds.rs`）
+### 3.16 MCP（`mcp_cmds.rs`）
 
 | 命令 | 参数 | 返回 | 说明 |
 | --- | --- | --- | --- |
@@ -273,7 +332,7 @@ workspace 根 `Cargo.toml` 对 release 开启 `lto = true`、`codegen-units = 1`
 | `mcp_call_tool` | `server_id`、`tool`、`arguments` | `Value` | `arguments` 为 JSON 对象字符串 |
 | `mcp_server_status` | — | `Vec<String>` | 已连接服务器 id |
 
-### 3.15 文本对比与窗口（`diff_cmds.rs`、`textdiff_cmds.rs`、`http_cmds.rs`、`updater_cmds.rs`）
+### 3.17 文本对比与窗口（`diff_cmds.rs`、`textdiff_cmds.rs`、`http_cmds.rs`、`updater_cmds.rs`）
 
 | 命令 | 参数 | 返回 | 说明 |
 | --- | --- | --- | --- |
@@ -284,7 +343,7 @@ workspace 根 `Cargo.toml` 对 release 开启 `lto = true`、`codegen-units = 1`
 
 `language` 为 `null`、`"plain"` 或未知值时按纯文本处理。
 
-### 3.16 快捷搜索与全局快捷键（`quicksearch_cmds.rs`、`shortcut_cmds.rs`）
+### 3.18 快捷搜索与全局快捷键（`quicksearch_cmds.rs`、`shortcut_cmds.rs`）
 
 | 命令 | 参数 | 返回 | 说明 |
 | --- | --- | --- | --- |
@@ -300,9 +359,9 @@ workspace 根 `Cargo.toml` 对 release 开启 `lto = true`、`codegen-units = 1`
 呼出时定位到光标所在显示器顶部约 18% 处居中，macOS 先 `activate_app` 再 `show` + `set_focus`
 （否则后台应用抢不到键盘焦点），随后定向发 `quicksearch://shown`。
 
-### 3.17 接口请求存储（`http_store_cmds.rs`）
+### 3.19 接口请求存储（`http_store_cmds.rs`）
 
-`http` 窗口的收藏 / 历史 / 环境 / Cookie / SSE 持久化与流式命令（请求发送本体在 §3.7 的 `http_request`）。
+`http` 窗口的收藏 / 历史 / 环境 / Cookie / SSE 持久化与流式命令（请求发送本体在 §3.8 的 `http_request`）。
 
 | 命令 | 参数 | 返回 | 说明 |
 | --- | --- | --- | --- |
@@ -326,7 +385,7 @@ workspace 根 `Cargo.toml` 对 release 开启 `lto = true`、`codegen-units = 1`
 
 启用环境的变量在发送时注入请求（`active_env_vars`），等价于环境变量模板展开。
 
-### 3.18 卸载提示（`uninstall_cmds.rs`）
+### 3.20 卸载提示（`uninstall_cmds.rs`）
 
 后台线程每 3 秒轮询 `~/.Trash`（启动时已存在的 `.app` 为基线，不提示）；发现新移入的 `.app`
 弹出 `uninstall` 提示窗（348 × 430，右上角、不抢焦点）列出关联残留，确认后逐项移入废纸篓。
@@ -341,7 +400,7 @@ workspace 根 `Cargo.toml` 对 release 开启 `lto = true`、`codegen-units = 1`
 
 `UninstallCleanOutcome` 为 `{ removed, freed }`。
 
-### 3.19 语义搜索（`embed_cmds.rs`）
+### 3.21 语义搜索（`embed_cmds.rs`）
 
 快捷搜索的标题向量检索。嵌入来源由 `settings.json` 的 `embed.source` 决定（`off` / `api` / `local`），
 向量持久化在 `title_vector` 表（按模型标签隔离），检索走内存缓存余弦。核心逻辑在
@@ -363,7 +422,7 @@ workspace 根 `Cargo.toml` 对 release 开启 `lto = true`、`codegen-units = 1`
 （`auto_reconcile_if_enabled`，未启用时空操作；进行中记 retry 标志结束后补跑）。
 启动时 `startup_prewarm` 只加载本地模型句柄与既有缓存，**不发起嵌入请求**。
 
-### 3.20 历史性能（`history_cmds.rs`）
+### 3.22 历史性能（`history_cmds.rs`）
 
 工具箱「系统监控 → 历史」页的回溯查询。采样由后台线程写入 SQLite（见 [7. 后台任务](#7-后台任务)），
 存储层在 `crates/deskpet-store/src/metrics.rs`（桶降采样、±60s 快照对齐）。
@@ -373,7 +432,7 @@ workspace 根 `Cargo.toml` 对 release 开启 `lto = true`、`codegen-units = 1`
 | `history_query` | `range`（`1h` / `6h` / `24h` / `7d` / `30d`） | `HistoryQueryResult` | 窗口 `[now-range, now]` 内采样点；超 300 点自动桶聚合降采样（avg/max），含覆盖时长与点数 |
 | `history_apps_at` | `ts_ms` | `Vec<AppMemory>` | `ts_ms ±60s` 内最近一条采样的 Top 应用内存快照（点击图表时刻查「当时谁在忙」） |
 
-### 3.21 系统能力工具（`net_tools_cmds.rs`）
+### 3.23 系统能力工具（`net_tools_cmds.rs`）
 
 文件占用与端口工具的后端，核心封装在 `crates/deskpet-os/src/lsof.rs`（lsof 解析 + 进程结束护栏）
 与 `crates/deskpet-os/src/portscan.rs`（IP 范围 / 端口列表解析 + TCP connect 扫描 + 解析上限护栏）。
@@ -388,12 +447,12 @@ workspace 根 `Cargo.toml` 对 release 开启 `lto = true`、`codegen-units = 1`
 | `port_scan_single` | `ip`、`port`、`timeoutMs` | `PortScanItem` | 单目标 TCP connect 扫描（超时下限 50ms）；前端并发 32 调度以支持进度与停止 |
 | `port_scan_local_ip` | — | `String` | 本机出口 IPv4（UDP connect 默认路由探测），扫描页默认网段预填 |
 
-### 3.22 内置 MCP 服务端（`mcp_server_cmds.rs`）
+### 3.24 内置 MCP 服务端（`mcp_server_cmds.rs`）
 
 设置页「AI 接入」区块：把 Desk Pet 的只读系统能力以 stdio MCP 服务端暴露给 AI 客户端
 （Claude Desktop / Cursor 等）。协议实现在 `src-tauri/src/mcp_server.rs`（手写 JSON-RPC 2.0 over
 stdio，未引入 MCP SDK），独立二进制 `desk-pet-mcp`（`src-tauri/src/bin/mcp_server.rs`，
-`Cargo.toml [[bin]]`）。与 [3.14](#314-mcp-mcp_cmdsrs) 的 MCP **客户端**（`mcp_cmds.rs`）互为两端。
+`Cargo.toml [[bin]]`）。与 [3.16](#316-mcpmcp_cmdsrs) 的 MCP **客户端**（`mcp_cmds.rs`）互为两端。
 
 | 命令 | 参数 | 返回 | 说明 |
 | --- | --- | --- | --- |
@@ -409,6 +468,56 @@ stdio，未引入 MCP SDK），独立二进制 `desk-pet-mcp`（`src-tauri/src/b
 - 错误码：未知方法 `-32601`、JSON 解析失败 `-32700`、工具执行失败 `-32603`；
 - 协议核心 `handle_line` 为纯函数，单测覆盖握手 / 清单 / 调用 / 错误路径。
 
+### 3.25 多媒体处理（`media_cmds.rs`、`media_stt_cmds.rs`、`media_tts_cmds.rs`、`media_tts_edge_cmds.rs`）
+
+独立窗口 `media`（`index.html?view=media`，900 × 640、最小 760 × 540，无边框透明圆角；工具箱 `ui.openToolboxTool` 与命令面板均经 `media_open` 唤起）。两条能力线：视频音轨提取（ffmpeg），以及语音处理（whisper.cpp 本地转写 + 系统 `say` / 微软 Edge TTS 合成）。
+
+**窗口与 ffmpeg（`media_cmds.rs`）**
+
+| 命令 | 参数 | 返回 | 说明 |
+| --- | --- | --- | --- |
+| `media_open` | — | `Result<bool, String>` | 打开 / 聚焦 `media` 窗口，返回是否新建 |
+| `ffmpeg_detect` | — | `Result<FfmpegStatus, String>` | 检测 `ffmpeg` / `ffprobe`（显式 `/opt/homebrew/bin`、`/usr/local/bin` 候选优先于 PATH）；返回 `installed`、`path?`、`version?`（首行版本） |
+| `ffmpeg_install` | — | `Result<(), String>` | macOS 经 Homebrew 后台安装 `ffmpeg`（`HOMEBREW_NO_AUTO_UPDATE=1`），与 whisper 共用安装槽；日志与结果走 `media://install-log` / `media://install-done` |
+| `media_probe_audio` | `input` | `Result<AudioProbe, String>` | `ffprobe` 读第一条音轨：`codec`、`durationUs`（微秒，未知 0）、`bitrate`（bps） |
+| `media_extract_audio` | `input`、`mode`、`output`、`total_us` | `Result<(), String>` | 后台 ffmpeg 提取音轨；`mode`：`copy` 直接抽取（仅 AAC → `.m4a` / MP3 → `.mp3`）/ `mp3` VBR ~190k / `wav` 无损 PCM；进度走 `media://extract-progress`，结束走 `media://extract-done` |
+| `media_extract_cancel` | — | `()` | 置取消标志并 kill 当前 ffmpeg，清理半成品 |
+| `media_reveal` | `path` | `Result<(), String>` | 在 Finder / 资源管理器中定位文件 |
+
+提取相关常量与行为：进度节流、`total_us = 0` 时仅报已处理时长；同一时间仅允许一个提取任务；取消后结束事件带失败原因。
+
+**语音转文字（`media_stt_cmds.rs`）**
+
+依赖 `whisper-cli`（brew 包 `whisper-cpp`）和 ggml 模型；模型目录 `<app_data_dir>/models/whisper/`。
+模型档位 `STT_MODELS`：`base`（147 MB）、`small`（488 MB）、`turbo`（574 MB，large-v3-turbo Q5，推荐）、`medium`（1.5 GB）。
+
+| 命令 | 参数 | 返回 | 说明 |
+| --- | --- | --- | --- |
+| `whisper_detect` | — | `Result<Option<String>, String>` | 检测 `whisper-cli`，返回绝对路径或 `null`（async 避开主线程） |
+| `whisper_install` | — | `Result<(), String>` | 经 Homebrew 后台安装 `whisper-cpp`，事件同 `ffmpeg_install` |
+| `media_stt_model_specs` | — | `Vec<SttModelSpec>` | 内置档位 `name` / `file` / `sizeHint` |
+| `media_stt_models` | — | `Result<Vec<SttLocalModel>, String>` | 列出已下载 `ggml-*.bin`：`name`（档位名，非内置回退文件名）、`size`、`path` |
+| `media_stt_model_download` | `model`、`mirror` | `Result<(), String>` | 后台下载 ggml 模型到 `.part` 后原子 rename；`mirror=true` 走 `hf-mirror.com`；进度 / 结束走 `media://stt-model-download`；降 utility QoS |
+| `media_stt_model_delete` | `model` | `Result<(), String>` | 删除对应模型及残留 `.part` |
+| `media_stt_model_cancel` | — | `()` | 置模型下载取消标志（删除 `.part`） |
+| `media_transcribe` | `input`、`lang`、`model`、`prompt?` | `Result<(), String>` | ffmpeg 先转 16 kHz 单声道 WAV → whisper-cli 推理（固定 beam search `-bs 5`）；`lang` 为 `auto` / `zh` / `en`；`zh` 未给 prompt 时注入简体引导；进度走 `media://transcribe-progress` / `media://transcribe-partial`，结果走 `media://transcribe-done` |
+| `media_transcribe_cancel` | — | `()` | 置取消标志并 kill 当前转写子进程 |
+
+**文字转语音（`media_tts_cmds.rs`、`media_tts_edge_cmds.rs`）**
+
+| 命令 | 参数 | 返回 | 说明 |
+| --- | --- | --- | --- |
+| `media_tts_voices` | — | `Result<Vec<TtsVoice>, String>` | 解析 `say -v '?'` 枚举系统声音（`name`、`locale`）；仅 macOS，async 避免主线程卡顿 |
+| `media_tts_speak` | `text`、`voice` | `Result<(), String>` | 试听：`say` 合成临时 AIFF → `afplay` 播放；结束走 `media://tts-speak-done`（用户停止不算错误）；仅 macOS |
+| `media_tts_speak_stop` | — | `()` | 停止试听并 kill 当前播放进程 |
+| `media_tts_save` | `text`、`voice`、`output` | `Result<(), String>` | 后台合成保存到指定路径（`.m4a` 经 ffmpeg 转 AAC 64k，`.aiff` 直出）；结束走 `media://tts-done`；仅 macOS |
+| `media_tts_edge_voices` | — | `Vec<EdgeVoice>` | 预置微软 Edge 神经声音（含中文普通话 / 粤语 / 台湾、英文共 11 个）：`name`、`label`、`locale`、`gender` |
+| `media_tts_edge_speak` | `text`、`voice`、`speed?` | `Result<(), String>` | 联网 Edge TTS 试听；`speed` 默认 1.0，夹取 0.5–2.0；合成 / 播放均可停；结束走 `media://tts-edge-speak-done` |
+| `media_tts_edge_speak_stop` | — | `()` | 停止 Edge 试听并 kill 播放进程 |
+| `media_tts_edge_save` | `text`、`voice`、`speed?`、`output` | `Result<(), String>` | 后台合成保存（mp3 直出，`.m4a` / `.wav` 经 ffmpeg 转码）；结束走 `media://tts-done`；需联网 |
+
+系统 TTS 命令在非 macOS 返回「当前平台不支持系统语音合成」错误；Edge TTS 依赖网络访问微软语音服务。
+
 ## 4. 事件
 
 Tauri 事件清单。定向事件用 `emit_to("<label>")`，其余为广播；个别事件由前端发出（见「触发」列）。
@@ -421,6 +530,17 @@ Tauri 事件清单。定向事件用 `emit_to("<label>")`，其余为广播；�
 | `images://thumb-ready` | `images` | `{ id }` | 单张缩略图生成完成 |
 | `images://dedup-progress` | `images` | `{ total, done, doneFlag }` | 去重每 10 个 + 结束 |
 | `images://set-view` | `images` | `string`（如 `compress`） | 窗口已开时切换内部视图 |
+| `media://install-log` | 全部 | `{ line }` | ffmpeg / whisper.cpp 经 Homebrew 安装的逐行输出 |
+| `media://install-done` | 全部 | `{ package, installed, failed }` | 安装结束；成功时 `installed` 为版本描述或可执行路径 |
+| `media://extract-progress` | 全部 | `{ progress, outUs, totalUs }` | 视频音轨提取进度（`progress` 0–1） |
+| `media://extract-done` | 全部 | `{ ok, path?, error? }` | 音轨提取结束 / 取消 / 失败 |
+| `media://stt-model-download` | 全部 | `{ model, downloaded, total, finished, error? }` | ggml 模型下载进度（每 512 KB / 首帧）与结束帧 |
+| `media://transcribe-progress` | 全部 | `{ phase, progress }` | 转写进度；`phase` 为 `prepare`（ffmpeg 转 WAV）/ `transcribe`（whisper 推理） |
+| `media://transcribe-partial` | 全部 | `{ line }` | whisper 实时增量文本行 |
+| `media://transcribe-done` | 全部 | `{ ok, text, error }` | 转写结束（成功带回全文） |
+| `media://tts-done` | 全部 | `{ ok, path?, error? }` | 系统 / Edge TTS 保存文件结束 |
+| `media://tts-speak-done` | 全部 | `{ error? }` | 系统 TTS 试听结束；用户主动停止时 `error` 为 `null` |
+| `media://tts-edge-speak-done` | 全部 | `{ error? }` | Edge TTS 试听结束 |
 | `monitorbar://state` | 全部 | `boolean` | 悬浮条开关（托盘 / 工具页 / 悬浮条关闭共用） |
 | `monitorbar://click-through` | `monitorbar` | `boolean` | 主窗口同步鼠标穿透 |
 | `monitorbar://sections` | `monitorbar` | `{ cpu, mem, net }` | 分区开关变更 |
@@ -432,6 +552,7 @@ Tauri 事件清单。定向事件用 `emit_to("<label>")`，其余为广播；�
 | `channel://push-notice` | `notify` | `{ title, message, time }` | 服务端推送通知 |
 | `pomodoro://session-done` | `notify` | `{ title, message, time? }` | 番茄钟阶段完成 |
 | `quicksearch://shown` | `quicksearch` | `()` | 搜索窗每次呼出，前端清空输入并聚焦 |
+| `statuspop://shown` | `statuspop` | `()` | 状态浮层每次重新显示，前端刷新数据与外观（隐藏期间可能已变化） |
 | `app://open-view` | `main` | `{ view?, tool?, tab? }` | `main_open` 唤起主窗口后的深链跳转 |
 | `http-sse` | 全部 | `{ streamId, event }` | SSE 流式请求的每个事件 |
 | `http-sse-done` | 全部 | `{ streamId, stats }` | SSE 流式请求结束 / 出错 |
@@ -453,6 +574,8 @@ Tauri 事件清单。定向事件用 `emit_to("<label>")`，其余为广播；�
 ```json
 { "jobId": "...", "url": "http://127.0.0.1:<随机端口>/cleanup/events/<job>" }
 ```
+
+通用磁盘分析使用独立端点 `/analysis/events/<job>`（事件契约见 3.11）。
 
 前端用 `EventSource` 订阅，每帧 `data` 是 JSON，按 `type` 区分：
 
@@ -484,6 +607,7 @@ Tauri 事件清单。定向事件用 `emit_to("<label>")`，其余为广播；�
 | `launcher` | 启动项 | `id` PK、`name`、`icon`、`item_type`、`value`、`color`、`sort_order`、`pinned`、`launch_count`、`last_launched_at` |
 | `chat_message` | AI 对话 | 自增 `id`、`role`、`content`、`tool_calls`、`tool_call_id`、`created_at` |
 | `favorite` | 收藏 / 便签 | `url` PK、`name`、`description`、`fav_type`、`payload`、`languages`、`stars`、`forks`、`tags`、`category`、`category_name`、`create_time`、`update_time` |
+| `password_entry` | 密码保险箱条目 | `id` PK（`p-<uuid>`）、`kind`（website/server/database/payment/note/wifi，存量行默认 website）、`title`、`category`、`username`、`password_enc`（AES-256-GCM）、`url`、`notes`、`extra`（类型专属明文字段 JSON）、`secret_fields_enc`（卡号/CVV 等额外敏感字段 AES-256-GCM 密文）、`favorite`、`create_time`、`update_time`；索引 `idx_password_entry_cat(category)` |
 | `image_dir` | 图库目录 | 自增 `id`、`path` UNIQUE、`full_disk`、`added_at`、`last_scan_at` |
 | `image_item` | 图库条目 | 自增 `id`、`dir_id`、`path` UNIQUE、`name`、`ext`、`size`、`mtime`、`width`、`height`、`taken_at`、`camera`、`is_fav`、`doc`、`thumb`、`hash` |
 | `image_tag` | 图库标签 | 自增 `id`、`name` UNIQUE、`color` |
@@ -527,6 +651,7 @@ Tauri 事件清单。定向事件用 `emit_to("<label>")`，其余为广播；�
 | `locale` | `string?` | 系统语言 | `zh-CN` / `en` |
 | `theme` | `string?` | `auto` | `light` / `dark` / `auto` |
 | `sprite_size` | `number?` | `48` | 32–96，前端夹取 |
+| `ui_scale` | `number?` | `100` | 面板界面缩放百分比，80–150，前端夹取；主窗口内容层 CSS zoom，独立窗口不跟随 |
 | `accent_color` | `string?` | 内置蓝 | `#rrggbb` |
 | `auth_token` | `string?` | `null` | 云同步 token，裸 `Authorization` 头 |
 | `auth_user` | `string?` | `null` | 登录手机号 |
@@ -551,7 +676,7 @@ Tauri 事件清单。定向事件用 `emit_to("<label>")`，其余为广播；�
 | `monitor_bar_open` | `bool?` | `false` | 悬浮条是否显示 |
 | `monitor_bar_click_through` | `bool?` | `false` | 鼠标穿透 |
 | `monitor_bar_cpu` / `monitor_bar_mem` / `monitor_bar_net` | `bool?` | `true` | 分区开关 |
-| `monitor_menubar_open` | `bool?` | `false` | macOS 菜单栏监控文字 |
+| `monitor_menubar_open` | `bool?` | `false` | macOS 菜单栏监控芯片开关（芯片点击切换状态浮层） |
 | `monitor_menubar_show_icon` | `bool?` | `true` | 菜单栏监控期间保留托盘图标 |
 | `monitor_refresh_ms` | `number?` | 前端归一 | 1000 / 2000 / 5000 |
 | `embed` | `EmbedConfig?` | `off` | 语义搜索：`source`（`off` / `api` / `local`）、`api_base_url`、`api_key`、`api_model`、`download_base`（下载镜像前缀） |
@@ -573,6 +698,8 @@ Tauri 事件清单。定向事件用 `emit_to("<label>")`，其余为广播；�
 | 图库扫描 / 去重 | `images_scan_start` / `images_dedup_start` | 手动 / 打开窗口 | 索引入库、缩略图、事件进度 |
 | 文档扫描 | `docs_scan_start` | 手动 | 索引入库、事件进度 |
 | 磁盘扫描 / 删除 | `disk_*_scan` / `disk_*_delete` | 手动 | 本地 SSE 进度 |
+| 通用磁盘分析 | `disk_analysis_start` | 手动 | 本地 SSE `/analysis/events/<job>` |
+| 多媒体环境安装 / 模型下载 / 音轨提取 / 转写 / 合成 | `media_*`、`ffmpeg_install`、`whisper_*` | 手动 | 后台线程（重 IO 降 utility QoS），事件走 `media://*` |
 | 托盘重建 | `i18n://locale-changed` / `app://name-changed` | 事件 | 更新菜单文案与工具提示 |
 
 ## 8. 外部协议与端点
@@ -587,7 +714,9 @@ Tauri 事件清单。定向事件用 `emit_to("<label>")`，其余为广播；�
 | 自动更新 | `tauri.conf.json` + `src/composables/useUpdater.ts` | `tauri-plugin-updater`，minisign 签名校验 |
 | 发布上传 | `.github/workflows/hub-upload.yml` | `POST /api/core/release/upload`，multipart |
 | 仓库数据刷新 | `useStashCloud.ts` | GitHub / Gitee 公开 API 更新 stars、forks、languages |
-| 本地 SSE | `src-tauri/src/tauri_cmds/cleanup_cmds.rs` | `127.0.0.1:<random>/cleanup/events/<job>` |
+| 本地 SSE | `src-tauri/src/tauri_cmds/cleanup_cmds.rs`、`disk_analysis_cmds.rs` | `127.0.0.1:<random>/cleanup/events/<job>` 与 `/analysis/events/<job>` |
+| whisper 模型下载 | `src-tauri/src/tauri_cmds/media_stt_cmds.rs` | `huggingface.co` 直链，`mirror=true` 改走 `hf-mirror.com` |
+| 微软 Edge TTS | `src-tauri/src/tauri_cmds/media_tts_edge_cmds.rs` | 仅用户点击试听 / 保存时连接 `speech.platform.bing.com` 的 WSS 语音合成端点（免费、无 API key） |
 
 安全约定：
 

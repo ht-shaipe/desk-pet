@@ -78,6 +78,10 @@ pub fn run() {
             tauri_cmds::cleanup_cmds::disk_cleanup_usage,
             tauri_cmds::cleanup_cmds::disk_list_volumes,
             tauri_cmds::cleanup_cmds::disk_open_full_disk_access,
+            tauri_cmds::disk_analysis_cmds::disk_analysis_start,
+            tauri_cmds::disk_analysis_cmds::disk_analysis_cancel,
+            tauri_cmds::disk_analysis_cmds::disk_analysis_plan,
+            tauri_cmds::disk_analysis_cmds::disk_analysis_delete,
             tauri_cmds::analyze_cmds::disk_analyzer_open,
             tauri_cmds::analyze_cmds::disk_analyze_scan,
             tauri_cmds::analyze_cmds::disk_analyze_layout,
@@ -207,6 +211,17 @@ pub fn run() {
             tauri_cmds::net_tools_cmds::app_cpu_top,
             tauri_cmds::mcp_server_cmds::mcp_builtin_status,
             tauri_cmds::mcp_server_cmds::mcp_builtin_set_enabled,
+            tauri_cmds::password_cmds::list_passwords,
+            tauri_cmds::password_cmds::upsert_password,
+            tauri_cmds::password_cmds::delete_password,
+            tauri_cmds::password_cmds::rename_password_category,
+            tauri_cmds::password_cmds::delete_password_category,
+            tauri_cmds::password_cmds::copy_password_secret,
+            tauri_cmds::password_cmds::export_passwords,
+            tauri_cmds::password_cmds::import_passwords,
+            tauri_cmds::password_cmds::import_passwords_csv,
+            tauri_cmds::password_cmds::read_password_import_file,
+            tauri_cmds::password_cmds::write_password_export_file,
         ])
         // img:// 图片数据源:缩略图与原图按 id 反查 DB,配合 WebView immutable 缓存。
         // 异步注册:协议回调在主线程触发,解码/读盘必须丢到阻塞线程池,否则卡死整个界面

@@ -3,7 +3,7 @@ import type { Component } from "vue";
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { ChatDotRound, Close, CopyDocument, EditPen, Grid, Minus, Plus, RefreshRight, Setting, Star, Suitcase, Timer, User } from "@element-plus/icons-vue";
+import { ChatDotRound, Close, CopyDocument, EditPen, Grid, Key, Minus, Plus, RefreshRight, Setting, Star, Suitcase, Timer, User } from "@element-plus/icons-vue";
 import { useUiStore, type PanelView } from "@/stores/ui";
 import { useConfigStore } from "@/stores/config";
 import { usePomodoroStore } from "@/stores/pomodoro";
@@ -13,6 +13,7 @@ import Launcher from "@/views/Launcher.vue";
 import Pomodoro from "@/views/Pomodoro.vue";
 import Clipboard from "@/views/Clipboard.vue";
 import Favorites from "@/views/Favorites.vue";
+import Passwords from "@/views/Passwords.vue";
 import Toolbox from "@/views/Toolbox.vue";
 import Chat from "@/views/Chat.vue";
 import Account from "@/views/Account.vue";
@@ -30,6 +31,7 @@ const ALL_TABS: Array<{ view: PanelView; label: () => string; icon: Component }>
   { view: "chat", label: () => t("tabs.chat"), icon: ChatDotRound },
   { view: "clipboard", label: () => t("tabs.clipboard"), icon: CopyDocument },
   { view: "stash", label: () => t("tabs.stash"), icon: Star },
+  { view: "passwords", label: () => t("tabs.passwords"), icon: Key },
   { view: "toolbox", label: () => t("tabs.toolbox"), icon: Suitcase },
   { view: "launcher", label: () => t("tabs.launcher"), icon: Grid },
   { view: "pomodoro", label: () => t("tabs.pomodoro"), icon: Timer },
@@ -388,6 +390,7 @@ function onBodyPointerdown() {
         <Pomodoro v-else-if="ui.activeView === 'pomodoro'" />
         <Clipboard v-else-if="ui.activeView === 'clipboard'" />
         <Favorites v-else-if="ui.activeView === 'stash'" />
+        <Passwords v-else-if="ui.activeView === 'passwords'" />
         <Toolbox v-else-if="ui.activeView === 'toolbox'" />
         <Chat v-else-if="ui.activeView === 'chat'" />
         <Account v-else-if="ui.activeView === 'account'" />

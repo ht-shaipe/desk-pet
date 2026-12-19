@@ -291,17 +291,31 @@ function timeText(ts: number): string {
 async function onCopy(text: string) {
   try {
     await store.copy(text);
-    ElMessage.success(t("clipboard.copied"));
+    notifyCopied();
   } catch (e) {
     ElMessage.error(t("clipboard.copyFail", { err: String(e) }));
   }
+}
+
+/** 复制成功的提示关闭后再收起面板；只认最近一次复制，且期间切走标签则不收起。 */
+let copySeq = 0;
+function notifyCopied() {
+  const seq = ++copySeq;
+  ElMessage.success({
+    message: t("clipboard.copied"),
+    onClose: () => {
+      if (seq === copySeq && ui.activeView === "clipboard") {
+        ui.collapse();
+      }
+    },
+  });
 }
 
 async function onCopyEntry(entry: ClipEntry) {
   if (entry.kind === "image") {
     try {
       await copyImageToClipboard(entry.text);
-      ElMessage.success(t("clipboard.copied"));
+      notifyCopied();
     } catch (e) {
       ElMessage.error(t("clipboard.copyFail", { err: String(e) }));
     }

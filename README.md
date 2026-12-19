@@ -1,8 +1,8 @@
 # Desk Pet 桌面精灵
 
 基于 **Tauri 2 + Vue 3 + TypeScript + Element Plus + UnoCSS** 的跨平台桌面宠物。
-精灵常驻桌面，单击展开面板；面板内集成启动器、剪贴板、收藏、工具箱、番茄钟、AI 接入、账户与设置，
-并把图库、文档、接口请求、文本对比、磁盘分析、系统监控等重功能放到独立窗口。
+精灵常驻桌面，单击展开面板；面板内集成启动器、剪贴板、收藏、密码保险箱、工具箱、番茄钟、AI 接入、账户与设置，
+并把图库、文档、接口请求、文本对比、多媒体处理（视频提取音频 / whisper.cpp 语音转文字 / 系统与 Edge TTS）、磁盘分析、系统监控等重功能放到独立窗口。
 
 > 完整文档索引见 **[docs/README.md](docs/README.md)**。
 > 使用说明、架构设计、后端命令、开发约定与发布流程分别有独立文档。
@@ -34,7 +34,8 @@
 - 单击精灵展开面板，再次单击精灵或点右上角按钮收起
 - 折叠态与展开态是**同一个窗口的程序化 resize**（默认 72×72 ⇄ 460×600），无需多窗口同步
 - 收起时可选在精灵下方显示**当前时间**或**今日 AI token 用量**徽标（番茄钟运行时优先显示倒计时）
-- 支持自定义头像、图标大小、主题（浅色 / 深色 / 跟随系统）、主题色、应用显示名称
+- 支持自定义头像、图标大小、主题（浅色 / 深色 / 跟随系统）、主题色、界面缩放（80%–150%）、应用显示名称
+- 展开态 `Cmd/Ctrl + Shift + P` 打开命令面板；导航栏可进入编辑布局模式（拖拽排序 / 隐藏与恢复标签 / 重置）
 - 系统托盘：显示 / 隐藏精灵、悬浮监控、退出
 - 全局快捷键：`Command/Ctrl + Shift + P` 显示 / 隐藏；`Alt+Space`（Windows 为 `Alt+Z`）呼出全局快捷搜索，均可在设置中自定义或禁用
 - 单实例运行：重复启动会唤起已有实例；支持开机自启
@@ -46,11 +47,12 @@
 | AI 接入 | `chat` | OpenAI 兼容流式对话、函数调用、内置工具、MCP 外部工具、聊天记录持久化 |
 | 剪贴板 | `clipboard` | 文本 / 图片历史、拼音搜索与类型筛选、重复次数、回贴、单条删除、按类型 / 时间批量清理、按内容推荐工具、云同步 |
 | 收藏 | `stash` | 仓库 / 文章 / 视频 / 商品 / 社交 / 图片 / 书签 / 便签八类收藏、分类标签、拼音搜索、导入导出、GitHub/Gitee 数据刷新、云同步 |
+| 密码 | `passwords` | 本地机密管理：六种类型（网站 / 服务器 / 数据库 / 支付 / 私密笔记 / WiFi）、分类 / 搜索 / 收藏、密码生成器、复制不进剪贴板历史且 20s 自动清、口令加密备份导出导入、Chrome/Edge CSV 导入（本地为轻量加密存储，详见 `docs/feature-passwords.md`） |
 | 工具箱 | `toolbox` | 工具注册表 + 详情页，工具组件按需懒加载 |
 | 快速启动 | `launcher` | 应用 / 网址 / 命令三类入口，拼音搜索、置顶与启动历史加权排序、增删改、自定义图标与颜色、应用图标提取 |
 | 番茄钟 | `pomodoro` | 专注 / 短休 / 长休循环、自定义时长、完成次数、系统通知 + 提醒浮层 |
 | 账户 | `account` | 手机号注册 / 登录、图形验证码或滑块验证、token 本地保存、云同步开关 |
-| 设置 | `settings` | 通用、语义搜索、外观、关于四组设置与更新检查 |
+| 设置 | `settings` | 通用、AI 功能（语义搜索 / MCP 服务端）、外观（含界面缩放 80%–150%）、关于四组设置与更新检查 |
 
 ### 内置工具箱
 
@@ -59,16 +61,18 @@
 | id | 工具 | 说明 |
 | --- | --- | --- |
 | `qr` | 二维码 | 生成、解析；支持粘贴 / 选择图片、复制与保存 PNG |
-| `codec` | 编解码 | Base64 编解码 + DES ECB 加解密（Base64 密文），双页签 |
+| `codec` | 编解码 | Base64 编解码 + URL 编解码（含查询参数解析）+ DES ECB 加解密（Base64 密文），三页签 |
 | `imgcompress` | 图片压缩 | 原生压缩引擎、预设 / 目标体积 / 格式选择、文字 / 图片 / 盲水印、目录批量压缩 |
 | `http` | 接口请求 | 独立窗口，Rust 代理发送，请求收藏分组 / 历史 / cURL 导入，查看请求 / 响应头、耗时、体积 |
+| `media` | 多媒体处理 | 独立窗口：ffmpeg 音轨提取（无损 / MP3 / WAV）、whisper.cpp 本地语音转文字（多模型按需下载）、系统 TTS 与微软 Edge TTS 试听 / 保存 |
 | `cleanup` | 磁盘清理 | 规则化候选扫描、复核清单、回收站 / 永久删除、本地 SSE 进度 |
 | `docconv` | 文档转换 | 任意格式文档转 Markdown（PDF / DOCX / XLSX / PPTX / EPUB / ODT / CSV 等） |
-| `monitor` | 系统监控 | CPU / 内存 / 网络速率 / 磁盘卷；实时 / 历史趋势回溯（30s 采样、30 天保留）；悬浮监控条；macOS 菜单栏文字 |
+| `monitor` | 系统监控 | CPU / 内存 / 网络速率 / 磁盘卷；实时 / 历史趋势回溯（30s 采样、30 天保留）；悬浮监控条；macOS 菜单栏监控芯片与状态浮层 |
 | `textdiff` | 文本对比 | 独立窗口，行级 + 词级 diff，tree-sitter 语法高亮 |
 | `formatter` | 代码格式化 | Prettier（JSON / JS / TS / HTML / Vue / CSS / SCSS / LESS / YAML） |
 | `filelock` | 文件占用 | `lsof` 查占用进程，SIGTERM 温和结束（关键进程护栏） |
-| `port` | 端口工具 | `lsof` 查 TCP 监听 / 连接与占用进程；TCP connect 端口扫描（IP 范围 / 端口列表，可停止） |
+| `port` | 端口工具 | `lsof` 查 TCP / UDP 监听与连接、按端口查询并结束占用进程；TCP connect 端口扫描（IP 范围 / 端口列表，可停止） |
+| `devkit` | 生成与转换 | 哈希校验（MD5 / SHA-1 / SHA-256 / BLAKE3）、密码生成、UUID v4 / v7、时间戳转换四页签合集 |
 
 ### 独立窗口与系统级功能
 
@@ -80,6 +84,7 @@
 | `images` | 工具箱 → 图片 → 图库 | 图库目录增量扫描、EXIF、缩略图、标签、收藏、精确去重 |
 | `docs` | 工具箱 → 文档转换 → 管理 | 文档目录增量扫描、检索、转 Markdown、移废纸篓 |
 | `http` | 工具箱 → 接口请求 | HTTP 请求调试窗口 |
+| `media` | 工具箱 → 多媒体处理 / 命令面板 | 视频音轨提取、语音转文字、文字转语音（900×640，最小 760×540） |
 | `textdiff` | 工具箱 → 文本对比 | 文本差异对比窗口 |
 | `monitorbar` | 托盘 / 监控工具 | 无边框悬浮监控条，支持鼠标穿透 |
 | `updater` | 检测到新版本 | 折叠态下的更新提示小窗 |
@@ -109,7 +114,7 @@
 
 - 任意 OpenAI 兼容 `/chat/completions` 服务：自定义 `base_url`、`api_key`、模型名
 - 流式输出、Markdown 渲染、工具调用 agent 循环（最多 8 轮）
-- 内置工具：`list_apps`、`open_app`、`open_pomodoro`、`open_view`、`open_tool`
+- 内置工具：`list_apps`、`open_app`、`open_pomodoro`、`open_view`、`open_tool`、`list_http_requests`、`call_http_request`
 - 外部工具：MCP 服务器（stdio / HTTP），调用前弹确认框
 - 聊天记录落 SQLite，支持删除单条、从某条起截断重试、清空
 - 本机 / 内网 `https` 自签名证书自动回退（仅限私有地址）
@@ -134,8 +139,8 @@
 
 ```text
 ┌──────────────────────────── WebView (Vue 3) ────────────────────────────┐
-│  src/views/*.vue        面板页面（8 个标签）                              │
-│  src/*App.vue           独立窗口根组件（analyzer/images/docs/http/...）  │
+│  src/views/*.vue        面板页面（9 个标签）                              │
+│  src/*App.vue           独立窗口根组件（analyzer/images/docs/http/media…）│
 │  src/stores/*           Pinia 状态（配置 / 剪贴板 / 收藏 / 番茄钟 / UI） │
 │  src/composables/*      云同步、通道、拖拽、更新器等组合逻辑              │
 │  src/api/*              Tauri invoke 的按域封装                           │
@@ -153,12 +158,12 @@
 ┌───────▼────────┐ ┌────────▼────────┐ ┌────────▼─────────┐
 │ deskpet-store  │ │ deskpet-os      │ │ deskpet-disk     │
 │ SQLite / 设置  │ │ 系统能力 / 文件 │ │ 扫描 / 删除护栏  │
-│ 迁移 / 头像    │ │ 图片 / 监控     │ │ 分类 / treemap   │
+│ 迁移 / 保险箱  │ │ 图片 / 监控     │ │ 分类 / treemap   │
 └────────────────┘ └─────────────────┘ └──────────────────┘
-                                    ┌────────────────────┐
-                                    │ channel-client     │
-                                    │ gRPC 双向流客户端  │
-                                    └────────────────────┘
+        ┌───────────────┐ ┌────────────────────┐
+        │ deskpet-embed │ │ channel-client     │
+        │ 语义搜索 / 向量│ │ gRPC 双向流客户端  │
+        └───────────────┘ └────────────────────┘
 ```
 
 关键设计：
@@ -166,7 +171,7 @@
 - **窗口**：主窗口是「精灵 + 面板」二合一，通过 `windowCtl.ts` 程序化改变尺寸与位置；其余窗口由 Rust 侧
   `WebviewWindowBuilder` 按需创建，通过 `index.html?view=...` 挂载不同根组件。
 - **分层**：前端只依赖 `src/api`；Rust 命令只做薄壳，业务逻辑落在 `deskpet-store` / `deskpet-os` /
-  `deskpet-disk`，可脱离 Tauri 单独测试。
+  `deskpet-disk` / `deskpet-embed`，可脱离 Tauri 单独测试。
 - **事件**：剪贴板、扫描进度、通道消息、更新状态等通过 Tauri 事件从 Rust 推送到前端；磁盘扫描进度走
   本地 `127.0.0.1` 随机端口的 SSE。
 - **数据**：SQLite 表结构在 `crates/deskpet-store/src/store.rs` 的 `DDL` 中集中定义；启动时幂等补列并迁移旧 JSON。
@@ -203,17 +208,22 @@ desk-pet/
 │   ├── ImagesApp.vue           # 图库窗口
 │   ├── DocsApp.vue             # 文档管理窗口
 │   ├── HttpApp.vue             # 接口请求窗口
+│   ├── MediaApp.vue            # 多媒体处理窗口（视频音轨提取 / 语音转文字 / TTS）
 │   ├── TextDiffApp.vue         # 文本对比窗口
 │   ├── FloatingMonitorApp.vue  # 悬浮监控条
 │   ├── UpdaterWindow.vue       # 更新提示小窗
 │   ├── QuickSearchApp.vue      # 全局快捷搜索窗口
 │   ├── StatusPopoverApp.vue    # 菜单栏状态浮层窗口
 │   ├── UninstallApp.vue        # 卸载残留提示窗口
-│   ├── views/                  # 面板页面
+│   ├── views/                  # 面板页面（9 个标签：chat/clipboard/stash/passwords/toolbox/launcher/pomodoro/account/settings）
 │   ├── components/
-│   │   ├── layout/             # 面板容器与导航
+│   │   ├── layout/             # 面板容器、导航布局编辑器、命令面板
 │   │   ├── pet/                # 精灵
+│   │   ├── password/           # 密码类型注册表与生成器
+│   │   ├── media/              # 视频音轨提取、语音转写 / TTS
+│   │   ├── http/               # 接口请求编辑器与响应树
 │   │   ├── disk/               # treemap 等
+│   │   ├── settings/           # MCP 服务端设置等
 │   │   └── toolbox/            # 工具注册表 + tools/
 │   ├── stores/                 # Pinia
 │   ├── composables/            # 云同步 / 通道 / 拖拽 / 更新
@@ -224,7 +234,7 @@ desk-pet/
 │   └── styles/main.css         # 少量全局样式
 ├── src-tauri/
 │   ├── src/lib.rs              # Tauri Builder、插件、命令注册、启动时序
-│   ├── src/tauri_cmds/         # 按域拆分的命令
+│   ├── src/tauri_cmds/         # 按域拆分的命令（含 password_cmds / disk_analysis_cmds / media*_cmds）
 │   ├── src/channel.rs          # gRPC 通道运行时
 │   ├── src/mcp.rs              # MCP 客户端
 │   ├── src/tray.rs             # 托盘
@@ -232,9 +242,10 @@ desk-pet/
 │   ├── capabilities/           # Tauri 权限声明
 │   └── tauri.conf.json         # 窗口、打包、更新器配置
 └── crates/
-    ├── deskpet-store/          # SQLite 持久化、设置、迁移、头像、图库/文档/用量数据层
-    ├── deskpet-os/             # 应用启动、快捷操作、剪贴板、文件、图片、监控、菜单栏、窗口圆角
-    ├── deskpet-disk/           # 磁盘扫描、计量、分类、删除护栏、treemap、insights
+    ├── deskpet-store/          # SQLite 持久化、设置、迁移、头像、图库/文档/用量数据层、密码保险箱加密
+    ├── deskpet-os/             # 应用启动、快捷操作、剪贴板、文件、哈希、图片、监控、菜单栏、网络、低电量、窗口圆角
+    ├── deskpet-disk/           # 磁盘扫描、计量、分类、删除护栏、treemap、insights、通用目录分析
+    ├── deskpet-embed/          # 语义搜索：分词、本地模型推理、模型下载与向量化管线
     └── channel-client/         # gRPC 双向流客户端（proto 副本 + 已生成代码）
 ```
 
@@ -262,8 +273,11 @@ npm run tauri build   # 打包当前平台安装包
 
 ```bash
 npm run build               # 前端类型检查 + 构建
+npm run check:i18n          # i18n 键位对齐检查（zh-CN vs en）
 cargo check                 # Rust 静态检查
 cargo check --workspace     # 含所有 crate
+cargo fmt --all --check     # Rust 格式检查（CI 同款）
+cargo clippy --workspace --all-targets -- -D warnings   # CI 同款 clippy 门禁
 cargo test --workspace      # Rust 全部测试
 make check                  # 前端构建 + cargo check --workspace
 ```
@@ -297,6 +311,8 @@ make check                  # 前端构建 + cargo check --workspace
 | --- | --- |
 | `deskpet.db`（含 `-wal` / `-shm`） | 主数据库：剪贴板、收藏、启动器、聊天、图库、文档 |
 | `settings.json` | 应用设置、模型配置、MCP 配置、云同步开关与游标、token |
+| `vault.key` | 密码保险箱本地加密密钥（轻量混淆，详见 `docs/feature-passwords.md`） |
+| `models/whisper/` | 语音转文字 ggml 模型（`media` 窗口按需下载） |
 | `avatar.<ext>` | 自定义精灵头像 |
 | `clip_images/` | 剪贴板图片文件 |
 | `image_thumbs/` | 图库缩略图（两级分桶） |
@@ -314,7 +330,9 @@ make check                  # 前端构建 + cargo check --workspace
 | 账户 / 收藏 / 剪贴板 / 发布 | `https://hub.htui.cc` |
 | 更新清单 | `https://hub.htui.cc/apps/desk-pet/latest.json`、GitHub Releases |
 | gRPC 实时通道 | `https://hub.htui.cc`（`channel.v1.ChannelService/Open`） |
-| AI 模型 | 用户自定义 OpenAI 兼容地址 |
+| AI 模型 / embeddings | 用户自定义 OpenAI 兼容地址 |
+| 语音转文字模型下载 | `huggingface.co`（可选 `hf-mirror.com` 镜像） |
+| 微软 Edge TTS | `speech.platform.bing.com`（仅在用户点击试听 / 保存时连接） |
 
 ---
 
@@ -325,11 +343,14 @@ make check                  # 前端构建 + cargo check --workspace
 | 漂浮 / 置顶 / 拖拽 / 位置记忆 | 支持 | 支持 |
 | 面板全部标签页 | 支持 | 支持 |
 | 图库 / 文档 / 磁盘分析 / 接口请求 / 文本对比 | 支持 | 支持 |
+| 多媒体处理（视频音轨提取 / whisper 转写 / Edge TTS） | 支持 | 支持（需自备 ffmpeg / whisper-cli） |
+| 多媒体「一键安装」经 Homebrew 安装 ffmpeg / whisper-cpp | 支持 | — |
+| 系统 TTS（`say`） | 支持 | — |
 | 深浅模式切换、静音 | 支持（首次需授权自动化） | 暂不支持 |
 | 锁屏 / 睡眠 / 系统设置跳转 | 支持 | 支持 |
 | Dock 显示开关 | 支持 | — |
 | 悬浮监控条 | 支持 | 支持 |
-| 菜单栏监控文字 | 支持 | — |
+| 菜单栏监控芯片与状态浮层 | 支持 | — |
 | 磁盘「完全磁盘访问」引导 | 支持 | — |
 
 > Linux（尤其 Wayland 下的透明、置顶与拖拽窗口）暂不在支持范围内。
