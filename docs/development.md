@@ -50,9 +50,12 @@ Tauri 窗口。只跑 `npm run dev` 时页面能打开，但所有 `invoke` / �
 
 ### 2.1 依赖变更
 
+- 升级 Cargo 依赖：`cargo update`（或改 `Cargo.toml` 版本），随后跑
+  `cargo check --workspace` 与 `cargo test --workspace`，并提交 `Cargo.lock`。
 - 新增 npm / Cargo 依赖后，重新执行 `npm run build` 与 `cargo check --workspace`，并提交锁文件。
 - 依赖变更还应更新 `THIRD-PARTY-NOTICES.md`：运行 `npm run licenses:generate`
   （`scripts/gen-third-party-licenses.mjs`）重新生成并提交。
+- 若升级后编译报依赖源码缺文件（`E0583` 等），是 Cargo 缓存解压不完整，见 6.2 的对应行。
 
 ### 2.2 CI 与质量门禁
 
@@ -347,6 +350,7 @@ EP 的 `main-*.css` 加载，导致主窗口工具类被 EP 反超。提醒浮�
 | 更新检查失败 | 本地未配置签名私钥、`latest.json` 不可达，或版本号未同步（见 [release.md](release.md)） |
 | 图库图片 404 | `img://` 协议按 id 反查失败（条目已删/缩略图缺失），或 Windows 下 `http://img.localhost` 代理未生效 |
 | 双击 Fn 无法听写 | macOS 系统听写只为有 bundle 身份的 .app 激活；`tauri dev` 以裸二进制运行（bundleID=NULL），听写必然无效，属 dev 模式限制。验证听写请用已安装的发布版，或见下方 6.3 的 dev 打包方案 |
+| `cargo` 报依赖源码缺文件（如 `E0583: file not found for module ...`） | Cargo 缓存解压不完整：`~/.cargo/registry/src/<registry>/<crate>-<version>` 里存在 `.cargo-ok` 但缺文件，Cargo 不会自动重解压。删掉该目录后重跑编译即可（Cargo 从完整的 `.crate` 缓存重新解压），例如 `rm -rf ~/.cargo/registry/src/rsproxy.cn-*/pxfm-0.1.30` |
 
 ### 6.3 需要听写时的 dev 调试方案
 

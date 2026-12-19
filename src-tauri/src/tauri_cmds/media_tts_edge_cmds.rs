@@ -367,6 +367,15 @@ pub fn media_tts_edge_voices() -> Vec<EdgeVoice> {
 
 /* ---------------- 合成核心 ---------------- */
 
+/// 安装进程级默认 CryptoProvider（rustls 0.23 要求）。
+///
+/// rustls 0.23.48 起把 ring provider 标记为 deprecated（它不支持后量子密钥交换）。
+/// 本项目刻意只用 ring，避免 aws-lc-rs 的 C 构建依赖；Edge TTS 的 WSS 连接不依赖
+/// 后量子算法，因此接受该弃用并在此说明理由。
+#[expect(
+    deprecated,
+    reason = "rustls 0.23.48 起 ring provider 标记 deprecated（无后量子算法）；项目刻意只用 ring，避免 aws-lc-rs 的 C 构建"
+)]
 fn crypto_installed() -> &'static () {
     static CELL: OnceLock<()> = OnceLock::new();
     CELL.get_or_init(|| {
