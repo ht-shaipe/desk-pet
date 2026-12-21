@@ -325,16 +325,16 @@ onUnmounted(() => {
           @click="run(cmd)"
         >
           <el-icon :size="13" class="shrink-0 text-dp-muted"><component :is="cmd.icon" /></el-icon>
-          <span class="flex-1 min-w-0 truncate text-[11.5px]" :class="cmd.danger ? 'text-[var(--el-color-danger,#f56c6c)]' : 'text-dp-primary'">
+          <span class="flex-1 min-w-0 truncate text-[12px]" :class="cmd.danger ? 'text-[var(--el-color-danger,#f56c6c)]' : 'text-dp-primary'">
             {{ cmd.label }}
           </span>
-          <span class="shrink-0 text-[9.5px] text-dp-tertiary">{{ t(cmd.groupKey) }}</span>
+          <span class="shrink-0 text-[10px] text-dp-tertiary">{{ t(cmd.groupKey) }}</span>
         </button>
         <div v-if="!filtered.length" class="px-3 py-4 text-center text-[11px] text-dp-tertiary">
           {{ t("palette.empty") }}
         </div>
       </div>
-      <div class="px-3 h-6 flex items-center border-t border-dp-divider text-[9.5px] text-dp-tertiary">
+      <div class="px-3 h-6 flex items-center border-t border-dp-divider text-[10px] text-dp-tertiary">
         {{ t("palette.hint") }}
       </div>
     </div>

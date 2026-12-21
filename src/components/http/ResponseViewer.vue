@@ -229,7 +229,7 @@ const rowClass = (row: DiffRow): string =>
     <!-- SSE 事件流（进行中或已有结果时独占响应区） -->
     <template v-if="sseActive || sseEvents.length">
       <div class="shrink-0 flex items-center gap-2 min-w-0">
-        <span class="px-2 py-0.5 rounded-md text-[11.5px] font-semibold shrink-0 bg-dp-tag-soft text-dp-accent">
+        <span class="px-2 py-0.5 rounded-md text-[12px] font-semibold shrink-0 bg-dp-tag-soft text-dp-accent">
           SSE
         </span>
         <span v-if="sseActive" class="flex items-center gap-1 text-[11px] text-dp-tertiary shrink-0">
@@ -271,7 +271,7 @@ const rowClass = (row: DiffRow): string =>
               </span>
               <span v-if="event.id" class="text-[10px] text-dp-tertiary">id: {{ event.id }}</span>
             </div>
-            <pre class="m-0 text-[11.5px] leading-[1.5] font-mono whitespace-pre-wrap break-all text-dp-secondary select-text">{{ event.data }}</pre>
+            <pre class="m-0 text-[12px] leading-[1.5] font-mono whitespace-pre-wrap break-all text-dp-secondary select-text">{{ event.data }}</pre>
           </div>
           <div v-if="!sseEvents.length" class="py-6 text-center text-[12px] text-dp-tertiary">
             {{ t("toolbox.tools.http.sseWaiting") }}
@@ -284,7 +284,7 @@ const rowClass = (row: DiffRow): string =>
     <template v-else-if="resp">
       <div class="shrink-0 flex items-center gap-2 min-w-0">
         <span
-          class="px-2 py-0.5 rounded-md text-[11.5px] font-semibold shrink-0"
+          class="px-2 py-0.5 rounded-md text-[12px] font-semibold shrink-0"
           :class="statusClass(resp.status)"
         >
           {{ resp.status }}{{ resp.statusText ? ` ${resp.statusText}` : "" }}

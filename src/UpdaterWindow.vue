@@ -107,7 +107,7 @@ const notesLines = computed(() =>
       data-tauri-drag-region
     >
       <span class="size-1.5 shrink-0 rounded-full bg-dp-accent" aria-hidden="true" />
-      <span class="text-[12.5px] font-bold uppercase tracking-[1.5px] text-dp-muted">
+      <span class="text-[13px] font-bold uppercase tracking-[1.5px] text-dp-muted">
         {{ t("updaterWin.title") }}
       </span>
       <el-icon
@@ -123,7 +123,7 @@ const notesLines = computed(() =>
       <!-- 检查中 -->
       <div v-if="phase === 'checking'" class="flex flex-1 items-center justify-center gap-2">
         <el-icon class="is-loading text-dp-accent" :size="14"><Loading /></el-icon>
-        <span class="text-[12.5px] text-dp-muted">{{ t("updaterWin.checking") }}</span>
+        <span class="text-[13px] text-dp-muted">{{ t("updaterWin.checking") }}</span>
       </div>
 
       <!-- 已是最新（竞态兜底） -->
@@ -143,7 +143,7 @@ const notesLines = computed(() =>
       <!-- 发现新版本 -->
       <template v-else-if="updater.updateInfo.value">
         <div class="mt-0.5 flex items-baseline gap-2">
-          <span class="text-[19px] font-bold text-dp-primary">{{ versionLabel }}</span>
+          <span class="text-[20px] font-bold text-dp-primary">{{ versionLabel }}</span>
           <span class="text-[12px] text-dp-tertiary">
             {{ t("updaterWin.current", { version: `v${updater.currentVersion.value}` }) }}
           </span>
@@ -192,7 +192,7 @@ const notesLines = computed(() =>
             {{ phase === 'ready' ? t("updaterWin.restart") : t("updaterWin.updateNow") }}
           </el-button>
         </div>
-        <div class="mt-1.5 text-[10.5px] leading-[1.45] text-dp-tertiary">
+        <div class="mt-1.5 text-[11px] leading-[1.45] text-dp-tertiary">
           {{ t("updaterWin.skipHint") }}
         </div>
       </template>

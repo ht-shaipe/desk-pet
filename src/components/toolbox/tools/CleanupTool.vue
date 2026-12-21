@@ -814,7 +814,7 @@ onBeforeUnmount(() => {
             {{ fmt(totalBytes) }}
           </span>
         </div>
-        <div class="mt-[5px] flex flex-wrap gap-x-2.5 gap-y-1 text-[10.5px] text-dp-muted">
+        <div class="mt-[5px] flex flex-wrap gap-x-2.5 gap-y-1 text-[11px] text-dp-muted">
           <span>
             {{ t("toolbox.tools.cleanup.found") }}
             <span class="tabular-nums">{{ phase === "scanned" ? stats.count : candidates.length }}</span>
@@ -834,7 +834,7 @@ onBeforeUnmount(() => {
         <!-- 实测释放：statvfs 前后差值，与估算不等时解释原因 -->
         <div
           v-if="phase === 'done' && removalMode === 'permanent' && removal.freedBytes > 0"
-          class="mt-[5px] flex flex-wrap items-center gap-x-2 text-[10.5px]"
+          class="mt-[5px] flex flex-wrap items-center gap-x-2 text-[11px]"
         >
           <span class="font-semibold text-[var(--el-color-success)]">
             {{ t("toolbox.tools.cleanup.freedActual", { size: fmt(removal.freedBytes) }) }}
@@ -894,7 +894,7 @@ onBeforeUnmount(() => {
         v-if="isMac && stats.errors >= 10 && !busy"
         class="mb-2 rounded-[10px] border border-[color-mix(in_srgb,var(--el-color-warning)_33%,transparent)] bg-dp-card-bg px-2.5 py-[9px]"
       >
-        <div class="text-[10.5px] leading-[1.5] text-dp-muted">
+        <div class="text-[11px] leading-[1.5] text-dp-muted">
           {{ t("toolbox.tools.cleanup.fdaHint") }}
         </div>
         <el-button size="small" text type="primary" class="mt-1" @click="onOpenFullDiskAccess">
@@ -919,8 +919,8 @@ onBeforeUnmount(() => {
         </div>
         <template v-if="plan">
           <div class="mt-1.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-            <span class="text-[15px] font-semibold tabular-nums text-dp-accent">{{ fmt(plan.reclaim) }}</span>
-            <span class="text-[10.5px] text-dp-tertiary">
+            <span class="text-[16px] font-semibold tabular-nums text-dp-accent">{{ fmt(plan.reclaim) }}</span>
+            <span class="text-[11px] text-dp-tertiary">
               {{ t("toolbox.tools.cleanup.review.count", { n: plan.targets.length }) }}
             </span>
             <span v-if="disk" class="w-full text-[10px] text-dp-tertiary">
@@ -962,7 +962,7 @@ onBeforeUnmount(() => {
             </div>
           </template>
           <div class="mt-2 border-t border-dashed border-dp-divider pt-1.5">
-            <div class="text-[10.5px] font-semibold text-dp-tertiary">
+            <div class="text-[11px] font-semibold text-dp-tertiary">
               {{ t("toolbox.tools.cleanup.review.mode") }}
             </div>
             <div class="mt-1 grid grid-cols-2 gap-1.5">

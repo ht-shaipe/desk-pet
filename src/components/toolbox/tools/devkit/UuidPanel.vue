@@ -86,7 +86,7 @@ async function copyAll() {
         <el-radio-button value="v4">UUID v4</el-radio-button>
         <el-radio-button value="v7">UUID v7</el-radio-button>
       </el-radio-group>
-      <span class="text-[11.5px] text-dp-muted shrink-0">{{ t("toolbox.tools.uuid.count") }}</span>
+      <span class="text-[12px] text-dp-muted shrink-0">{{ t("toolbox.tools.uuid.count") }}</span>
       <el-input-number v-model="count" :min="1" :max="20" size="small" />
     </div>
 
@@ -112,7 +112,7 @@ async function copyAll() {
       class="flex items-center gap-2 px-2.5 py-2 mb-1.5 rounded-lg bg-dp-card-bg border border-dp-card-border group"
     >
       <span class="w-[30px] shrink-0 text-[10px] font-semibold text-dp-muted uppercase">{{ version }}</span>
-      <span class="flex-1 min-w-0 font-mono text-[11.5px] text-dp-primary break-all">{{ value }}</span>
+      <span class="flex-1 min-w-0 font-mono text-[12px] text-dp-primary break-all">{{ value }}</span>
       <button
         type="button"
         class="shrink-0 text-dp-tertiary cursor-pointer opacity-0 group-hover:opacity-100 transition-all hover:text-dp-accent"

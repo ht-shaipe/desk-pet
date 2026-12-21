@@ -1330,6 +1330,7 @@ export default {
     },
   },
   uninstall: {
+    trashUnavailable: "Can't read the Trash: grant Desk Pet Full Disk Access in System Settings → Privacy & Security so the uninstall-leftover prompt can work",
     subtitle: "Moved to Trash — clean related data too",
     summary: "{count} leftover items · ~{size}",
     selectAll: "Select All",

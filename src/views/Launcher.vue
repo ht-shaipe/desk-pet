@@ -32,8 +32,8 @@ const tab = ref<LaunchTab>("launch");
 /** 子 tab 选中态：品牌色胶囊 vs 静默灰字。 */
 function subTabCls(name: LaunchTab): string {
   return tab.value === name
-    ? "bg-dp-accent text-white shadow-[0_2px_8px_-2px_color-mix(in_srgb,var(--dp-accent)_55%,transparent)]"
-    : "text-dp-tertiary hover:text-dp-secondary";
+    ? "bg-dp-tag-soft font-medium text-[var(--dp-accent-text)] shadow-[0_1px_3px_rgba(15,23,42,0.14)]"
+    : "bg-transparent text-dp-tertiary hover:text-dp-secondary";
 }
 
 interface QuickItem {
@@ -268,14 +268,14 @@ function confirmDialog() {
       <!-- 子 tab：快速启动 / 快捷操作（macOS 分段胶囊：全圆角容器 + 选中品牌色） -->
       <div class="mr-auto inline-flex items-center rounded-full bg-dp-btn-bg p-[3px]">
         <button
-          class="px-3 h-[22px] rounded-full text-[11.5px] leading-none font-medium cursor-pointer select-none transition-colors duration-150 ease-[ease]"
+          class="px-3 h-[22px] rounded-full text-[12px] leading-none font-medium cursor-pointer select-none transition-colors duration-150 ease-[ease]"
           :class="subTabCls('launch')"
           @click="tab = 'launch'"
         >
           {{ t("tabs.launcher") }}
         </button>
         <button
-          class="px-3 h-[22px] rounded-full text-[11.5px] leading-none font-medium cursor-pointer select-none transition-colors duration-150 ease-[ease]"
+          class="px-3 h-[22px] rounded-full text-[12px] leading-none font-medium cursor-pointer select-none transition-colors duration-150 ease-[ease]"
           :class="subTabCls('quick')"
           @click="tab = 'quick'"
         >
@@ -325,7 +325,7 @@ function confirmDialog() {
               <span
                 v-if="editMode"
                 class="absolute top-0.5 left-1.5 inline-flex items-center justify-center w-4 h-4 rounded-full cursor-pointer transition-colors duration-150 ease-[ease]"
-                :class="item.pinned ? 'bg-dp-accent text-white' : 'bg-dp-btn-bg text-dp-tertiary hover:text-dp-secondary'"
+                :class="item.pinned ? 'bg-dp-tag-soft text-[var(--dp-accent-text)]' : 'bg-dp-btn-bg text-dp-tertiary hover:text-dp-secondary'"
                 :title="item.pinned ? t('launcher.unpin') : t('launcher.pin')"
                 @click.stop="store.togglePin(item.id)"
               >
@@ -339,7 +339,7 @@ function confirmDialog() {
                 <el-icon :size="10"><Top /></el-icon>
               </span>
               <span
-                class="inline-flex items-center justify-center w-[42px] h-[42px] rounded-full text-white text-[17px] font-semibold overflow-hidden"
+                class="inline-flex items-center justify-center w-[42px] h-[42px] rounded-full text-white text-[18px] font-semibold overflow-hidden"
                 :style="iconUrls[item.id] ? {} : { background: item.color || '#909399' }"
               >
                 <img v-if="iconUrls[item.id]" class="w-full h-full object-contain" :src="iconUrls[item.id]" alt="" />
@@ -382,7 +382,7 @@ function confirmDialog() {
           <span class="text-dp-accent">
             <el-icon :size="20"><component :is="item.icon" /></el-icon>
           </span>
-          <span class="text-[11.5px] text-dp-secondary">{{ item.label }}</span>
+          <span class="text-[12px] text-dp-secondary">{{ item.label }}</span>
         </button>
       </div>
     </el-scrollbar>

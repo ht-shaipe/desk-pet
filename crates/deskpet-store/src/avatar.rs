@@ -1,13 +1,22 @@
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::{Result, StoreError};
 
 /// 支持的图片后缀（含点号）
 const AVATAR_EXTS: [&str; 6] = [".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"];
 
+/// 是否为本模块管理的头像文件（历史固定名 `avatar.<ext>` 与新唯一名 `avatar-<stamp><ext>`）。
+fn is_avatar(name: &str) -> bool {
+    name.starts_with("avatar.") || name.starts_with("avatar-")
+}
+
 /// 更换精灵头像：把用户选择的图片拷贝到 `dir`，返回新文件路径。
-/// 旧头像文件（avatar.* 命名）会被清理，避免残留。
+/// 旧头像文件会被清理，避免残留。
+///
+/// 每次写入都用唯一文件名而不是覆盖固定名：`asset` 协议 / WebView 按 URL 缓存图片，
+/// 同名覆盖会让第二次更换头像看起来"没生效"。
 pub fn set(dir: &Path, src: &Path) -> Result<PathBuf> {
     let ext = src
         .extension()
@@ -18,15 +27,19 @@ pub fn set(dir: &Path, src: &Path) -> Result<PathBuf> {
         return Err(StoreError::Other(format!("不支持的图片格式: {ext}")));
     }
 
-    let dst = dir.join(format!("avatar{ext}"));
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let dst = dir.join(format!("avatar-{stamp}{ext}"));
     fs::copy(src, &dst)?;
 
-    // 清理其他后缀的旧头像
+    // 清理旧头像（保留刚写入的文件）
     if let Ok(entries) = fs::read_dir(dir) {
         for entry in entries.flatten() {
             let name = entry.file_name();
             let name = name.to_string_lossy();
-            if name.starts_with("avatar.") && name != format!("avatar{ext}") {
+            if is_avatar(&name) && entry.path() != dst {
                 let _ = fs::remove_file(entry.path());
             }
         }
@@ -39,7 +52,7 @@ pub fn reset(dir: &Path) -> Result<()> {
     if let Ok(entries) = fs::read_dir(dir) {
         for entry in entries.flatten() {
             let name = entry.file_name();
-            if name.to_string_lossy().starts_with("avatar.") {
+            if is_avatar(&name.to_string_lossy()) {
                 let _ = fs::remove_file(entry.path());
             }
         }
@@ -62,9 +75,37 @@ mod tests {
         let src = dir.path().join("src.jpg");
         fs::write(&src, b"new").unwrap();
         let dst = set(dir.path(), &src).unwrap();
-        assert_eq!(dst, dir.path().join("avatar.jpg"));
+        assert_eq!(dst.parent(), Some(dir.path()));
+        assert!(
+            dst.file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with("avatar-")
+        );
+        assert!(dst.to_string_lossy().ends_with(".jpg"));
         assert_eq!(fs::read(&dst).unwrap(), b"new");
         assert!(!old.exists());
+    }
+
+    #[test]
+    fn repeated_set_uses_distinct_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = dir.path().join("a.png");
+        let b = dir.path().join("b.png");
+        fs::write(&a, b"first").unwrap();
+        fs::write(&b, b"second").unwrap();
+        let first = set(dir.path(), &a).unwrap();
+        let second = set(dir.path(), &b).unwrap();
+        // 路径必须变化，否则 WebView 会缓存旧图
+        assert_ne!(first, second);
+        assert!(!first.exists());
+        assert_eq!(fs::read(&second).unwrap(), b"second");
+        let remaining: Vec<_> = fs::read_dir(dir.path())
+            .unwrap()
+            .flatten()
+            .filter(|e| is_avatar(&e.file_name().to_string_lossy()))
+            .collect();
+        assert_eq!(remaining.len(), 1);
     }
 
     #[test]
@@ -79,11 +120,11 @@ mod tests {
     fn reset_removes_all_avatars() {
         let dir = tempfile::tempdir().unwrap();
         fs::write(dir.path().join("avatar.png"), b"a").unwrap();
-        fs::write(dir.path().join("avatar.jpg"), b"b").unwrap();
+        fs::write(dir.path().join("avatar-123.jpg"), b"b").unwrap();
         fs::write(dir.path().join("keep.txt"), b"c").unwrap();
         reset(dir.path()).unwrap();
         assert!(!dir.path().join("avatar.png").exists());
-        assert!(!dir.path().join("avatar.jpg").exists());
+        assert!(!dir.path().join("avatar-123.jpg").exists());
         assert!(dir.path().join("keep.txt").exists());
     }
 }

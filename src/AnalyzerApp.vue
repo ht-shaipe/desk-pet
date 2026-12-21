@@ -825,7 +825,7 @@ onBeforeUnmount(() => {
         <template v-for="(crumb, index) in crumbs" :key="crumb.path">
           <button
             type="button"
-            class="max-w-[160px] cursor-pointer truncate rounded px-1 py-0.5 text-[11.5px] hover:bg-dp-hover-bg"
+            class="max-w-[160px] cursor-pointer truncate rounded px-1 py-0.5 text-[12px] hover:bg-dp-hover-bg"
             :class="index === crumbs.length - 1 ? 'font-semibold text-dp-primary' : 'text-dp-muted'"
             :title="crumb.path"
             @click="onDrill(crumb.path)"
@@ -886,7 +886,7 @@ onBeforeUnmount(() => {
         >
           <el-icon class="is-loading text-dp-accent" :size="22"><Loading /></el-icon>
           <div class="text-[12px] text-dp-secondary">{{ t("analyzer.scanning") }}</div>
-          <div class="font-[ui-monospace,Menlo,monospace] text-[10.5px] text-dp-tertiary">
+          <div class="font-[ui-monospace,Menlo,monospace] text-[11px] text-dp-tertiary">
             {{ progress.dirs }} {{ t("analyzer.dirs") }} · {{ progress.files }}
             {{ t("analyzer.files") }} · {{ fmt(progress.bytes) }}
           </div>
@@ -900,7 +900,7 @@ onBeforeUnmount(() => {
         <!-- 底部状态条 -->
         <div
           v-if="phase === 'ready'"
-          class="absolute inset-x-0 bottom-0 flex items-center gap-3 border-t border-dp-divider bg-[color-mix(in_srgb,var(--dp-panel-bg)_88%,transparent)] px-3 py-1 text-[10.5px] text-dp-muted"
+          class="absolute inset-x-0 bottom-0 flex items-center gap-3 border-t border-dp-divider bg-[color-mix(in_srgb,var(--dp-panel-bg)_88%,transparent)] px-3 py-1 text-[11px] text-dp-muted"
         >
           <span>{{ t("toolbox.tools.cleanup.found") }} {{ stats.dirs }} {{ t("analyzer.dirs") }}</span>
           <span>{{ fmt(stats.bytes) }}</span>
@@ -922,7 +922,7 @@ onBeforeUnmount(() => {
       <div class="flex w-[264px] shrink-0 flex-col border-l border-dp-divider">
         <el-scrollbar class="min-h-0 flex-1">
           <div class="p-3">
-            <div class="mb-1 text-[10.5px] font-semibold tracking-[0.03em] text-dp-tertiary">
+            <div class="mb-1 text-[11px] font-semibold tracking-[0.03em] text-dp-tertiary">
               {{ t("analyzer.selection") }}
             </div>
             <template v-if="selectedInfo">
@@ -971,7 +971,7 @@ onBeforeUnmount(() => {
             <!-- 值得看看：顶层可回收大目录，勾选直接进删除清单；点击行跳转查看 -->
             <template v-if="insights.length > 0">
               <div class="mb-1 mt-4 flex items-center gap-1.5">
-                <span class="text-[10.5px] font-semibold tracking-[0.03em] text-dp-tertiary">
+                <span class="text-[11px] font-semibold tracking-[0.03em] text-dp-tertiary">
                   {{ t("analyzer.worthALook") }}
                 </span>
               </div>
@@ -994,19 +994,19 @@ onBeforeUnmount(() => {
                   @change="toggleMark(item.path)"
                   @click.stop
                 />
-                <span class="min-w-0 flex-1 truncate text-[10.5px] text-dp-muted">
+                <span class="min-w-0 flex-1 truncate text-[11px] text-dp-muted">
                   {{ item.name }}
                 </span>
-                <span class="shrink-0 text-[9.5px] text-dp-tertiary">
+                <span class="shrink-0 text-[10px] text-dp-tertiary">
                   {{ t(`disk.reclaim.${item.reclaim}`) }}
                 </span>
-                <span class="shrink-0 text-[10.5px] text-dp-secondary">{{ fmt(item.bytes) }}</span>
+                <span class="shrink-0 text-[11px] text-dp-secondary">{{ fmt(item.bytes) }}</span>
               </div>
             </template>
 
             <!-- 已标记 -->
             <div class="mb-1 mt-4 flex items-center gap-1.5">
-              <span class="text-[10.5px] font-semibold tracking-[0.03em] text-dp-tertiary">
+              <span class="text-[11px] font-semibold tracking-[0.03em] text-dp-tertiary">
                 {{ t("analyzer.marks") }}
               </span>
               <span class="text-[10px] text-dp-tertiary">
@@ -1025,7 +1025,7 @@ onBeforeUnmount(() => {
             </div>
             <div
               v-if="markInfos.length === 0"
-              class="rounded-[8px] border border-dashed border-dp-card-border px-2 py-2 text-[10.5px] leading-[1.5] text-dp-tertiary"
+              class="rounded-[8px] border border-dashed border-dp-card-border px-2 py-2 text-[11px] leading-[1.5] text-dp-tertiary"
             >
               {{ t("analyzer.markEmpty") }}
             </div>
@@ -1053,11 +1053,11 @@ onBeforeUnmount(() => {
             </div>
 
             <!-- 免费空间投影 -->
-            <div class="mb-1 mt-4 text-[10.5px] font-semibold tracking-[0.03em] text-dp-tertiary">
+            <div class="mb-1 mt-4 text-[11px] font-semibold tracking-[0.03em] text-dp-tertiary">
               {{ t("analyzer.freeAfter") }}
             </div>
             <div class="flex items-baseline gap-2">
-              <span class="text-[15px] font-bold text-dp-accent">{{ fmt(freeAfter) }}</span>
+              <span class="text-[16px] font-bold text-dp-accent">{{ fmt(freeAfter) }}</span>
               <span v-if="disk" class="text-[10px] text-dp-tertiary">
                 {{ t("analyzer.freeNow", { size: fmt(disk.available) }) }}
               </span>
@@ -1084,7 +1084,7 @@ onBeforeUnmount(() => {
             </div>
           </template>
           <template v-else-if="reviewPlan">
-            <div class="mb-1 text-[10.5px] font-semibold text-dp-secondary">
+            <div class="mb-1 text-[11px] font-semibold text-dp-secondary">
               {{ t("analyzer.reviewTitle") }} ·
               {{ t("analyzer.reviewCount", { n: reviewPlan.targets.length }) }} ·
               {{ fmt(reviewPlan.reclaim) }}
@@ -1096,21 +1096,21 @@ onBeforeUnmount(() => {
                 class="flex items-center gap-1.5"
               >
                 <span
-                  class="min-w-0 flex-1 truncate font-[ui-monospace,Menlo,monospace] text-[9.5px] leading-[1.5] text-dp-muted"
+                  class="min-w-0 flex-1 truncate font-[ui-monospace,Menlo,monospace] text-[10px] leading-[1.5] text-dp-muted"
                   :title="target.path"
                 >
                   {{ target.path }}
                 </span>
                 <span
                   v-if="target.gitRepos"
-                  class="shrink-0 text-[9px] text-[#e6a23c]"
+                  class="shrink-0 text-[10px] text-[#e6a23c]"
                   :title="t('analyzer.review.gitWarn', { n: target.gitRepos })"
                 >
                   ⚠ {{ target.gitRepos }} git
                 </span>
                 <span
                   v-else-if="(target.nonReclaimableBytes ?? 0) > 0"
-                  class="shrink-0 text-[9px] text-[#e6a23c]"
+                  class="shrink-0 text-[10px] text-[#e6a23c]"
                   :title="t('analyzer.review.nonReclaimWarn', { size: fmt(target.nonReclaimableBytes ?? 0) })"
                 >
                   ⚠ {{ fmt(target.nonReclaimableBytes ?? 0) }}
@@ -1128,7 +1128,7 @@ onBeforeUnmount(() => {
                 <div
                   v-for="blocked in reviewPlan.blocked"
                   :key="blocked.path"
-                  class="truncate text-[9.5px] leading-[1.5] text-dp-tertiary"
+                  class="truncate text-[10px] leading-[1.5] text-dp-tertiary"
                   :title="`${blocked.path}: ${blocked.error}`"
                 >
                   {{ blocked.path }} — {{ blocked.error }}

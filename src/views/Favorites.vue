@@ -727,14 +727,14 @@ onMounted(() => {
         size="small"
         clearable
         :placeholder="t('stash.searchPh')"
-        class="min-w-0 [&_.el-input\_\_inner]:text-[11.5px]"
+        class="min-w-0 [&_.el-input\_\_inner]:text-[12px]"
       />
       <el-select
         v-model="categoryFilter"
         size="small"
         clearable
         :placeholder="t('stash.catAll')"
-        class="shrink-0 w-[96px] [&_.el-input\_\_inner]:text-[11.5px]"
+        class="shrink-0 w-[96px] [&_.el-input\_\_inner]:text-[12px]"
         :teleported="false"
       >
         <el-option v-for="c in categoryOptions" :key="c" :label="c" :value="c">
@@ -824,14 +824,14 @@ onMounted(() => {
           >
             <div class="flex items-center gap-1.5 min-w-0">
               <span
-                class="shrink-0 px-[5px] py-0.5 rounded-[4px] text-[9.5px] leading-none font-medium"
+                class="shrink-0 px-[5px] py-0.5 rounded-[4px] text-[10px] leading-none font-medium"
                 :style="g.isNote
                   ? { background: noteColorOf(entry), color: '#1f2937' }
                   : { background: favTypeColor(entry.fav_type) + '1a', color: favTypeColor(entry.fav_type) }"
               >
                 {{ typeLabel(entry.fav_type) }}
               </span>
-              <span class="flex-1 min-w-0 truncate text-[12.5px] font-medium text-dp-primary" :title="entry.name || entry.url">
+              <span class="flex-1 min-w-0 truncate text-[13px] font-medium text-dp-primary" :title="entry.name || entry.url">
                 {{ entry.name || entry.url }}
               </span>
               <span class="shrink-0 text-[10px] text-dp-tertiary">{{ formatTime(isNoteItem(entry) ? entry.update_time : entry.create_time) }}</span>
@@ -860,11 +860,11 @@ onMounted(() => {
             />
             <div
               v-if="g.isNote || entry.description"
-              class="mt-1 text-[11.5px] leading-[1.5] text-dp-secondary whitespace-pre-wrap break-all line-clamp-2"
+              class="mt-1 text-[12px] leading-[1.5] text-dp-secondary whitespace-pre-wrap break-all line-clamp-2"
             >
               {{ g.isNote ? notePreview(entry) : entry.description }}
             </div>
-            <div class="flex items-center flex-wrap gap-x-2 gap-y-0.5 mt-[5px] text-[10.5px] text-dp-tertiary">
+            <div class="flex items-center flex-wrap gap-x-2 gap-y-0.5 mt-[5px] text-[11px] text-dp-tertiary">
               <span
                 v-if="entry.category_name && entry.category_name !== DEFAULT_CATEGORY"
                 class="inline-flex items-center gap-[3px] px-[5px] py-0.5 rounded-[4px] bg-dp-tag-soft leading-none"
@@ -989,7 +989,7 @@ onMounted(() => {
             <el-button size="small" :loading="pulling" @click="onPull">{{ t("stash.menuPull") }}</el-button>
             <el-button size="small" :loading="refreshing" @click="onRefreshStats">{{ t("stash.menuRefresh") }}</el-button>
           </div>
-          <div class="text-[10.5px] text-dp-tertiary leading-[1.6]">
+          <div class="text-[11px] text-dp-tertiary leading-[1.6]">
             <div>{{ t("stash.localStats", { n: store.entries.length }) }}</div>
             <div>{{ t("stash.lastSync", { time: lastSyncText }) }}</div>
           </div>

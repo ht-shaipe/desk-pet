@@ -227,7 +227,7 @@ async function openInBrowser(item: ScanTarget) {
                 :placeholder="t('toolbox.tools.port.portPh')"
                 :disabled="loading"
                 clearable
-                class="w-20 [&_.el-input__inner]:text-[10.5px] [&_.el-input__wrapper]:px-2 [&_.el-input__wrapper]:py-0"
+                class="w-20 [&_.el-input__inner]:text-[11px] [&_.el-input__wrapper]:px-2 [&_.el-input__wrapper]:py-0"
                 @keyup.enter="() => void query()"
               />
               <el-button
@@ -258,7 +258,7 @@ async function openInBrowser(item: ScanTarget) {
                     <!-- 地址行：协议 + 本地 → 远程 -->
                     <div class="flex min-w-0 items-center gap-1.5">
                       <span
-                        class="shrink-0 rounded-[4px] px-1 py-px text-[9px] font-semibold leading-[1.5]"
+                        class="shrink-0 rounded-[4px] px-1 py-px text-[10px] font-semibold leading-[1.5]"
                         :class="protoClass(c.proto)"
                       >
                         {{ c.proto }}
@@ -284,18 +284,18 @@ async function openInBrowser(item: ScanTarget) {
                     <div class="mt-[3px] flex min-w-0 items-center gap-1.5">
                       <span
                         v-if="c.state"
-                        class="shrink-0 rounded-[4px] px-1 py-px text-[9px] font-medium leading-[1.5]"
+                        class="shrink-0 rounded-[4px] px-1 py-px text-[10px] font-medium leading-[1.5]"
                         :class="stateClass(c.state)"
                       >
                         {{ c.state }}
                       </span>
                       <span
-                        class="min-w-0 truncate text-[10.5px] text-dp-primary"
+                        class="min-w-0 truncate text-[11px] text-dp-primary"
                         :title="c.pname"
                       >
                         {{ c.pname }}
                       </span>
-                      <span class="shrink-0 text-[9.5px] tabular-nums text-dp-muted">
+                      <span class="shrink-0 text-[10px] tabular-nums text-dp-muted">
                         PID {{ c.pid }}
                       </span>
                     </div>
@@ -311,7 +311,7 @@ async function openInBrowser(item: ScanTarget) {
                 </div>
               </div>
             </template>
-            <div v-else class="py-6 text-center text-[10.5px] text-dp-muted">
+            <div v-else class="py-6 text-center text-[11px] text-dp-muted">
               {{ queried ? t("toolbox.tools.port.none") : t("toolbox.tools.port.empty") }}
             </div>
           </section>
@@ -331,7 +331,7 @@ async function openInBrowser(item: ScanTarget) {
                   size="small"
                   :placeholder="t('toolbox.tools.port.ipRangePh')"
                   :disabled="scanLoading"
-                  class="flex-1 [&_.el-input__inner]:text-[10.5px] [&_.el-input__wrapper]:px-2 [&_.el-input__wrapper]:py-0"
+                  class="flex-1 [&_.el-input__inner]:text-[11px] [&_.el-input__wrapper]:px-2 [&_.el-input__wrapper]:py-0"
                   @keyup.enter="() => void runScan()"
                 />
                 <el-select
@@ -352,7 +352,7 @@ async function openInBrowser(item: ScanTarget) {
                   size="small"
                   :placeholder="t('toolbox.tools.port.portsPh')"
                   :disabled="scanLoading"
-                  class="flex-1 [&_.el-input__inner]:text-[10.5px] [&_.el-input__wrapper]:px-2 [&_.el-input__wrapper]:py-0"
+                  class="flex-1 [&_.el-input__inner]:text-[11px] [&_.el-input__wrapper]:px-2 [&_.el-input__wrapper]:py-0"
                   @keyup.enter="() => void runScan()"
                 />
                 <el-button
@@ -389,7 +389,7 @@ async function openInBrowser(item: ScanTarget) {
                   :show-text="false"
                   class="min-w-0 flex-1 [&_.el-progress-bar\_\_outer]:bg-dp-btn-bg"
                 />
-                <span class="shrink-0 text-[9.5px] tabular-nums text-dp-muted">
+                <span class="shrink-0 text-[10px] tabular-nums text-dp-muted">
                   {{ doneCount }}/{{ targets.length }}
                 </span>
                 <el-checkbox
@@ -413,13 +413,13 @@ async function openInBrowser(item: ScanTarget) {
                     {{ item.ip }}:{{ item.port }}
                   </span>
                   <span
-                    class="shrink-0 text-[9.5px] tabular-nums text-dp-muted"
+                    class="shrink-0 text-[10px] tabular-nums text-dp-muted"
                     :class="item.latencyMs != null && item.status === 'open' ? '' : 'opacity-0'"
                   >
                     {{ item.latencyMs }} ms
                   </span>
                   <span
-                    class="w-[46px] shrink-0 rounded-[4px] px-1 py-px text-center text-[9px] font-semibold leading-[1.5]"
+                    class="w-[46px] shrink-0 rounded-[4px] px-1 py-px text-center text-[10px] font-semibold leading-[1.5]"
                     :class="
                       item.status === 'open'
                         ? 'bg-[#67c23a]/15 text-[#67c23a]'
@@ -447,7 +447,7 @@ async function openInBrowser(item: ScanTarget) {
                 </div>
               </div>
             </template>
-            <div v-else class="py-6 text-center text-[10.5px] text-dp-muted">
+            <div v-else class="py-6 text-center text-[11px] text-dp-muted">
               {{ t("toolbox.tools.port.scanEmpty") }}
             </div>
           </section>

@@ -119,21 +119,21 @@ export default defineConfig({
     /* AI 聊天 markdown 排版规范（v-html 生成，代码色用 color-mix(currentColor) 适配深浅主题）。
        注意：快捷类名不能以 sm-/md-/lg-/xl-/2xl- 等断点前缀开头，否则被 UnoCSS 当作变体吞掉不生成 */
     "chat-md-body": "min-w-0 [word-break:break-word] [&_p]:my-0 [&_p+p]:mt-[0.45em] "
-      + "[&_h1]:text-[14.5px] [&_h1]:font-bold [&_h1]:mt-[0.7em] [&_h1]:mb-[0.3em] "
+      + "[&_h1]:text-[16px] [&_h1]:font-bold [&_h1]:mt-[0.7em] [&_h1]:mb-[0.3em] "
       + "[&_h2]:text-[14px] [&_h2]:font-bold [&_h2]:mt-[0.6em] [&_h2]:mb-[0.28em] "
-      + "[&_h3]:text-[13.5px] [&_h3]:font-semibold [&_h3]:mt-[0.55em] [&_h3]:mb-[0.25em] "
+      + "[&_h3]:text-[13px] [&_h3]:font-semibold [&_h3]:mt-[0.55em] [&_h3]:mb-[0.25em] "
       + "[&_h4]:text-[13px] [&_h4]:font-semibold [&_h4]:mt-[0.5em] [&_h4]:mb-[0.2em] "
-      + "[&_h5]:text-[13px] [&_h5]:font-bold [&_h5]:italic [&_h5]:mt-[0.4em] [&_h5]:mb-[0.2em] "
-      + "[&_h6]:text-[12.5px] [&_h6]:text-dp-secondary [&_h6]:mt-[0.4em] [&_h6]:mb-[0.2em] "
+      + "[&_h5]:text-[12px] [&_h5]:font-bold [&_h5]:italic [&_h5]:mt-[0.4em] [&_h5]:mb-[0.2em] "
+      + "[&_h6]:text-[12px] [&_h6]:text-dp-secondary [&_h6]:mt-[0.4em] [&_h6]:mb-[0.2em] "
       + "[&_ul]:list-disc [&_ol]:list-decimal [&_ul]:pl-[1.3em] [&_ol]:pl-[1.3em] "
       + "[&_ul]:my-[0.35em] [&_ol]:my-[0.35em] [&_li+li]:mt-[2px] [&_li>ul]:mt-[2px] [&_li>ol]:mt-[2px] "
       + "[&_blockquote]:my-[0.45em] [&_blockquote]:pl-[9px] [&_blockquote]:border-l-[3px] [&_blockquote]:border-dp-divider "
       + "[&_blockquote]:text-dp-secondary [&_blockquote_p]:my-[0.2em] "
-      + "[&_code]:rounded-[4px] [&_code]:px-[4px] [&_code]:py-[0.5px] [&_code]:font-mono [&_code]:text-[11.8px] "
+      + "[&_code]:rounded-[4px] [&_code]:px-[4px] [&_code]:py-[0.5px] [&_code]:font-mono [&_code]:text-[12px] "
       + "[&_code]:bg-[color-mix(in_srgb,currentColor_12%,transparent)] "
       + "[&_pre]:my-[0.5em] [&_pre]:p-[7px] [&_pre]:rounded-[8px] [&_pre]:overflow-x-auto "
       + "[&_pre]:border [&_pre]:border-dp-divider [&_pre]:bg-[color-mix(in_srgb,currentColor_8%,transparent)] "
-      + "[&_pre_code]:px-0 [&_pre_code]:py-0 [&_pre_code]:bg-transparent [&_pre_code]:text-[11.2px] "
+      + "[&_pre_code]:px-0 [&_pre_code]:py-0 [&_pre_code]:bg-transparent [&_pre_code]:text-[11px] "
       + "[&_a]:text-dp-accent [&_a]:underline [&_a]:underline-offset-2 "
       + "[&_table]:my-[0.5em] [&_table]:w-full [&_table]:border-collapse [&_table]:text-[12px] "
       + "[&_th]:border [&_th]:border-dp-divider [&_th]:px-[6px] [&_th]:py-[3px] [&_th]:text-left "
@@ -149,7 +149,7 @@ export default defineConfig({
       "glass-material rounded-[14px] overflow-hidden "
       + "[&_.el-dialog\\_\\_header]:px-[16px] [&_.el-dialog\\_\\_header]:py-[12px] "
       + "[&_.el-dialog\\_\\_headerbtn]:top-[12px] [&_.el-dialog\\_\\_headerbtn]:right-[12px] "
-      + "[&_.el-dialog\\_\\_title]:text-[13.5px] [&_.el-dialog\\_\\_title]:font-medium [&_.el-dialog\\_\\_title]:text-dp-primary "
+      + "[&_.el-dialog\\_\\_title]:text-[14px] [&_.el-dialog\\_\\_title]:font-medium [&_.el-dialog\\_\\_title]:text-dp-primary "
       + "[&_.el-dialog\\_\\_body]:px-[16px] [&_.el-dialog\\_\\_body]:py-[10px] "
       + "[&_.el-dialog\\_\\_footer]:px-[16px] [&_.el-dialog\\_\\_footer]:pt-[8px] [&_.el-dialog\\_\\_footer]:pb-[14px]",
     /* 紧凑内边距版本：表单类弹窗想尽量把宽度让给内容时用（仍保留 dp-dialog 的外观） */
@@ -161,11 +161,11 @@ export default defineConfig({
       + "[&_.el-dialog\\_\\_footer]:!px-[10px] [&_.el-dialog\\_\\_footer]:!pt-[1px] [&_.el-dialog\\_\\_footer]:!pb-[6px]",
     /* 弹窗内紧凑表单：EP 默认 18px 行距在 352px 弹窗里过松，统一收紧 */
     "dp-form":
-      "[&_.el-form-item]:mb-[10px] [&_.el-form-item\\_\\_label]:text-[10.5px] [&_.el-form-item\\_\\_label]:leading-[1.3] "
+      "[&_.el-form-item]:mb-[10px] [&_.el-form-item\\_\\_label]:text-[11px] [&_.el-form-item\\_\\_label]:leading-[1.3] "
       + "[&_.el-form-item\\_\\_label]:pb-[2px] [&_.el-form-item\\_\\_label]:text-dp-tertiary "
       + "[&_.el-input\\_\\_inner]:text-[12px] [&_.el-textarea\\_\\_inner]:text-[12px] "
       + "[&_.el-textarea\\_\\_inner]:leading-[1.5] [&_.el-textarea\\_\\_inner]:resize-none",
     /* 弹窗紧排文本块（设置类内容用）：小号行高收紧 */
-    "dp-dlg-text": "text-[11.5px] leading-[1.6] text-dp-secondary",
+    "dp-dlg-text": "text-[12px] leading-[1.6] text-dp-secondary",
   },
 });

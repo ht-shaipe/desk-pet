@@ -219,13 +219,13 @@ onMounted(() => {
 
       <div
         v-if="language === 'auto' && detectedLang"
-        class="text-[10.5px] text-dp-muted mt-1.5"
+        class="text-[11px] text-dp-muted mt-1.5"
       >
         {{ t("toolbox.tools.formatter.detected", { lang: LANG_LABELS[detectedLang] }) }}
       </div>
 
       <el-alert v-if="errorMsg" type="error" :closable="false" class="mt-2.5">
-        <pre class="whitespace-pre-wrap text-[10.5px] leading-[1.5] m-0">{{ errorMsg }}</pre>
+        <pre class="whitespace-pre-wrap text-[11px] leading-[1.5] m-0">{{ errorMsg }}</pre>
       </el-alert>
 
       <el-input

@@ -292,7 +292,7 @@ onMounted(async () => {
         >
           <el-icon :size="30"><UserFilled /></el-icon>
         </div>
-        <div class="mt-2 text-[15px] font-semibold tracking-[0.5px]">{{ maskedUser }}</div>
+        <div class="mt-2 text-[16px] font-semibold tracking-[0.5px]">{{ maskedUser }}</div>
       </div>
       <div class="flex flex-col items-center gap-2.5 pt-3.5 px-4 pb-4.5">
         <div class="text-xs text-dp-muted">{{ t("account.syncHint") }}</div>
@@ -313,17 +313,17 @@ onMounted(async () => {
           alt="logo"
           draggable="false"
         />
-        <div class="mt-2 text-[15px] font-bold tracking-[1px]">{{ config.settings.app_name ?? "Desk Pet" }}</div>
+        <div class="mt-2 text-[16px] font-bold tracking-[1px]">{{ config.settings.app_name ?? "Desk Pet" }}</div>
         <div class="mt-[3px] text-xs opacity-85">{{ mode === "login" ? t("account.welcomeBack") : t("account.createAccount") }}</div>
       </div>
 
       <div class="px-4 pt-4 pb-4.5">
         <div class="flex gap-1 p-[3px] bg-dp-btn-bg rounded-[10px] mb-3.5">
           <button
-            class="flex-1 rounded-lg py-[7px] text-[13px] cursor-pointer transition-all duration-200 ease-[ease]"
+            class="flex-1 rounded-lg py-[7px] text-[13px] cursor-pointer transition-all duration-200 ease-[ease] bg-transparent"
             :class="
               mode === 'login'
-                ? 'bg-dp-card-bg text-dp-accent font-semibold shadow-[0_1px_4px_rgba(31,41,55,0.12)]'
+                ? 'bg-dp-tag-soft text-[var(--dp-accent-text)] font-semibold shadow-[0_1px_4px_rgba(31,41,55,0.12)]'
                 : 'bg-transparent text-dp-muted font-medium hover:text-dp-primary'
             "
             @click="switchMode('login')"
@@ -331,10 +331,10 @@ onMounted(async () => {
             {{ t("account.login") }}
           </button>
           <button
-            class="flex-1 rounded-lg py-[7px] text-[13px] cursor-pointer transition-all duration-200 ease-[ease]"
+            class="flex-1 rounded-lg py-[7px] text-[13px] cursor-pointer transition-all duration-200 ease-[ease] bg-transparent"
             :class="
               mode === 'register'
-                ? 'bg-dp-card-bg text-dp-accent font-semibold shadow-[0_1px_4px_rgba(31,41,55,0.12)]'
+                ? 'bg-dp-tag-soft text-[var(--dp-accent-text)] font-semibold shadow-[0_1px_4px_rgba(31,41,55,0.12)]'
                 : 'bg-transparent text-dp-muted font-medium hover:text-dp-primary'
             "
             @click="switchMode('register')"
@@ -419,8 +419,8 @@ onMounted(async () => {
                 @pointerup="onSliderPointerUp"
                 @pointercancel="onSliderPointerUp"
               >
-                <span v-if="sliderDone" class="text-[15px] leading-none">✓</span>
-                <el-icon v-else class="text-[15px] leading-none"><ArrowRight /></el-icon>
+                <span v-if="sliderDone" class="text-[16px] leading-none">✓</span>
+                <el-icon v-else class="text-[16px] leading-none"><ArrowRight /></el-icon>
               </div>
               <div
                 v-if="!sliderDone"
@@ -443,7 +443,7 @@ onMounted(async () => {
           >
             <div
               v-if="errorMsg"
-              class="flex items-start gap-1.5 text-xs text-[var(--el-color-danger,#f56c6c)] leading-[1.5] bg-dp-danger-soft rounded-lg px-2.5 py-2 [&_.el-icon]:shrink-0 [&_.el-icon]:mt-[1px]"
+              class="flex items-start gap-1.5 text-xs text-[var(--dp-danger-text)] leading-[1.5] bg-dp-danger-soft rounded-lg px-2.5 py-2 [&_.el-icon]:shrink-0 [&_.el-icon]:mt-[1px]"
             >
               <el-icon><CircleCloseFilled /></el-icon>
               <span>{{ errorMsg }}</span>

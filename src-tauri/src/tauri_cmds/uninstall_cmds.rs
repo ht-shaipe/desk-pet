@@ -38,23 +38,51 @@ pub struct UninstallPayload {
 }
 
 /// 启动废纸篓轮询（应用 setup 阶段调用，后台线程）。
+///
+/// 已提示过的应用持久化到数据目录的 `uninstall_handled.json`：
+/// - 首次运行以当前废纸篓内容为基线，不为历史残留弹窗；
+/// - 之后即使 Desk Pet 没运行期间删除了应用，下次启动也会补提示；
+/// - 应用离开废纸篓（恢复 / 清倒）后移除记录，再次删除会重新提示。
 pub fn start_trash_watcher(app: AppHandle) {
     std::thread::spawn(move || {
-        // 基线：启动时已在废纸篓里的应用不提示
-        let mut seen = list_app_bundles();
+        let handled_file = crate::paths::data_dir(&app)
+            .ok()
+            .map(|dir| dir.join("uninstall_handled.json"));
+        // None = 还没有可用的基线（首次运行或废纸篓不可读）
+        let mut handled = handled_file.as_deref().and_then(load_handled);
+        let mut warned = false;
         loop {
-            std::thread::sleep(POLL_INTERVAL);
-            let current = list_app_bundles();
-            for path in &current {
-                if !seen.contains(path)
-                    && let Err(err) = prompt_uninstall(app.clone(), Path::new(path))
-                {
-                    eprintln!("[uninstall] 提示失败: {err}");
+            let (current, readable) = list_app_bundles();
+            if !readable {
+                // 废纸篓受系统隐私保护：没有完全磁盘访问权限时静默什么都看不到，必须提示一次
+                if !warned {
+                    warned = true;
+                    eprintln!("[uninstall] 无法读取废纸篓（可能缺少完全磁盘访问权限）");
+                    let _ = app.emit_to("main", "uninstall://trash-unavailable", ());
+                }
+            } else if handled.is_none() {
+                // 首次可读：现有废纸篓内容作为基线，只记录不弹窗
+                if let Some(file) = &handled_file {
+                    save_handled(file, &current);
+                }
+                handled = Some(current.clone());
+            } else {
+                let handled = handled.as_mut().unwrap();
+                let (new_apps, changed) = sync_handled(handled, &current);
+                if changed && let Some(file) = &handled_file {
+                    save_handled(file, handled);
+                }
+                for path in new_apps {
+                    if let Err(err) = prompt_uninstall(app.clone(), Path::new(&path)) {
+                        eprintln!("[uninstall] 提示失败: {err}");
+                    }
                 }
             }
-            // 正在提示的应用被移出废纸篓（恢复/清倒废纸篓）→ 关闭提示窗
+            // 正在提示的应用被移出废纸篓（恢复/清倒废纸篓）→ 关闭提示窗；
+            // 废纸篓不可读时不能据此判断，避免误关。
             let shown = SHOWN_BUNDLE.lock().unwrap().clone();
-            if let Some(shown) = shown
+            if readable
+                && let Some(shown) = shown
                 && !current.contains(&shown)
             {
                 *SHOWN_BUNDLE.lock().unwrap() = None;
@@ -63,32 +91,104 @@ pub fn start_trash_watcher(app: AppHandle) {
                     let _ = window.close();
                 }
             }
-            seen = current;
+            std::thread::sleep(POLL_INTERVAL);
         }
     });
 }
 
-/// 列出废纸篓里所有 `.app` 包路径（字符串集合，便于比对）。
-fn list_app_bundles() -> HashSet<String> {
-    let Some(trash) = trash_dir() else {
-        return HashSet::new();
-    };
-    let Ok(entries) = std::fs::read_dir(&trash) else {
-        return HashSet::new();
-    };
-    entries
-        .flatten()
-        .filter(|e| e.path().extension().is_some_and(|ext| ext == "app"))
-        .filter(|e| !e.file_name().to_string_lossy().starts_with('.'))
-        .map(|e| e.path().to_string_lossy().into_owned())
-        .collect()
+/// 同步已提示集合与当前废纸篓内容：返回需要新提示的应用（已排序）。
+/// 新出现的加入集合；已离开废纸篓的移除。第二项表示集合是否变化。
+fn sync_handled(handled: &mut HashSet<String>, current: &HashSet<String>) -> (Vec<String>, bool) {
+    let mut new_apps: Vec<String> = current.difference(handled).cloned().collect();
+    new_apps.sort();
+    handled.extend(new_apps.iter().cloned());
+    let before = handled.len();
+    handled.retain(|path| current.contains(path));
+    let changed = !new_apps.is_empty() || handled.len() != before;
+    (new_apps, changed)
 }
 
-/// 废纸篓目录（HOME/.Trash；读不到 HOME 返回 None）。
-fn trash_dir() -> Option<PathBuf> {
-    std::env::var("HOME")
+/// 读取已提示记录（文件不存在或损坏按 None 处理，调用方回退到基线逻辑）。
+fn load_handled(path: &Path) -> Option<HashSet<String>> {
+    let text = std::fs::read_to_string(path).ok()?;
+    serde_json::from_str::<Vec<String>>(&text)
         .ok()
-        .map(|home| PathBuf::from(home).join(".Trash"))
+        .map(|list| list.into_iter().collect())
+}
+
+/// 写入已提示记录（排序后写，失败静默：下一次轮询会重试）。
+fn save_handled(path: &Path, handled: &HashSet<String>) {
+    let mut list: Vec<&String> = handled.iter().collect();
+    list.sort();
+    if let Ok(text) = serde_json::to_string(&list) {
+        let _ = std::fs::write(path, text);
+    }
+}
+
+/// 列出所有废纸篓中的 `.app` 包路径；第二项表示用户废纸篓是否可读
+/// （macOS 隐私保护下未授予完全磁盘访问权限时不可读）。
+fn list_app_bundles() -> (HashSet<String>, bool) {
+    let mut bundles = HashSet::new();
+    let mut readable = false;
+    if let Some(trash) = home_trash() {
+        match std::fs::read_dir(&trash) {
+            Ok(entries) => {
+                readable = true;
+                collect_bundles(entries, &mut bundles);
+            }
+            // 目录不存在只是没有内容
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => readable = true,
+            Err(_) => {}
+        }
+    }
+    for trash in volume_trashes() {
+        if let Ok(entries) = std::fs::read_dir(&trash) {
+            collect_bundles(entries, &mut bundles);
+        }
+    }
+    (bundles, readable)
+}
+
+fn collect_bundles(entries: std::fs::ReadDir, bundles: &mut HashSet<String>) {
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().is_some_and(|ext| ext == "app")
+            && !entry.file_name().to_string_lossy().starts_with('.')
+        {
+            bundles.insert(path.to_string_lossy().into_owned());
+        }
+    }
+}
+
+/// 用户自己的废纸篓。
+fn home_trash() -> Option<PathBuf> {
+    std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".Trash"))
+}
+
+/// 各卷的废纸篓 `.Trashes/<uid>`（从外接盘 / 磁盘映像删除的应用落在这里）。
+fn volume_trashes() -> Vec<PathBuf> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
+            return Vec::new();
+        };
+        // 当前用户 uid 取自家目录所有者，避免引入额外调用
+        let Some(uid) = std::fs::metadata(&home).ok().map(|meta| meta.uid()) else {
+            return Vec::new();
+        };
+        let mut dirs = vec![PathBuf::from(format!("/.Trashes/{uid}"))];
+        if let Ok(volumes) = std::fs::read_dir("/Volumes") {
+            for volume in volumes.flatten() {
+                dirs.push(volume.path().join(format!(".Trashes/{uid}")));
+            }
+        }
+        dirs
+    }
+    #[cfg(not(unix))]
+    {
+        Vec::new()
+    }
 }
 
 /// 为一个废纸篓内的 .app 弹出提示窗：创建/复用窗口并发送扫描结果。
@@ -238,4 +338,42 @@ pub fn uninstall_close(app: AppHandle) -> Result<(), String> {
         let _ = window.close();
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn set(items: &[&str]) -> HashSet<String> {
+        items.iter().map(|item| item.to_string()).collect()
+    }
+
+    #[test]
+    fn sync_handled_prompts_only_new_apps() {
+        let mut handled = set(&["/t/A.app"]);
+        let (new_apps, changed) = sync_handled(&mut handled, &set(&["/t/A.app", "/t/B.app"]));
+        assert_eq!(new_apps, vec!["/t/B.app".to_string()]);
+        assert!(changed);
+        assert_eq!(handled, set(&["/t/A.app", "/t/B.app"]));
+    }
+
+    #[test]
+    fn sync_handled_forgets_apps_leaving_trash() {
+        let mut handled = set(&["/t/A.app", "/t/B.app"]);
+        let (new_apps, changed) = sync_handled(&mut handled, &set(&["/t/B.app"]));
+        assert!(new_apps.is_empty());
+        assert!(changed);
+        // A 被恢复/清倒：再次删除时应重新提示
+        assert_eq!(handled, set(&["/t/B.app"]));
+        let (new_apps, _) = sync_handled(&mut handled, &set(&["/t/A.app", "/t/B.app"]));
+        assert_eq!(new_apps, vec!["/t/A.app".to_string()]);
+    }
+
+    #[test]
+    fn sync_handled_unchanged_is_not_dirty() {
+        let mut handled = set(&["/t/A.app"]);
+        let (new_apps, changed) = sync_handled(&mut handled, &set(&["/t/A.app"]));
+        assert!(new_apps.is_empty());
+        assert!(!changed);
+    }
 }

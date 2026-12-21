@@ -1566,7 +1566,7 @@ async function deleteSelectedPhotos() {
               <Close />
             </el-icon>
           </div>
-          <div v-if="!tags.length" class="text-[10.5px] text-dp-tertiary px-1.5">
+          <div v-if="!tags.length" class="text-[11px] text-dp-tertiary px-1.5">
             {{ t("images.noTags") }}
           </div>
         </div>
@@ -1580,7 +1580,7 @@ async function deleteSelectedPhotos() {
             <section v-for="g in grouped" :key="g.key">
               <div class="sticky top-0 z-10 px-4 py-1.5 bg-dp-panel-bg/90 backdrop-blur text-xs font-medium text-dp-muted border-b border-dp-divider/60">
                 {{ g.label }}
-                <span class="text-dp-tertiary text-[10.5px] ml-1">{{ g.items.length }}</span>
+                <span class="text-dp-tertiary text-[11px] ml-1">{{ g.items.length }}</span>
               </div>
               <div
                 :class="photoLayout === 'grid'
@@ -1779,7 +1779,7 @@ async function deleteSelectedPhotos() {
                     :max="102400"
                     :step="50"
                     :controls="false"
-                    class="w-[72px] [&_.el-input\_\_inner]:text-[11.5px]"
+                    class="w-[72px] [&_.el-input\_\_inner]:text-[12px]"
                   />
                   <span class="text-[10px] text-dp-tertiary shrink-0">KB</span>
                   <span
@@ -1828,19 +1828,19 @@ async function deleteSelectedPhotos() {
                     <el-input
                       v-model="compWmText"
                       size="small"
-                      class="w-[200px] [&_.el-input\_\_inner]:text-[11.5px]"
+                      class="w-[200px] [&_.el-input\_\_inner]:text-[12px]"
                     />
                     <el-color-picker v-model="compWmColor" size="small" />
                   </div>
                   <div class="flex items-center gap-2">
                     <span class="text-[11px] text-dp-muted shrink-0">{{ t("toolbox.tools.imgcompress.wmOpacity") }}</span>
                     <el-slider v-model="compWmOpacity" :min="0" :max="100" class="w-[150px]" />
-                    <span class="text-[10.5px] text-dp-accent w-[30px] text-right shrink-0">{{ compWmOpacity }}%</span>
+                    <span class="text-[11px] text-dp-accent w-[30px] text-right shrink-0">{{ compWmOpacity }}%</span>
                   </div>
                   <div class="flex items-center gap-2">
                     <span class="text-[11px] text-dp-muted shrink-0">{{ t("toolbox.tools.imgcompress.wmRotation") }}</span>
                     <el-slider v-model="compWmRotation" :min="-90" :max="90" class="w-[150px]" />
-                    <span class="text-[10.5px] text-dp-accent w-[30px] text-right shrink-0">{{ compWmRotation }}°</span>
+                    <span class="text-[11px] text-dp-accent w-[30px] text-right shrink-0">{{ compWmRotation }}°</span>
                   </div>
                   <template v-if="compWmKind !== 'blind'">
                     <div class="flex items-center gap-2">
@@ -1857,7 +1857,7 @@ async function deleteSelectedPhotos() {
                           :min="8"
                           :max="200"
                           :controls="false"
-                          class="w-[52px] [&_.el-input\_\_inner]:text-[11.5px]"
+                          class="w-[52px] [&_.el-input\_\_inner]:text-[12px]"
                         />
                       </template>
                     </div>
@@ -1896,7 +1896,7 @@ async function deleteSelectedPhotos() {
                     <el-icon v-if="compWmImageDataUrl" class="text-[var(--el-color-success,#67c23a)]" :size="12">
                       <Check />
                     </el-icon>
-                    <span v-if="compWmImageName" class="text-[10.5px] text-dp-tertiary truncate max-w-[180px]">
+                    <span v-if="compWmImageName" class="text-[11px] text-dp-tertiary truncate max-w-[180px]">
                       {{ compWmImageName }}
                     </span>
                     <input
@@ -1932,7 +1932,7 @@ async function deleteSelectedPhotos() {
                     <span class="text-xs text-dp-primary font-medium truncate flex-1 min-w-0">{{ compSingle.name }}</span>
                     <span
                       v-if="!compSingle.kept"
-                      class="px-2 py-0.5 rounded-full bg-[var(--el-color-success-light-9,#f0f9eb)] text-[var(--el-color-success,#67c23a)] text-[10.5px] font-medium shrink-0"
+                      class="px-2 py-0.5 rounded-full bg-[var(--el-color-success-light-9,#f0f9eb)] text-[var(--el-color-success,#67c23a)] text-[11px] font-medium shrink-0"
                     >
                       {{ t("images.compDoneBadge") }}
                     </span>
@@ -2093,8 +2093,8 @@ async function deleteSelectedPhotos() {
                     >
                       <el-icon :size="11"><FolderOpened /></el-icon>
                     </span>
-                    <div class="px-1 py-0.5 text-[9.5px] text-dp-tertiary truncate">{{ it.name }}</div>
-                    <div class="px-1 pb-0.5 text-[9px] text-dp-tertiary truncate" :title="it.path">{{ parentDirOf(it.path) }}</div>
+                    <div class="px-1 py-0.5 text-[10px] text-dp-tertiary truncate">{{ it.name }}</div>
+                    <div class="px-1 pb-0.5 text-[10px] text-dp-tertiary truncate" :title="it.path">{{ parentDirOf(it.path) }}</div>
                     <el-icon
                       v-if="dupSelection[g.hash]?.includes(it.id)"
                       class="absolute top-1 right-1 text-[var(--el-color-danger,#f56c6c)]"
@@ -2248,7 +2248,7 @@ async function deleteSelectedPhotos() {
             <button
               v-for="tg in tags"
               :key="tg.id"
-              class="px-1.5 py-0.5 rounded-full text-[10.5px] border transition-colors"
+              class="px-1.5 py-0.5 rounded-full text-[11px] border transition-colors"
               :class="viewer.tags.some((x) => x.id === tg.id)
                 ? 'bg-[var(--el-color-primary-light-9,#ecf5ff)] border-dp-accent text-dp-accent'
                 : 'border-dp-divider text-dp-tertiary hover:text-dp-muted'"
@@ -2263,7 +2263,7 @@ async function deleteSelectedPhotos() {
               </el-icon>
               {{ tg.name }}
             </button>
-            <span v-if="!tags.length" class="text-[10.5px] text-dp-tertiary">{{ t("images.noTags") }}</span>
+            <span v-if="!tags.length" class="text-[11px] text-dp-tertiary">{{ t("images.noTags") }}</span>
           </div>
         </div>
       </aside>

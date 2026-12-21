@@ -218,7 +218,7 @@ async function urlCopyParam(param: QueryParam) {
               class="text-xs px-3 py-1 rounded-full cursor-pointer transition-all duration-150 ease-[ease]"
               :class="
                 b64Mode === 'encode'
-                  ? 'border-dp-accent bg-dp-accent text-white'
+                  ? 'border-[color-mix(in_srgb,var(--dp-accent)_45%,transparent)] bg-dp-tag-soft font-medium text-[var(--dp-accent-text)]'
                   : 'border-dp-card-border bg-dp-card-bg text-dp-muted'
               "
               @click="b64Mode = 'encode'"
@@ -229,7 +229,7 @@ async function urlCopyParam(param: QueryParam) {
               class="text-xs px-3 py-1 rounded-full cursor-pointer transition-all duration-150 ease-[ease]"
               :class="
                 b64Mode === 'decode'
-                  ? 'border-dp-accent bg-dp-accent text-white'
+                  ? 'border-[color-mix(in_srgb,var(--dp-accent)_45%,transparent)] bg-dp-tag-soft font-medium text-[var(--dp-accent-text)]'
                   : 'border-dp-card-border bg-dp-card-bg text-dp-muted'
               "
               @click="b64Mode = 'decode'"
@@ -280,7 +280,7 @@ async function urlCopyParam(param: QueryParam) {
               class="text-xs px-3 py-1 rounded-full cursor-pointer transition-all duration-150 ease-[ease]"
               :class="
                 desMode === 'encrypt'
-                  ? 'border-dp-accent bg-dp-accent text-white'
+                  ? 'border-[color-mix(in_srgb,var(--dp-accent)_45%,transparent)] bg-dp-tag-soft font-medium text-[var(--dp-accent-text)]'
                   : 'border-dp-card-border bg-dp-card-bg text-dp-muted'
               "
               @click="desMode = 'encrypt'"
@@ -291,7 +291,7 @@ async function urlCopyParam(param: QueryParam) {
               class="text-xs px-3 py-1 rounded-full cursor-pointer transition-all duration-150 ease-[ease]"
               :class="
                 desMode === 'decrypt'
-                  ? 'border-dp-accent bg-dp-accent text-white'
+                  ? 'border-[color-mix(in_srgb,var(--dp-accent)_45%,transparent)] bg-dp-tag-soft font-medium text-[var(--dp-accent-text)]'
                   : 'border-dp-card-border bg-dp-card-bg text-dp-muted'
               "
               @click="desMode = 'decrypt'"
@@ -354,7 +354,7 @@ async function urlCopyParam(param: QueryParam) {
               class="text-xs px-3 py-1 rounded-full cursor-pointer transition-all duration-150 ease-[ease]"
               :class="
                 urlMode === 'encode'
-                  ? 'border-dp-accent bg-dp-accent text-white'
+                  ? 'border-[color-mix(in_srgb,var(--dp-accent)_45%,transparent)] bg-dp-tag-soft font-medium text-[var(--dp-accent-text)]'
                   : 'border-dp-card-border bg-dp-card-bg text-dp-muted'
               "
               @click="urlMode = 'encode'"
@@ -365,7 +365,7 @@ async function urlCopyParam(param: QueryParam) {
               class="text-xs px-3 py-1 rounded-full cursor-pointer transition-all duration-150 ease-[ease]"
               :class="
                 urlMode === 'decode'
-                  ? 'border-dp-accent bg-dp-accent text-white'
+                  ? 'border-[color-mix(in_srgb,var(--dp-accent)_45%,transparent)] bg-dp-tag-soft font-medium text-[var(--dp-accent-text)]'
                   : 'border-dp-card-border bg-dp-card-bg text-dp-muted'
               "
               @click="urlMode = 'decode'"

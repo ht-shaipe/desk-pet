@@ -8,6 +8,8 @@ Version records are maintained from 0.2.0 onwards; for 0.1.x and earlier version
 
 ### Added
 
+- A visible one-time warning when the Trash is unreadable (Full Disk Access missing) instead of silently doing nothing.
+- More reliable uninstall-leftover prompt: watches `~/.Trash` plus each volume's `.Trashes/<uid>`; handled apps are persisted in `uninstall_handled.json`, so apps trashed while Desk Pet was not running get a prompt at next start, and an app leaving Trash prompts again if deleted later.
 - Disk cleanup gains "Quick clean": one click scans your home folder and auto-selects Rust `target` build dirs, caches, and all logs (`.log` files + `Logs` folders, with the log age set to "all"), then opens the review sheet; it still goes through the removal guardrails with trash as the default mode, and each of the three categories can be toggled (`CleanupTool.vue`). The page is now just Quick clean plus a "Deep analysis & clean" entry: the manual scan UI (root / volume picker / log age / filtered result list) was removed, and the bottom button opens the standalone disk analyzer.
 - Media processing tool and standalone window (`media`, 900×640): one-click ffmpeg detect / Homebrew install with live logs; video audio extraction (lossless copy / MP3 / WAV, cancellable, reveal output); whisper.cpp local speech-to-text (on-demand `base`/`small`/`turbo`/`medium` models, HF mirror, model deletion, ffmpeg preprocessing to 16kHz WAV, live incremental text and copy result); text-to-speech (macOS `say` voices with filtering / rate / preview & save, Microsoft Edge TTS with 11 neural voices, speed 0.5–2.0, preview & save); reachable from Toolbox "Media processing" and the command palette.
 - Generic disk analysis backend (`disk_analysis_cmds`): single-pass walk of any directory reporting total size / large files / old files; 10-minute result snapshots with cancellation; dedicated SSE endpoint `/analysis/events/<job>`; `disk_analysis_plan` / `disk_analysis_delete` only accept entries from that snapshot and reuse the cleanup module's removal guardrails and delete events (not yet wired to a panel UI).
@@ -42,6 +44,7 @@ Version records are maintained from 0.2.0 onwards; for 0.1.x and earlier version
 
 ### Fixed
 
+- Fix pet avatar changes not taking effect after the first one: avatars now use unique file names (`avatar-<timestamp>.<ext>`) so same-name overwrites are no longer cached by the WebView / `asset` protocol; old avatar files (including legacy `avatar.<ext>`) are cleaned up automatically.
 - The release CI size-gate step now invokes `python` on Windows runners (the `python3` alias is not guaranteed on the Windows image).
 - Fixed duplicated `launch_group` calls in the hub release workflow: each group of files was uploaded twice (the success response of the first call was overwritten); after dedupe each group is sent exactly once.
 - Hardened model download defenses (`crates/deskpet-embed/src/download.rs`): per-file 256MB cap double-checked (HEAD precheck + streaming tally), byte-count vs. probed-size consistency check to keep truncated weights out, RAII guard that removes the `.part` file on every failure path (previously only the cancel branch cleaned up — write failures such as a full disk left dirty files), and startup GC of stale crash-leftover `.part` files (>1h).

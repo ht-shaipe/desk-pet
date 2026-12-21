@@ -86,31 +86,31 @@ function usePassword() {
       </el-tooltip>
     </template>
     <div class="flex flex-col gap-2">
-      <div class="text-[11.5px] font-medium text-dp-primary">{{ t("passwords.genTitle") }}</div>
+      <div class="text-[12px] font-medium text-dp-primary">{{ t("passwords.genTitle") }}</div>
       <div class="flex items-center gap-2">
-        <span class="w-[46px] shrink-0 text-[10.5px] text-dp-secondary">{{ t("passwords.genLength") }}</span>
+        <span class="w-[46px] shrink-0 text-[11px] text-dp-secondary">{{ t("passwords.genLength") }}</span>
         <el-slider v-model="length" :min="8" :max="64" :step="1" size="small" class="flex-1" :teleported="false" />
-        <span class="w-[18px] shrink-0 text-right text-[10.5px] text-dp-primary tabular-nums">{{ length }}</span>
+        <span class="w-[18px] shrink-0 text-right text-[11px] text-dp-primary tabular-nums">{{ length }}</span>
       </div>
       <div class="grid grid-cols-2 gap-x-2 gap-y-1">
-        <el-checkbox v-model="useLower" size="small" class="!h-[18px] [&_.el-checkbox\_\_label]:text-[10.5px] [&_.el-checkbox\_\_label]:!p-0">
+        <el-checkbox v-model="useLower" size="small" class="!h-[18px] [&_.el-checkbox\_\_label]:text-[11px] [&_.el-checkbox\_\_label]:!p-0">
           {{ t("passwords.genLower") }}
         </el-checkbox>
-        <el-checkbox v-model="useUpper" size="small" class="!h-[18px] [&_.el-checkbox\_\_label]:text-[10.5px] [&_.el-checkbox\_\_label]:!p-0">
+        <el-checkbox v-model="useUpper" size="small" class="!h-[18px] [&_.el-checkbox\_\_label]:text-[11px] [&_.el-checkbox\_\_label]:!p-0">
           {{ t("passwords.genUpper") }}
         </el-checkbox>
-        <el-checkbox v-model="useDigits" size="small" class="!h-[18px] [&_.el-checkbox\_\_label]:text-[10.5px] [&_.el-checkbox\_\_label]:!p-0">
+        <el-checkbox v-model="useDigits" size="small" class="!h-[18px] [&_.el-checkbox\_\_label]:text-[11px] [&_.el-checkbox\_\_label]:!p-0">
           {{ t("passwords.genDigits") }}
         </el-checkbox>
-        <el-checkbox v-model="useSymbols" size="small" class="!h-[18px] [&_.el-checkbox\_\_label]:text-[10.5px] [&_.el-checkbox\_\_label]:!p-0">
+        <el-checkbox v-model="useSymbols" size="small" class="!h-[18px] [&_.el-checkbox\_\_label]:text-[11px] [&_.el-checkbox\_\_label]:!p-0">
           {{ t("passwords.genSymbols") }}
         </el-checkbox>
       </div>
-      <el-checkbox v-model="excludeAmbiguous" size="small" class="!h-[18px] [&_.el-checkbox\_\_label]:text-[10.5px] [&_.el-checkbox\_\_label]:!p-0">
+      <el-checkbox v-model="excludeAmbiguous" size="small" class="!h-[18px] [&_.el-checkbox\_\_label]:text-[11px] [&_.el-checkbox\_\_label]:!p-0">
         {{ t("passwords.genExclude") }}
       </el-checkbox>
       <div
-        class="min-h-[30px] px-2 py-1 rounded-md bg-dp-btn-bg border border-dp-divider text-[11.5px] leading-[18px] text-dp-primary break-all select-text"
+        class="min-h-[30px] px-2 py-1 rounded-md bg-dp-btn-bg border border-dp-divider text-[12px] leading-[18px] text-dp-primary break-all select-text"
         :class="pool ? '' : '!text-[var(--el-color-danger,#f56c6c)]'"
       >
         {{ pool ? generated : t("passwords.genNeedOne") }}

@@ -74,13 +74,13 @@ onBeforeUnmount(() => {
         <el-tabs v-model="activeTab" class="media-tabs">
           <el-tab-pane name="video">
             <template #label>
-              <span class="text-[12.5px]">{{ t("media.tabVideo") }}</span>
+              <span class="text-[13px]">{{ t("media.tabVideo") }}</span>
             </template>
             <VideoTab />
           </el-tab-pane>
           <el-tab-pane name="speech" lazy>
             <template #label>
-              <span class="text-[12.5px]">{{ t("media.tabSpeech") }}</span>
+              <span class="text-[13px]">{{ t("media.tabSpeech") }}</span>
             </template>
             <SpeechTab />
           </el-tab-pane>

@@ -152,7 +152,7 @@ const itemClass = (active: boolean): string =>
         size="small"
         clearable
         :placeholder="t('toolbox.tools.http.searchPh')"
-        class="mt-2 [&_.el-input\_\_inner]:text-[11.5px]"
+        class="mt-2 [&_.el-input\_\_inner]:text-[12px]"
       />
     </div>
 
@@ -173,10 +173,10 @@ const itemClass = (active: boolean): string =>
             :class="itemClass(item.id === activeSavedId)"
             @click="emit('load-saved', item)"
           >
-            <span class="text-[9.5px] font-semibold shrink-0 w-[40px]" :class="methodClass(methodOf(item))">
+            <span class="text-[10px] font-semibold shrink-0 w-[40px]" :class="methodClass(methodOf(item))">
               {{ methodOf(item) }}
             </span>
-            <span class="flex-1 min-w-0 truncate text-[11.5px] text-dp-secondary">
+            <span class="flex-1 min-w-0 truncate text-[12px] text-dp-secondary">
               {{ item.name || savedUrl(item) }}
             </span>
             <el-button
@@ -228,10 +228,10 @@ const itemClass = (active: boolean): string =>
             :class="itemClass(item.id === activeSavedId)"
             @click="emit('load-saved', item)"
           >
-            <span class="text-[9.5px] font-semibold shrink-0 w-[40px]" :class="methodClass(methodOf(item))">
+            <span class="text-[10px] font-semibold shrink-0 w-[40px]" :class="methodClass(methodOf(item))">
               {{ methodOf(item) }}
             </span>
-            <span class="flex-1 min-w-0 truncate text-[11.5px] text-dp-secondary">
+            <span class="flex-1 min-w-0 truncate text-[12px] text-dp-secondary">
               {{ item.name || savedUrl(item) }}
             </span>
             <el-button
@@ -277,7 +277,7 @@ const itemClass = (active: boolean): string =>
             :class="itemClass(item.id === activeHistoryId)"
             @click="emit('load-history', item)"
           >
-            <span class="text-[9.5px] font-semibold shrink-0 w-[40px]" :class="methodClass(item.method)">
+            <span class="text-[10px] font-semibold shrink-0 w-[40px]" :class="methodClass(item.method)">
               {{ item.method }}
             </span>
             <span class="flex-1 min-w-0 truncate text-[11px] text-dp-secondary">

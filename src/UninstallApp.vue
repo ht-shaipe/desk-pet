@@ -195,8 +195,8 @@ onBeforeUnmount(() => {
           {{ (payload?.name ?? "?").slice(0, 1).toUpperCase() }}
         </span>
         <div class="min-w-0">
-          <div class="truncate text-[15px] font-bold">{{ payload?.name ?? "—" }}</div>
-          <div class="mt-0.5 text-[11.5px] text-dp-muted">{{ t("uninstall.subtitle") }}</div>
+          <div class="truncate text-[16px] font-bold">{{ payload?.name ?? "—" }}</div>
+          <div class="mt-0.5 text-[12px] text-dp-muted">{{ t("uninstall.subtitle") }}</div>
         </div>
       </header>
 
@@ -204,7 +204,7 @@ onBeforeUnmount(() => {
 
       <!-- 残留统计行 -->
       <div class="flex shrink-0 items-center px-4 pt-2.5 pb-1">
-        <span class="text-[12.5px] text-dp-secondary">
+        <span class="text-[13px] text-dp-secondary">
           {{
             t("uninstall.summary", {
               count: payload?.traces.length ?? 0,
@@ -238,19 +238,19 @@ onBeforeUnmount(() => {
               @change="toggleTrace(trace.path)"
             />
             <span class="min-w-0 flex-1">
-              <span class="block truncate text-[12.5px] leading-[1.3] text-dp-primary">
+              <span class="block truncate text-[13px] leading-[1.3] text-dp-primary">
                 {{ kindLabel(trace.kind) }}
               </span>
-              <span class="block truncate text-[10.5px] leading-[1.4] text-dp-tertiary">
+              <span class="block truncate text-[11px] leading-[1.4] text-dp-tertiary">
                 {{ trace.path.replace(/^\/Users\/[^/]+/, "~") }}
               </span>
             </span>
-            <span class="shrink-0 text-[11.5px] tabular-nums text-dp-secondary">
+            <span class="shrink-0 text-[12px] tabular-nums text-dp-secondary">
               {{ fmtBytes(trace.size) }}
             </span>
           </label>
         </template>
-        <div v-else class="flex h-full items-center justify-center text-[12.5px] text-dp-tertiary">
+        <div v-else class="flex h-full items-center justify-center text-[13px] text-dp-tertiary">
           {{ t("uninstall.noTraces") }}
         </div>
       </div>

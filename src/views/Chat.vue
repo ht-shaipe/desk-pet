@@ -798,7 +798,7 @@ function fillVortex() {
               <span
                 v-for="call in toolCallsOf(msg)"
                 :key="call.id"
-                class="inline-flex max-w-full items-center gap-1 rounded-full bg-dp-panel-bg border border-dp-card-border py-px pl-2 pr-1.5 text-[10.5px] leading-[1.5] text-dp-secondary"
+                class="inline-flex max-w-full items-center gap-1 rounded-full bg-dp-panel-bg border border-dp-card-border py-px pl-2 pr-1.5 text-[11px] leading-[1.5] text-dp-secondary"
                 :title="toolArgsTitle(call)"
               >
                 <el-icon
@@ -872,7 +872,7 @@ function fillVortex() {
       />
       <el-button
         v-if="streaming"
-        class="absolute right-1.5 bottom-1.5 w-[30px] h-[30px] min-w-[30px] p-0 m-0 [&_.el-icon]:text-[15px]"
+        class="absolute right-1.5 bottom-1.5 w-[30px] h-[30px] min-w-[30px] p-0 m-0 [&_.el-icon]:text-[16px]"
         type="danger"
         :icon="VideoPause"
         circle
@@ -880,7 +880,7 @@ function fillVortex() {
       />
       <el-button
         v-else
-        class="absolute right-1.5 bottom-1.5 w-[30px] h-[30px] min-w-[30px] p-0 m-0 [&_.el-icon]:text-[15px] disabled:border-transparent disabled:bg-dp-btn-bg disabled:text-dp-tertiary"
+        class="absolute right-1.5 bottom-1.5 w-[30px] h-[30px] min-w-[30px] p-0 m-0 [&_.el-icon]:text-[16px] disabled:border-transparent disabled:bg-dp-btn-bg disabled:text-dp-tertiary"
         type="primary"
         :icon="Position"
         circle
@@ -960,10 +960,10 @@ function fillVortex() {
           <div class="absolute -right-5 -top-7 h-16 w-16 rounded-full bg-white/10" />
           <div class="absolute -left-6 -bottom-9 h-14 w-14 rounded-full bg-white/10" />
           <div class="relative flex items-center gap-2.5">
-            <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/20 text-[15px] font-bold text-white">V</div>
+            <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/20 text-[16px] font-bold text-white">V</div>
             <div class="min-w-0 flex-1">
               <div class="text-[13px] font-bold leading-tight tracking-wide text-white">Vortex</div>
-              <div class="text-[10.5px] leading-tight text-white/85">{{ t("chat.vortexTagline") }}</div>
+              <div class="text-[11px] leading-tight text-white/85">{{ t("chat.vortexTagline") }}</div>
             </div>
             <el-button
               v-if="VORTEX_API_URL"
@@ -973,7 +973,7 @@ function fillVortex() {
             >
               {{ t("chat.vortexFill") }}
             </el-button>
-            <span class="inline-flex shrink-0 items-center gap-0.5 text-[10.5px] text-white/85">
+            <span class="inline-flex shrink-0 items-center gap-0.5 text-[11px] text-white/85">
               {{ t("chat.vortexLearn") }}
               <el-icon class="text-[10px]"><ArrowRight /></el-icon>
             </span>

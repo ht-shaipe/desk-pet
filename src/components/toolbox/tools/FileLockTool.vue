@@ -133,7 +133,7 @@ async function terminate(h: FileHolder) {
                       {{ h.pname }}
                     </span>
                     <span
-                      class="shrink-0 rounded-[4px] bg-dp-btn-bg px-1 py-px text-[9px] tabular-nums leading-[1.5] text-dp-muted"
+                      class="shrink-0 rounded-[4px] bg-dp-btn-bg px-1 py-px text-[10px] tabular-nums leading-[1.5] text-dp-muted"
                     >
                       PID {{ h.pid }}
                     </span>
@@ -141,7 +141,7 @@ async function terminate(h: FileHolder) {
                   <!-- 归属 .app 包路径（非应用进程不显示） -->
                   <div
                     v-if="h.bundle"
-                    class="mt-[2px] min-w-0 truncate pl-0.5 text-[9.5px] text-dp-tertiary"
+                    class="mt-[2px] min-w-0 truncate pl-0.5 text-[10px] text-dp-tertiary"
                     :title="h.bundle"
                   >
                     {{ h.bundle }}
@@ -158,7 +158,7 @@ async function terminate(h: FileHolder) {
               </div>
             </div>
           </template>
-          <div v-else class="py-6 text-center text-[10.5px] text-dp-muted">
+          <div v-else class="py-6 text-center text-[11px] text-dp-muted">
             {{ queried ? t("toolbox.tools.filelock.none") : t("toolbox.tools.filelock.empty") }}
           </div>
         </section>

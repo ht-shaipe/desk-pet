@@ -184,7 +184,7 @@ onBeforeUnmount(() => stopPolling());
         <!-- 处理器 -->
         <section class="mb-2 rounded-[10px] border border-dp-card-border bg-dp-card-bg px-2.5 py-[9px]">
           <div class="flex items-center justify-between">
-            <span class="text-[10.5px] font-semibold tracking-[0.03em] text-dp-tertiary">
+            <span class="text-[11px] font-semibold tracking-[0.03em] text-dp-tertiary">
               {{ t("toolbox.tools.monitor.cpu") }}
             </span>
             <span
@@ -227,7 +227,7 @@ onBeforeUnmount(() => stopPolling());
         <!-- 内存 -->
         <section class="mb-2 rounded-[10px] border border-dp-card-border bg-dp-card-bg px-2.5 py-[9px]">
           <div class="flex items-center justify-between">
-            <span class="text-[10.5px] font-semibold tracking-[0.03em] text-dp-tertiary">
+            <span class="text-[11px] font-semibold tracking-[0.03em] text-dp-tertiary">
               {{ t("toolbox.tools.monitor.memory") }}
             </span>
             <span
@@ -252,29 +252,29 @@ onBeforeUnmount(() => stopPolling());
 
         <!-- 网络 -->
         <section class="mb-2 rounded-[10px] border border-dp-card-border bg-dp-card-bg px-2.5 py-[9px]">
-          <div class="text-[10.5px] font-semibold tracking-[0.03em] text-dp-tertiary">
+          <div class="text-[11px] font-semibold tracking-[0.03em] text-dp-tertiary">
             {{ t("toolbox.tools.monitor.network") }}
           </div>
           <div class="mt-1.5 grid grid-cols-2 gap-2">
             <div class="rounded-[8px] bg-dp-panel-bg px-2 py-1.5">
               <div class="text-[10px] text-dp-tertiary">↓ {{ t("toolbox.tools.monitor.down") }}</div>
               <div
-                class="text-[15px] font-semibold text-dp-primary tabular-nums transition-all duration-500 motion-reduce:transition-none"
+                class="text-[16px] font-semibold text-dp-primary tabular-nums transition-all duration-500 motion-reduce:transition-none"
               >
                 {{ fmtRate(sample?.network.downRate ?? 0) }}
               </div>
-              <div class="mt-0.5 text-[9.5px] text-dp-muted tabular-nums">
+              <div class="mt-0.5 text-[10px] text-dp-muted tabular-nums">
                 {{ t("toolbox.tools.monitor.totalDown") }} {{ fmtBytes(sample?.network.totalDown ?? 0) }}
               </div>
             </div>
             <div class="rounded-[8px] bg-dp-panel-bg px-2 py-1.5">
               <div class="text-[10px] text-dp-tertiary">↑ {{ t("toolbox.tools.monitor.up") }}</div>
               <div
-                class="text-[15px] font-semibold text-dp-primary tabular-nums transition-all duration-500 motion-reduce:transition-none"
+                class="text-[16px] font-semibold text-dp-primary tabular-nums transition-all duration-500 motion-reduce:transition-none"
               >
                 {{ fmtRate(sample?.network.upRate ?? 0) }}
               </div>
-              <div class="mt-0.5 text-[9.5px] text-dp-muted tabular-nums">
+              <div class="mt-0.5 text-[10px] text-dp-muted tabular-nums">
                 {{ t("toolbox.tools.monitor.totalUp") }} {{ fmtBytes(sample?.network.totalUp ?? 0) }}
               </div>
             </div>
@@ -283,7 +283,7 @@ onBeforeUnmount(() => stopPolling());
 
         <!-- 磁盘 -->
         <section class="mb-2 rounded-[10px] border border-dp-card-border bg-dp-card-bg px-2.5 py-[9px]">
-          <div class="text-[10.5px] font-semibold tracking-[0.03em] text-dp-tertiary">
+          <div class="text-[11px] font-semibold tracking-[0.03em] text-dp-tertiary">
             {{ t("toolbox.tools.monitor.volumes") }}
           </div>
           <div v-for="v in volumeRows" :key="v.mount" class="mt-1.5">
@@ -292,7 +292,7 @@ onBeforeUnmount(() => stopPolling());
                 {{ v.label }}
               </span>
               <span
-                class="shrink-0 text-[10.5px] tabular-nums transition-all duration-500 motion-reduce:transition-none"
+                class="shrink-0 text-[11px] tabular-nums transition-all duration-500 motion-reduce:transition-none"
                 :class="levelTextClass(v.percent)"
               >
                 {{ v.percent.toFixed(0) }}%
@@ -305,7 +305,7 @@ onBeforeUnmount(() => stopPolling());
                 :style="{ width: `${v.percent}%` }"
               />
             </div>
-            <div class="mt-0.5 text-[9.5px] text-dp-muted tabular-nums">
+            <div class="mt-0.5 text-[10px] text-dp-muted tabular-nums">
               {{ t("toolbox.tools.monitor.used") }} {{ fmtBytes(v.total - v.available) }}
               / {{ t("toolbox.tools.monitor.total") }} {{ fmtBytes(v.total) }}
             </div>
@@ -315,7 +315,7 @@ onBeforeUnmount(() => stopPolling());
         <!-- 刷新间隔（工具页 / 悬浮条 / 菜单栏共用） -->
         <section class="mb-2 rounded-[10px] border border-dp-card-border bg-dp-card-bg px-2.5 py-[9px]">
           <div class="flex items-center justify-between">
-            <span class="text-[10.5px] font-semibold tracking-[0.03em] text-dp-tertiary">
+            <span class="text-[11px] font-semibold tracking-[0.03em] text-dp-tertiary">
               {{ t("toolbox.tools.monitor.interval") }}
             </span>
             <el-radio-group
@@ -335,7 +335,7 @@ onBeforeUnmount(() => stopPolling());
           <div class="flex items-center justify-between gap-2">
             <div class="flex min-w-0 items-center gap-1.5">
               <el-icon class="shrink-0 text-dp-accent" :size="14"><Monitor /></el-icon>
-              <span class="text-[11.5px] text-dp-secondary">
+              <span class="text-[12px] text-dp-secondary">
                 {{ t("toolbox.tools.monitor.barTitle") }}
               </span>
             </div>
@@ -349,7 +349,7 @@ onBeforeUnmount(() => stopPolling());
             :class="barOpen ? '' : 'pointer-events-none opacity-45'"
           >
             <span
-              class="text-[10.5px] text-dp-secondary"
+              class="text-[11px] text-dp-secondary"
               :title="t('toolbox.tools.monitor.clickThroughHint')"
             >
               {{ t("toolbox.tools.monitor.clickThrough") }}
@@ -369,7 +369,7 @@ onBeforeUnmount(() => stopPolling());
               :key="part"
               class="flex cursor-pointer items-center gap-1.5"
             >
-              <span class="text-[10.5px] text-dp-secondary">
+              <span class="text-[11px] text-dp-secondary">
                 {{ t(`toolbox.tools.monitor.bar${part === "cpu" ? "Cpu" : part === "mem" ? "Mem" : "Net"}`) }}
               </span>
               <el-switch
@@ -385,10 +385,10 @@ onBeforeUnmount(() => stopPolling());
             class="mt-1.5 flex items-center justify-between gap-2"
           >
             <div class="min-w-0">
-              <div class="text-[10.5px] text-dp-secondary">
+              <div class="text-[11px] text-dp-secondary">
                 {{ t("toolbox.tools.monitor.menubarTitle") }}
               </div>
-              <div class="mt-px text-[9.5px] leading-[1.5] text-dp-muted">
+              <div class="mt-px text-[10px] leading-[1.5] text-dp-muted">
                 {{ t("toolbox.tools.monitor.menubarDesc") }}
               </div>
             </div>
@@ -402,7 +402,7 @@ onBeforeUnmount(() => stopPolling());
             v-if="menubarAvailable && config.settings.monitor_menubar_open === true"
             class="mt-1.5 flex items-center justify-between gap-2"
           >
-            <span class="text-[10.5px] text-dp-secondary">
+            <span class="text-[11px] text-dp-secondary">
               {{ t("toolbox.tools.monitor.menubarIcon") }}
             </span>
             <el-switch

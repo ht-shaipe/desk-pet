@@ -1330,6 +1330,7 @@ export default {
     },
   },
   uninstall: {
+    trashUnavailable: "无法读取废纸篓：请在系统设置 → 隐私与安全性 → 完全磁盘访问权限中授权 Desk Pet，卸载残留提示才能工作",
     subtitle: "已移入废纸篓，可一并清除相关数据",
     summary: "发现 {count} 项残留数据 · 约 {size}",
     selectAll: "全选",

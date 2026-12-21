@@ -245,10 +245,10 @@ onBeforeUnmount(() => {
             class="text-[12px] font-semibold leading-[1.2] tabular-nums transition-colors duration-300 motion-reduce:transition-none"
             :class="sample ? valueClass(usage) : 'text-white/40'"
           >
-            <template v-if="sample">{{ Math.round(usage) }}<span class="ml-px text-[8.5px] font-medium text-white/50">%</span></template>
+            <template v-if="sample">{{ Math.round(usage) }}<span class="ml-px text-[10px] font-medium text-white/50">%</span></template>
             <template v-else>--</template>
           </span>
-          <span class="text-[8.5px] leading-[1.2] tracking-[0.08em] text-white/45">CPU</span>
+          <span class="text-[10px] leading-[1.2] tracking-[0.08em] text-white/45">CPU</span>
         </div>
         <div v-if="showMem || showNet" class="h-5 w-px shrink-0 bg-white/10" />
       </template>
@@ -259,20 +259,20 @@ onBeforeUnmount(() => {
             class="text-[12px] font-semibold leading-[1.2] tabular-nums transition-colors duration-300 motion-reduce:transition-none"
             :class="sample ? valueClass(memPercent) : 'text-white/40'"
           >
-            <template v-if="sample">{{ Math.round(memPercent) }}<span class="ml-px text-[8.5px] font-medium text-white/50">%</span></template>
+            <template v-if="sample">{{ Math.round(memPercent) }}<span class="ml-px text-[10px] font-medium text-white/50">%</span></template>
             <template v-else>--</template>
           </span>
-          <span class="text-[8.5px] leading-[1.2] tracking-[0.08em] text-white/45">MEM</span>
+          <span class="text-[10px] leading-[1.2] tracking-[0.08em] text-white/45">MEM</span>
         </div>
         <div v-if="showNet" class="h-5 w-px shrink-0 bg-white/10" />
       </template>
 
       <template v-if="showNet">
         <div data-tauri-drag-region class="flex min-w-[72px] flex-col justify-center gap-px">
-          <span class="text-[9px] leading-[1.3] text-white/85 tabular-nums">
+          <span class="text-[10px] leading-[1.3] text-white/85 tabular-nums">
             <span class="text-[#8ab4f8]">↑</span> {{ fmtRate(sample?.network.upRate ?? 0) }}
           </span>
-          <span class="text-[9px] leading-[1.3] text-white/85 tabular-nums">
+          <span class="text-[10px] leading-[1.3] text-white/85 tabular-nums">
             <span class="text-[#81c995]">↓</span> {{ fmtRate(sample?.network.downRate ?? 0) }}
           </span>
         </div>

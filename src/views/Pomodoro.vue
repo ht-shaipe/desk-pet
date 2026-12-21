@@ -25,8 +25,12 @@ function onMinutesChange(m: PomoMode, v: number | undefined) {
         <button
           v-for="m in modes"
           :key="m"
-          class="border bg-dp-card-bg text-dp-muted text-xs py-[5px] px-3.5 rounded-full cursor-pointer transition-all duration-150 ease-[ease]"
-          :class="store.mode === m ? 'bg-dp-accent border-dp-accent text-white' : 'border-dp-card-border'"
+          class="border text-xs py-[5px] px-3.5 rounded-full cursor-pointer transition-all duration-150 ease-[ease]"
+          :class="
+            store.mode === m
+              ? 'border-[color-mix(in_srgb,var(--dp-accent)_45%,transparent)] bg-dp-tag-soft font-medium text-[var(--dp-accent-text)]'
+              : 'bg-dp-card-bg border-dp-card-border text-dp-muted hover:text-dp-primary'
+          "
           @click="store.setMode(m)"
         >
           {{ t(`pomodoro.mode.${m}`) }}

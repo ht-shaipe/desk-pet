@@ -100,11 +100,11 @@ async function copyAll() {
   <div class="px-2.5 pb-2">
     <!-- 长度 + 数量 -->
     <div class="flex items-center gap-4 mb-1.5">
-      <span class="text-[11.5px] text-dp-muted shrink-0">{{ t("toolbox.tools.password.length") }}</span>
+      <span class="text-[12px] text-dp-muted shrink-0">{{ t("toolbox.tools.password.length") }}</span>
       <el-slider v-model="length" :min="4" :max="64" :show-input="true" :show-input-controls="false" size="small" class="flex-1" />
     </div>
     <div class="flex items-center gap-3 mb-2.5">
-      <span class="text-[11.5px] text-dp-muted shrink-0">{{ t("toolbox.tools.password.count") }}</span>
+      <span class="text-[12px] text-dp-muted shrink-0">{{ t("toolbox.tools.password.count") }}</span>
       <el-input-number v-model="count" :min="1" :max="10" size="small" />
       <span
         class="ml-auto text-[11px] px-1.5 py-0.5 rounded-md"
@@ -147,7 +147,7 @@ async function copyAll() {
       :key="i"
       class="flex items-center gap-2 px-2.5 py-2 mb-1.5 rounded-lg bg-dp-card-bg border border-dp-card-border group"
     >
-      <span class="flex-1 min-w-0 font-mono text-[11.5px] text-dp-primary break-all">{{ pwd }}</span>
+      <span class="flex-1 min-w-0 font-mono text-[12px] text-dp-primary break-all">{{ pwd }}</span>
       <button
         type="button"
         class="shrink-0 text-dp-tertiary cursor-pointer opacity-0 group-hover:opacity-100 transition-all hover:text-dp-accent"

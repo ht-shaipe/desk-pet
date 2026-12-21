@@ -488,7 +488,7 @@ async function deleteRow(row: DocItemInfo) {
             <el-table-column prop="name" :label="t('docs.docName')" min-width="260" show-overflow-tooltip sortable="custom" />
             <el-table-column prop="ext" :label="t('docs.docType')" width="90" sortable="custom">
               <template #default="{ row }">
-                <span class="text-[10.5px] px-1.5 py-0.5 rounded bg-dp-btn-bg text-dp-muted uppercase">
+                <span class="text-[11px] px-1.5 py-0.5 rounded bg-dp-btn-bg text-dp-muted uppercase">
                   {{ row.ext }}
                 </span>
               </template>

@@ -440,11 +440,11 @@ onMounted(async () => {
           />
           <div v-else-if="compressing" class="flex flex-col items-center gap-1.5 py-4">
             <el-icon class="is-loading text-dp-tertiary" :size="20"><Loading /></el-icon>
-            <span class="text-[10.5px] text-dp-tertiary">{{ t("toolbox.tools.imgcompress.compressing") }}</span>
+            <span class="text-[11px] text-dp-tertiary">{{ t("toolbox.tools.imgcompress.compressing") }}</span>
           </div>
           <span
             v-if="resultAnimated && resultUrl"
-            class="absolute top-2 right-2 px-1.5 py-[1px] rounded bg-black/55 text-white text-[9.5px] leading-[1.4]"
+            class="absolute top-2 right-2 px-1.5 py-[1px] rounded bg-black/55 text-white text-[10px] leading-[1.4]"
           >
             {{ t("toolbox.tools.imgcompress.animated") }}
           </span>
@@ -467,7 +467,7 @@ onMounted(async () => {
           <div class="flex justify-center mt-1">
             <span
               v-if="resultKept"
-              class="px-2 py-0.5 rounded-full bg-dp-btn-bg text-dp-tertiary text-[10.5px]"
+              class="px-2 py-0.5 rounded-full bg-dp-btn-bg text-dp-tertiary text-[11px]"
             >
               {{ t("toolbox.tools.imgcompress.keptOriginal") }}
             </span>

@@ -98,7 +98,7 @@ async function copy(value: string) {
   <div class="px-2.5 pb-2">
     <!-- 实时时钟 -->
     <div class="flex items-center gap-3 px-2.5 py-2.5 mb-2.5 rounded-xl bg-dp-card-bg border border-dp-card-border">
-      <span class="font-mono text-[15px] text-dp-primary font-semibold tabular-nums">{{ formatDateTime(now) }}</span>
+      <span class="font-mono text-[16px] text-dp-primary font-semibold tabular-nums">{{ formatDateTime(now) }}</span>
       <button
         type="button"
         class="ml-auto shrink-0 text-dp-tertiary cursor-pointer hover:text-dp-accent transition-colors"
@@ -121,19 +121,19 @@ async function copy(value: string) {
       <div class="px-2.5 py-2 mb-2.5 rounded-lg bg-dp-card-bg border border-dp-card-border">
         <div class="flex items-center gap-2 mb-1.5">
           <span class="w-[72px] shrink-0 text-[10px] text-dp-tertiary uppercase">{{ t("toolbox.tools.timestamp.local") }}</span>
-          <span class="flex-1 font-mono text-[11.5px] text-dp-primary">{{ formatDateTime(tsParsed.date) }}</span>
+          <span class="flex-1 font-mono text-[12px] text-dp-primary">{{ formatDateTime(tsParsed.date) }}</span>
         </div>
         <div class="flex items-center gap-2 mb-1.5">
           <span class="w-[72px] shrink-0 text-[10px] text-dp-tertiary uppercase">UTC</span>
-          <span class="flex-1 font-mono text-[11.5px] text-dp-primary">{{ formatDateTime(new Date(tsParsed.ms + tsParsed.date.getTimezoneOffset() * 60000)) }}</span>
+          <span class="flex-1 font-mono text-[12px] text-dp-primary">{{ formatDateTime(new Date(tsParsed.ms + tsParsed.date.getTimezoneOffset() * 60000)) }}</span>
         </div>
         <div class="flex items-center gap-2 mb-1.5">
           <span class="w-[72px] shrink-0 text-[10px] text-dp-tertiary uppercase">ISO 8601</span>
-          <span class="flex-1 font-mono text-[11.5px] text-dp-primary truncate">{{ tsParsed.date.toISOString() }}</span>
+          <span class="flex-1 font-mono text-[12px] text-dp-primary truncate">{{ tsParsed.date.toISOString() }}</span>
         </div>
         <div class="flex items-center gap-2">
           <span class="w-[72px] shrink-0 text-[10px] text-dp-tertiary uppercase">{{ t("toolbox.tools.timestamp.relative") }}</span>
-          <span class="flex-1 font-mono text-[11.5px] text-dp-primary">{{ relative(tsParsed.ms) }}</span>
+          <span class="flex-1 font-mono text-[12px] text-dp-primary">{{ relative(tsParsed.ms) }}</span>
         </div>
       </div>
     </template>
@@ -153,7 +153,7 @@ async function copy(value: string) {
       <div class="px-2.5 py-2 mb-2.5 rounded-lg bg-dp-card-bg border border-dp-card-border">
         <div class="flex items-center gap-2 mb-1.5">
           <span class="w-[72px] shrink-0 text-[10px] text-dp-tertiary uppercase">{{ t("toolbox.tools.timestamp.sec") }}</span>
-          <span class="flex-1 font-mono text-[11.5px] text-dp-primary">{{ Math.floor(dateParsed.ms / 1000) }}</span>
+          <span class="flex-1 font-mono text-[12px] text-dp-primary">{{ Math.floor(dateParsed.ms / 1000) }}</span>
           <button
             type="button"
             class="shrink-0 text-dp-tertiary cursor-pointer hover:text-dp-accent transition-colors"
@@ -165,7 +165,7 @@ async function copy(value: string) {
         </div>
         <div class="flex items-center gap-2">
           <span class="w-[72px] shrink-0 text-[10px] text-dp-tertiary uppercase">{{ t("toolbox.tools.timestamp.ms") }}</span>
-          <span class="flex-1 font-mono text-[11.5px] text-dp-primary">{{ dateParsed.ms }}</span>
+          <span class="flex-1 font-mono text-[12px] text-dp-primary">{{ dateParsed.ms }}</span>
           <button
             type="button"
             class="shrink-0 text-dp-tertiary cursor-pointer hover:text-dp-accent transition-colors"

@@ -8,8 +8,6 @@ import {
   Delete,
   Download,
   Edit,
-  Key,
-  Link,
   Plus,
   Star,
   StarFilled,
@@ -88,6 +86,11 @@ const filtered = computed(() => {
     );
   });
 });
+
+/** 列表渲染数据：每个条目只解析一次 extra、生成一次 chips。 */
+const richEntries = computed(() =>
+  filtered.value.map((entry) => ({ entry, chips: chipsOf(entry) })),
+);
 
 async function refresh() {
   loading.value = true;
@@ -475,14 +478,14 @@ onMounted(() => {
         size="small"
         clearable
         :placeholder="t('passwords.searchPh')"
-        class="min-w-0 [&_.el-input\_\_inner]:text-[11.5px]"
+        class="min-w-0 [&_.el-input\_\_inner]:text-[12px]"
       />
       <el-select
         v-model="kindFilter"
         size="small"
         clearable
         :placeholder="t('passwords.allKinds')"
-        class="shrink-0 w-[80px] [&_.el-input\_\_inner]:text-[11.5px]"
+        class="shrink-0 w-[80px] [&_.el-input\_\_inner]:text-[12px]"
         :teleported="false"
       >
         <el-option v-for="k in PASSWORD_KINDS" :key="k.key" :label="t(k.labelKey)" :value="k.key" />
@@ -492,7 +495,7 @@ onMounted(() => {
         size="small"
         clearable
         :placeholder="t('passwords.allCats')"
-        class="shrink-0 w-[92px] [&_.el-input\_\_inner]:text-[11.5px]"
+        class="shrink-0 w-[92px] [&_.el-input\_\_inner]:text-[12px]"
         :teleported="false"
       >
         <el-option v-for="c in categoryOptions" :key="c" :label="c" :value="c" />
@@ -534,73 +537,81 @@ onMounted(() => {
         :image-size="60"
       />
       <div
-        v-for="entry in filtered"
-        :key="entry.id"
-        class="pwd-card relative bg-dp-card-bg border border-dp-card-border rounded-[10px] px-2.5 py-2 mb-1.5 cursor-pointer transition-[border-color,box-shadow] duration-150 ease-[ease] hover:border-dp-card-hover-border hover:shadow-dp-card-hover"
-        @click="openEdit(entry)"
+        v-for="item in richEntries"
+        :key="item.entry.id"
+        class="group relative mb-1.5 cursor-pointer rounded-[10px] border border-dp-card-border bg-dp-card-bg px-2.5 py-2 transition-[border-color,box-shadow] duration-150 ease-[ease] hover:border-dp-card-hover-border hover:shadow-dp-card-hover focus-visible:border-dp-card-hover-border"
+        tabindex="0"
+        @click="openEdit(item.entry)"
+        @keydown.enter.prevent="openEdit(item.entry)"
       >
-        <div class="flex items-center gap-1.5 min-w-0">
-          <el-icon
-            :size="13"
-            class="shrink-0 cursor-pointer"
-            :class="entry.favorite ? 'text-[#f5c518]' : 'text-dp-tertiary hover:text-[#f5c518]'"
-            :title="entry.favorite ? t('passwords.unfavorite') : t('passwords.favorite')"
-            @click.stop="onToggleFavorite(entry)"
+        <div class="flex min-w-0 items-center gap-2">
+          <span
+            class="relative inline-flex size-7 shrink-0 items-center justify-center rounded-[8px] bg-dp-tag-soft text-dp-accent"
           >
-            <StarFilled v-if="entry.favorite" />
-            <Star v-else />
-          </el-icon>
-          <el-icon :size="13" class="shrink-0 text-dp-tertiary">
-            <component :is="pwdKindOf(entry.kind).icon" />
-          </el-icon>
-          <span class="flex-1 min-w-0 truncate text-[12.5px] font-medium text-dp-primary" :title="entry.title">
-            {{ entry.title || entry.username }}
+            <el-icon :size="14"><component :is="pwdKindOf(item.entry.kind).icon" /></el-icon>
+            <el-icon
+              v-if="item.entry.favorite"
+              :size="9"
+              class="absolute -right-0.5 -top-0.5 text-[#f5c518]"
+            >
+              <StarFilled />
+            </el-icon>
           </span>
           <span
-            v-if="entry.category"
-            class="shrink-0 inline-flex items-center gap-[3px] px-[5px] py-0.5 rounded-[4px] bg-dp-tag-soft text-[9.5px] leading-none text-dp-tertiary min-w-0 max-w-[88px]"
-            :title="entry.category"
+            class="min-w-0 flex-1 truncate text-[13px] font-medium text-dp-primary"
+            :title="item.entry.title || item.entry.username"
           >
-            <el-icon :size="9" class="shrink-0"><Key /></el-icon><span class="truncate">{{ entry.category }}</span>
+            {{ item.entry.title || item.entry.username }}
           </span>
-          <span class="shrink-0 text-[10px] text-dp-tertiary">{{ formatTime(entry.update_time) }}</span>
+          <span
+            v-if="item.entry.category"
+            class="max-w-[88px] shrink-0 truncate rounded-[4px] bg-dp-tag-soft px-1.5 py-0.5 text-[10px] leading-none text-dp-tertiary"
+            :title="item.entry.category"
+          >
+            {{ item.entry.category }}
+          </span>
+          <span class="shrink-0 text-[10px] tabular-nums text-dp-tertiary">
+            {{ formatTime(item.entry.update_time) }}
+          </span>
         </div>
-        <div class="flex items-center gap-1.5 mt-1 text-[11px] text-dp-secondary min-w-0">
-          <template v-for="chip in chipsOf(entry)" :key="chip.key">
-            <a
-              v-if="chip.isUrl"
-              class="inline-flex items-center gap-1 min-w-0 truncate text-dp-tertiary no-underline"
-              :title="chip.text"
-              @click.stop
-            >
-              <el-icon :size="10" class="shrink-0"><Link /></el-icon>
-              <span class="truncate">{{ chip.text.replace(/^https?:\/\//, "") }}</span>
-            </a>
+
+        <div class="mt-1 flex min-w-0 items-center gap-1 pl-9 text-[11px] text-dp-tertiary">
+          <template v-for="(chip, i) in item.chips.slice(0, 3)" :key="chip.key">
+            <span v-if="i > 0" class="shrink-0 text-dp-divider" aria-hidden="true">·</span>
             <span
-              v-else-if="chip.secret"
-              class="inline-flex items-center gap-1 min-w-0 shrink-0 rounded-[4px] text-dp-tertiary transition-colors duration-150 ease-[ease] hover:text-dp-accent"
-              :title="t('passwords.copySecretAuto')"
-              @click.stop="onCopySecretChip(chip)"
+              class="min-w-0 truncate transition-colors duration-150 ease-[ease] hover:text-dp-accent"
+              :title="chip.secret ? t('passwords.copySecretAuto') : chip.text"
+              @click.stop="chip.secret ? onCopySecretChip(chip) : onCopyChip(chip)"
             >
-              <el-icon :size="10" class="shrink-0"><Key /></el-icon>
-              <span>{{ chip.text }}</span>
-            </span>
-            <span
-              v-else
-              class="inline-flex items-center gap-1 min-w-0 truncate rounded-[4px] transition-colors duration-150 ease-[ease] hover:text-dp-accent"
-              :title="chip.text"
-              @click.stop="onCopyChip(chip)"
-            >
-              <el-icon :size="10" class="shrink-0"><CopyDocument /></el-icon>
-              <span class="truncate">{{ chip.text }}</span>
+              {{ chip.isUrl ? chip.text.replace(/^https?:\/\//, "") : chip.text }}
             </span>
           </template>
-          <span v-if="entry.notes" class="flex-1 min-w-0 truncate text-dp-tertiary" :title="entry.notes">
-            {{ entry.notes }}
+          <span
+            v-if="item.chips.length > 3"
+            class="shrink-0"
+            :title="item.chips.slice(3).map((chip) => chip.text).join(' · ')"
+          >
+            +{{ item.chips.length - 3 }}
           </span>
-          <span class="ml-auto shrink-0 inline-flex items-center gap-0.5">
+          <span v-if="item.entry.notes" class="min-w-0 flex-1 truncate" :title="item.entry.notes">
+            {{ item.entry.notes }}
+          </span>
+          <span
+            class="ml-auto inline-flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity duration-150 ease-[ease] group-hover:opacity-100 group-focus-within:opacity-100"
+          >
+            <span
+              class="inline-flex cursor-pointer items-center rounded-[5px] p-[3px] transition-colors duration-150 ease-[ease] hover:bg-dp-tag-soft"
+              :class="item.entry.favorite ? 'text-[#f5c518]' : 'text-dp-muted hover:text-[#f5c518]'"
+              :title="item.entry.favorite ? t('passwords.unfavorite') : t('passwords.favorite')"
+              @click.stop="onToggleFavorite(item.entry)"
+            >
+              <el-icon :size="12">
+                <StarFilled v-if="item.entry.favorite" />
+                <Star v-else />
+              </el-icon>
+            </span>
             <el-tooltip
-              :content="t(pwdKindOf(entry.kind).copyLabelKey)"
+              :content="t(pwdKindOf(item.entry.kind).copyLabelKey)"
               placement="bottom"
               :show-after="300"
               :teleported="false"
@@ -608,30 +619,30 @@ onMounted(() => {
               popper-class="dp-tip"
             >
               <span
-                class="inline-flex items-center p-[3px] rounded-[5px] text-dp-muted transition-colors duration-150 ease-[ease] hover:text-dp-accent hover:bg-dp-tag-soft"
-                @click.stop="onCopyPrimary(entry)"
+                class="inline-flex cursor-pointer items-center rounded-[5px] p-[3px] text-dp-muted transition-colors duration-150 ease-[ease] hover:bg-dp-tag-soft hover:text-dp-accent"
+                @click.stop="onCopyPrimary(item.entry)"
               >
                 <el-icon :size="12"><CopyDocument /></el-icon>
               </span>
             </el-tooltip>
             <span
-              class="inline-flex items-center p-[3px] rounded-[5px] text-dp-muted transition-colors duration-150 ease-[ease] hover:text-dp-accent hover:bg-dp-tag-soft"
+              class="inline-flex cursor-pointer items-center rounded-[5px] p-[3px] text-dp-muted transition-colors duration-150 ease-[ease] hover:bg-dp-tag-soft hover:text-dp-accent"
               :title="t('passwords.edit')"
-              @click.stop="openEdit(entry)"
+              @click.stop="openEdit(item.entry)"
             >
               <el-icon :size="12"><Edit /></el-icon>
             </span>
             <span
-              class="inline-flex items-center p-[3px] rounded-[5px] text-dp-muted transition-colors duration-150 ease-[ease] hover:text-[#f56c6c] hover:bg-dp-danger-soft"
+              class="inline-flex cursor-pointer items-center rounded-[5px] p-[3px] text-dp-muted transition-colors duration-150 ease-[ease] hover:bg-dp-danger-soft hover:text-[var(--el-color-danger)]"
               :title="t('common.delete')"
-              @click.stop="onDelete(entry)"
+              @click.stop="onDelete(item.entry)"
             >
               <el-icon :size="12"><Delete /></el-icon>
             </span>
           </span>
         </div>
       </div>
-      <div v-if="entries.length > 0" class="px-1 py-2 text-[9.5px] leading-[1.5] text-dp-tertiary select-none">
+      <div v-if="entries.length > 0" class="px-1 py-2 text-[10px] leading-[1.5] text-dp-tertiary select-none">
         {{ t("passwords.securityNote") }}
       </div>
     </el-scrollbar>
@@ -650,7 +661,7 @@ onMounted(() => {
           >
             <el-icon :size="13"><component :is="editingKind.icon" /></el-icon>
           </span>
-          <span class="truncate text-[12.5px] font-semibold text-dp-secondary">
+          <span class="truncate text-[13px] font-semibold text-dp-secondary">
             {{ editAdding ? t("passwords.addTitle") : t("passwords.editTitle") }}
           </span>
         </div>
@@ -673,7 +684,7 @@ onMounted(() => {
                 v-for="k in PASSWORD_KINDS"
                 :key="k.key"
                 type="button"
-                class="flex h-[26px] cursor-pointer items-center gap-1.5 rounded-[7px] border px-1.5 text-[10.5px] leading-none transition-[background,border-color,color] duration-150"
+                class="flex h-[26px] cursor-pointer items-center gap-1.5 rounded-[7px] border px-1.5 text-[11px] leading-none transition-[background,border-color,color] duration-150"
                 :class="
                   editing.kind === k.key
                     ? 'border-[color-mix(in_srgb,var(--dp-accent)_55%,transparent)] bg-dp-tag-soft text-dp-accent'
@@ -690,7 +701,7 @@ onMounted(() => {
             <el-input
               v-model="editing.title"
               :placeholder="t('passwords.fieldTitlePh')"
-              class="[&_.el-input\_\_inner]:text-[12.5px] [&_.el-input\_\_inner]:font-medium"
+              class="[&_.el-input\_\_inner]:text-[13px] [&_.el-input\_\_inner]:font-medium"
             />
           </el-form-item>
           <el-form-item :label="t('passwords.fieldCategory')">
@@ -735,17 +746,22 @@ onMounted(() => {
               >
                 <el-option v-for="o in f.options ?? []" :key="o" :value="o" :label="o" />
               </el-select>
-              <div v-else-if="f.secret" class="flex w-full items-center gap-1">
-                <el-input
-                  :model-value="fieldValue(f)"
-                  type="password"
-                  show-password
-                  autocomplete="new-password"
-                  class="min-w-0 flex-1"
-                  @update:model-value="(v: string) => setFieldValue(f, v)"
-                />
-                <PasswordGenerator v-if="f.generator" @use="(pw: string) => setFieldValue(f, pw)" />
-              </div>
+              <el-input
+                v-else-if="f.secret"
+                :model-value="fieldValue(f)"
+                type="password"
+                show-password
+                autocomplete="new-password"
+                :placeholder="
+                  f.key === 'password' && !editAdding ? t('passwords.fieldPasswordPh') : undefined
+                "
+                @update:model-value="(v: string) => setFieldValue(f, v)"
+              >
+                <!-- 生成器收进输入框尾部，不再单独占一列 -->
+                <template v-if="f.generator" #suffix>
+                  <PasswordGenerator @use="(pw: string) => setFieldValue(f, pw)" />
+                </template>
+              </el-input>
               <el-input
                 v-else
                 :model-value="fieldValue(f)"

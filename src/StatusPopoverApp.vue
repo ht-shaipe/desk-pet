@@ -571,7 +571,7 @@ onBeforeUnmount(() => {
         <button
           v-for="tab in tabs"
           :key="tab.id"
-          class="relative flex h-full cursor-pointer items-center border-0 bg-transparent p-0 text-[13.5px] transition-colors duration-150 motion-reduce:transition-none"
+          class="relative flex h-full cursor-pointer items-center border-0 bg-transparent p-0 text-[14px] transition-colors duration-150 motion-reduce:transition-none"
           :class="activeTab === tab.id ? 'font-semibold text-dp-primary' : 'text-dp-muted hover:text-dp-secondary'"
           @click="activeTab = tab.id"
         >
@@ -613,8 +613,8 @@ onBeforeUnmount(() => {
             </g>
           </svg>
           <div class="min-w-0">
-            <div class="text-[19px] leading-[1.25] font-bold">{{ heroTitle }}</div>
-            <div class="mt-1 text-[12.5px] text-dp-muted">{{ heroDesc }}</div>
+            <div class="text-[20px] leading-[1.25] font-bold">{{ heroTitle }}</div>
+            <div class="mt-1 text-[13px] text-dp-muted">{{ heroDesc }}</div>
           </div>
         </section>
 
@@ -673,13 +673,13 @@ onBeforeUnmount(() => {
             <!-- 非应用进程（无 .app 包）无法安全结束：始终只显示内存 -->
             <span
               v-if="!app.bundle"
-              class="text-[12.5px] font-semibold tabular-nums text-dp-primary"
+              class="text-[13px] font-semibold tabular-nums text-dp-primary"
               >{{ fmtMem(app.memory) }}</span
             >
             <!-- 应用行悬停：内存数值切换为「关闭 + ⓘ」，与设计稿一致 -->
             <template v-else>
               <span
-                class="text-[12.5px] font-semibold tabular-nums text-dp-primary group-hover:hidden"
+                class="text-[13px] font-semibold tabular-nums text-dp-primary group-hover:hidden"
                 >{{ fmtMem(app.memory) }}</span
               >
               <span class="hidden items-center gap-1 group-hover:flex">
@@ -695,7 +695,7 @@ onBeforeUnmount(() => {
                   placement="bottom"
                   :offset="7"
                   :show-after="120"
-                  popper-class="!rounded-[7px] !border-none !bg-[#141416] !px-3 !py-2 !text-[12.5px] !font-medium !leading-[1.5] !text-[#f5f7fa] [&_.el-popper\_\_arrow:before]:!border-[#141416] [&_.el-popper\_\_arrow:before]:!bg-[#141416]"
+                  popper-class="!rounded-[7px] !border-none !bg-[#141416] !px-3 !py-2 !text-[13px] !font-medium !leading-[1.5] !text-[#f5f7fa] [&_.el-popper\_\_arrow:before]:!border-[#141416] [&_.el-popper\_\_arrow:before]:!bg-[#141416]"
                 >
                   <template #content>{{ t("statusPop.quitWarn") }}</template>
                   <!-- EP 无描边版 Info 图标：内联 SVG 描边圆 + i，与设计稿一致 -->
@@ -725,15 +725,15 @@ onBeforeUnmount(() => {
         <!-- 顶部指标：温度 / 风扇 / 磁盘占用 -->
         <section class="grid shrink-0 grid-cols-3 px-3 pt-4 pb-3.5">
           <div class="text-center">
-            <div class="text-[22px] leading-none font-bold">{{ tempText }}</div>
+            <div class="text-[24px] leading-none font-bold">{{ tempText }}</div>
             <div class="mt-1.5 text-[12px] text-dp-muted">{{ t("statusPop.system.cpuTemp") }}</div>
           </div>
           <div class="text-center">
-            <div class="text-[22px] leading-none font-bold">{{ fanText }}</div>
+            <div class="text-[24px] leading-none font-bold">{{ fanText }}</div>
             <div class="mt-1.5 text-[12px] text-dp-muted">{{ t("statusPop.system.fanSpeed") }}</div>
           </div>
           <div class="text-center">
-            <div class="text-[22px] leading-none font-bold">{{ diskPercentText }}</div>
+            <div class="text-[24px] leading-none font-bold">{{ diskPercentText }}</div>
             <div class="mt-1.5 text-[12px] text-dp-muted">{{ t("statusPop.system.diskUsage") }}</div>
           </div>
         </section>
@@ -834,7 +834,7 @@ onBeforeUnmount(() => {
                 <component :is="item.icon" />
               </el-icon>
               <div class="min-w-0 flex-1">
-                <div class="truncate text-[12.5px] leading-[1.2] text-dp-primary">{{ item.label }}</div>
+                <div class="truncate text-[13px] leading-[1.2] text-dp-primary">{{ item.label }}</div>
                 <div
                   class="mt-0.5 text-[11px] leading-[1.2]"
                   :class="toggles[item.key] ? 'text-[#34d399]' : 'text-[#f5a623]'"
@@ -890,7 +890,7 @@ onBeforeUnmount(() => {
         <template v-for="(item, i) in menuItems" :key="item.key">
           <div v-if="i > 0" class="mx-3 h-px bg-dp-divider" />
           <button
-            class="flex w-full cursor-pointer items-center border-0 bg-transparent px-4 py-2.5 text-left text-[13.5px] leading-[1.4] text-dp-primary transition-colors duration-150 hover:bg-dp-hover-bg motion-reduce:transition-none"
+            class="flex w-full cursor-pointer items-center border-0 bg-transparent px-4 py-2.5 text-left text-[14px] leading-[1.4] text-dp-primary transition-colors duration-150 hover:bg-dp-hover-bg motion-reduce:transition-none"
             @click="onMenuAction(item.key)"
           >
             {{ item.label }}

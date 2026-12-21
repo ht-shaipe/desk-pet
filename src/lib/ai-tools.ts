@@ -479,7 +479,7 @@ async function execMcpTool(
   const argsSummary = JSON.stringify(args, null, 2);
   try {
     await ElMessageBox.confirm(
-      h("div", { class: "text-[12.5px] leading-[1.6]" }, [
+      h("div", { class: "text-[13px] leading-[1.6]" }, [
         h("div", null, t("chat.mcpConfirmDesc", { tool: toolName })),
         h(
           "pre",

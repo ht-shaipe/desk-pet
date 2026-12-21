@@ -60,6 +60,8 @@
   --dp-glass-blur: 24px;
   /* 强调色实底上的文字色（默认强调色为浅蓝 → 深墨）；自定义强调色由 lib/theme.ts 重新计算 */
   --dp-on-accent: #0b1220;
+  /* 实底主按钮底色：比强调色深一档，保证白字 ≥4.5:1，同时保留品牌色相 */
+  --dp-accent-button: var(--dp-accent-deep);
 
   /* Element Plus 全局变量接管：表单控件统一到主题体系，消除默认灰 */
   --el-bg-color: var(--dp-card-bg);
@@ -121,7 +123,7 @@ html.dark {
   --dp-text-primary: #f7f9fc;
   --dp-text-secondary: #e8ecf4;
   --dp-text-muted: #bcc4d4;
-  --dp-text-tertiary: #939db4;
+  --dp-text-tertiary: #9aa4ba;
   --dp-accent: #38a1ff;
   --dp-accent-deep: #2b86ea;
   --dp-tag-soft: rgba(92, 180, 255, 0.18);
@@ -130,6 +132,7 @@ html.dark {
   --dp-note-input-bg: rgba(0, 0, 0, 0.2);
   --dp-dot-border: rgba(255, 255, 255, 0.24);
   --dp-glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --dp-accent-button: color-mix(in srgb, var(--dp-accent) 70%, #000000);
 
   --el-bg-color: var(--dp-card-bg);
   --el-bg-color-overlay: #33353c;
@@ -173,6 +176,13 @@ html.dark {
   }
 }
 
+
+/* 原生按钮 reset：未显式设置背景时不再露出系统灰底（EP 按钮由 class 自带背景，不受影响） */
+button {
+  background: transparent;
+  font: inherit;
+  color: inherit;
+}
 
 html,
 body,
@@ -283,9 +293,47 @@ body {
   transform: scale(0.98);
 }
 
-/* 实底主按钮的文字色跟随强调色亮度，保证对比度（text / plain / link 按钮不在强调底上，不受影响） */
+/* 实底主按钮：底色取深一档的强调色，白字对比度 ≥4.5:1（text / plain / link 按钮不受影响） */
 .el-button--primary:not(.is-text):not(.is-plain):not(.is-link) {
-  --el-button-text-color: var(--dp-on-accent, #ffffff);
+  --el-button-text-color: #ffffff;
+  --el-button-bg-color: var(--dp-accent-button);
+  --el-button-border-color: var(--dp-accent-button);
+  --el-button-hover-bg-color: color-mix(in srgb, var(--dp-accent-button) 88%, #ffffff);
+  --el-button-hover-border-color: color-mix(in srgb, var(--dp-accent-button) 88%, #ffffff);
+  --el-button-active-bg-color: color-mix(in srgb, var(--dp-accent-button) 88%, #000000);
+  --el-button-active-border-color: color-mix(in srgb, var(--dp-accent-button) 88%, #000000);
+}
+
+/* ---------- 亮色可读性：强调色 / 危险色作为文字或实底时 ---------- */
+
+:root {
+  /* 强调色作为文字：亮色下深一档，暗色保持原强调色 */
+  --dp-accent-text: var(--dp-accent-deep);
+  --dp-danger-text: color-mix(in srgb, var(--el-color-danger) 70%, #000000);
+}
+
+html.dark {
+  --dp-accent-text: color-mix(in srgb, var(--dp-accent) 80%, #ffffff);
+  --dp-danger-text: var(--el-color-danger-dark-2);
+}
+
+/* 文字型主按钮 / 激活标签页：强调色文字用可读的深一档颜色 */
+.el-button.is-text.el-button--primary,
+.el-button.is-link.el-button--primary,
+.el-tabs__item.is-active {
+  color: var(--dp-accent-text);
+}
+
+/* 文字型 / 平面危险按钮：危险色文字加深 */
+.el-button.is-text.el-button--danger,
+.el-button.is-plain.el-button--danger {
+  color: var(--dp-danger-text);
+}
+
+/* 实底强调色上的单选按钮文字：与主按钮一致按亮度取深墨或白
+   （EP 在组件上定义了 --el-radio-button-checked-text-color，:root 覆盖不到） */
+.el-radio-button.is-active .el-radio-button__original-radio:not(:disabled) + .el-radio-button__inner {
+  color: var(--dp-on-accent, #ffffff);
 }
 
 .el-button:focus-visible,

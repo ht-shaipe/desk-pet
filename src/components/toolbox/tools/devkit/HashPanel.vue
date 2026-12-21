@@ -91,11 +91,11 @@ async function copyHash(value: string) {
       @click="chooseFile()"
     >
       <el-icon :size="24" class="text-dp-tertiary"><FolderOpened /></el-icon>
-      <span class="text-[11.5px] text-dp-muted">{{ t("toolbox.tools.hash.choose") }}</span>
+      <span class="text-[12px] text-dp-muted">{{ t("toolbox.tools.hash.choose") }}</span>
     </div>
 
     <template v-if="hashing">
-      <div class="py-6 text-center text-[11.5px] text-dp-tertiary">
+      <div class="py-6 text-center text-[12px] text-dp-tertiary">
         {{ t("toolbox.tools.hash.calculating") }}
       </div>
     </template>
@@ -103,7 +103,7 @@ async function copyHash(value: string) {
     <template v-else-if="hashes">
       <div class="flex items-baseline gap-2 mb-2.5">
         <span class="text-[12px] text-dp-primary font-medium truncate">{{ fileName }}</span>
-        <span class="text-[10.5px] text-dp-tertiary shrink-0">{{ humanSize(hashes.size) }}</span>
+        <span class="text-[11px] text-dp-tertiary shrink-0">{{ humanSize(hashes.size) }}</span>
       </div>
 
       <div

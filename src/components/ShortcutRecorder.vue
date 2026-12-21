@@ -107,7 +107,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown, true));
 <template>
   <button
     type="button"
-    class="inline-flex items-center justify-center gap-1 min-w-[92px] h-[26px] px-2.5 rounded-md border text-[11.5px] leading-none cursor-pointer transition-colors duration-150 ease-[ease]"
+    class="inline-flex items-center justify-center gap-1 min-w-[92px] h-[26px] px-2.5 rounded-md border text-[12px] leading-none cursor-pointer transition-colors duration-150 ease-[ease]"
     :class="recording
       ? 'border-dp-accent bg-dp-tag-soft text-dp-accent animate-pulse'
       : modelValue

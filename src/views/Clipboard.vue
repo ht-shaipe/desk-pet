@@ -554,26 +554,27 @@ const lastSyncText = computed(() => {
       <button
         v-for="opt in typeOptions"
         :key="opt.value"
-        class="text-[11px] leading-none py-[3px] px-2 rounded-full border transition-colors duration-150 ease-[ease] cursor-pointer"
+        class="focus-ring cursor-pointer rounded-full border px-2 py-[3px] text-[11px] leading-none transition-dp active:scale-[0.96]"
         :class="type === opt.value
-          ? 'bg-dp-accent border-dp-accent text-white'
-          : 'border-dp-divider text-dp-secondary hover:text-dp-primary hover:bg-dp-hover-bg'"
+          ? 'border-[color-mix(in_srgb,var(--dp-accent)_45%,transparent)] bg-dp-tag-soft font-medium text-[var(--dp-accent-text)]'
+          : 'border-dp-divider bg-transparent text-dp-secondary hover:border-dp-card-hover-border hover:bg-dp-hover-bg hover:text-dp-primary'"
+        :aria-pressed="type === opt.value"
         @click="type = opt.value"
       >
         {{ opt.label }}
       </button>
-      <span class="ml-auto text-[10.5px] text-dp-tertiary">{{ t("clipboard.count", { n: filtered.length }) }}</span>
+      <span class="ml-auto text-[11px] text-dp-tertiary">{{ t("clipboard.count", { n: filtered.length }) }}</span>
     </div>
     <!-- 剪贴板感知推荐：按最新条目内容推荐可执行工具（ZTools 式上下文推荐） -->
     <div
       v-if="suggestions.length > 0"
       class="flex items-center gap-1.5 mb-1.5 px-2 py-1.5 rounded-[10px] bg-dp-card-bg border border-dp-card-border shrink-0"
     >
-      <span class="text-[10.5px] text-dp-tertiary shrink-0">{{ t("clipboard.suggestTitle") }}</span>
+      <span class="text-[11px] text-dp-tertiary shrink-0">{{ t("clipboard.suggestTitle") }}</span>
       <button
         v-for="s in suggestions"
         :key="s.tool + s.kind"
-        class="inline-flex items-center gap-1 px-2 py-[3px] rounded-full text-[11px] leading-none text-dp-accent bg-dp-tag-soft hover:bg-dp-hover-bg cursor-pointer transition-colors duration-150 ease-[ease]"
+        class="inline-flex cursor-pointer items-center gap-1 rounded-full bg-dp-tag-soft px-2 py-[3px] text-[11px] leading-none text-[var(--dp-accent-text)] transition-dp hover:bg-dp-hover-bg active:scale-[0.96]"
         @click="onSuggest(s)"
       >
         <el-icon :size="11"><component :is="s.icon" /></el-icon>
@@ -701,7 +702,7 @@ const lastSyncText = computed(() => {
             <el-button size="small" :loading="pushing" @click="onPush">{{ t("clipboard.push") }}</el-button>
             <el-button size="small" :loading="pulling" @click="onPull">{{ t("clipboard.pull") }}</el-button>
           </div>
-          <div class="text-[10.5px] text-dp-tertiary leading-[1.6]">
+          <div class="text-[11px] text-dp-tertiary leading-[1.6]">
             <div>{{ t("clipboard.localStats", { n: store.entries.length }) }}</div>
             <div>{{ t("clipboard.lastSync", { time: lastSyncText }) }}</div>
           </div>

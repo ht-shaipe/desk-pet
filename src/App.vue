@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { nextTick, onMounted, onUnmounted, watch } from "vue";
+import { useI18n } from "vue-i18n";
+import { ElMessage } from "element-plus";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { listen } from "@tauri-apps/api/event";
 import type { UnlistenFn } from "@tauri-apps/api/event";
@@ -27,11 +29,13 @@ import { channelStart } from "@/api/channel";
 
 const ui = useUiStore();
 const config = useConfigStore();
+const { t } = useI18n();
 const win = getCurrentWindow();
 
 let unlistenMoved: UnlistenFn | undefined;
 let unlistenResized: UnlistenFn | undefined;
 let unlistenOpenView: UnlistenFn | undefined;
+let unlistenTrashUnavailable: UnlistenFn | undefined;
 /** 配置 init 完结后才允许 sprite watcher 驱动窗口几何（防与 initWindowPosition 竞态）。 */
 let petGeomReady = false;
 
@@ -68,6 +72,14 @@ onMounted(() => {
   })
     .then((unlisten) => {
       unlistenOpenView = unlisten;
+    })
+    .catch(() => undefined);
+  // 废纸篓不可读（缺少完全磁盘访问权限）：卸载残留提示无法工作，提示一次
+  void listen("uninstall://trash-unavailable", () => {
+    ElMessage.warning({ message: t("uninstall.trashUnavailable"), duration: 6000 });
+  })
+    .then((unlisten) => {
+      unlistenTrashUnavailable = unlisten;
     })
     .catch(() => undefined);
   // 云同步开启时启动静默自动拉取：必须等 config.init() 载入开关/token 后再触发
@@ -162,6 +174,7 @@ onUnmounted(() => {
   unlistenMoved?.();
   unlistenResized?.();
   unlistenOpenView?.();
+  unlistenTrashUnavailable?.();
 });
 
 watch(

@@ -481,7 +481,7 @@ async function togglePin(item: HttpSavedItem) {
         resize="none"
         :rows="9"
         :placeholder="t('toolbox.tools.http.curlPh')"
-        class="[&_.el-textarea\_\_inner]:text-[11.5px] [&_.el-textarea\_\_inner]:font-mono [&_.el-textarea\_\_inner]:select-text"
+        class="[&_.el-textarea\_\_inner]:text-[12px] [&_.el-textarea\_\_inner]:font-mono [&_.el-textarea\_\_inner]:select-text"
       />
       <template #footer>
         <el-button size="small" @click="curlDlg = false">{{ t("common.cancel") }}</el-button>

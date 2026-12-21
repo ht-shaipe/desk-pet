@@ -593,13 +593,13 @@ onUnmounted(() => {
         <input
           ref="inputRef"
           v-model="query"
-          class="flex-1 min-w-0 bg-transparent border-none outline-none text-[15px] text-dp-primary placeholder:text-dp-tertiary"
+          class="flex-1 min-w-0 bg-transparent border-none outline-none text-[16px] text-dp-primary placeholder:text-dp-tertiary"
           :placeholder="t('quicksearch.placeholder')"
           @keydown="onInputKeydown"
         />
         <button
           type="button"
-          class="shrink-0 text-[10.5px] text-dp-tertiary border border-dp-divider rounded px-1.5 py-0.5 cursor-pointer hover:text-dp-secondary hover:border-dp-card-border hover:bg-dp-hover-bg transition-colors"
+          class="shrink-0 text-[11px] text-dp-tertiary border border-dp-divider rounded px-1.5 py-0.5 cursor-pointer hover:text-dp-secondary hover:border-dp-card-border hover:bg-dp-hover-bg transition-colors"
           :title="t('quicksearch.close')"
           @click="hide()"
         >Esc</button>
@@ -628,7 +628,7 @@ onUnmounted(() => {
                 class="leading-[1.4] text-dp-primary truncate"
                 :class="row.kind === 'answer' ? 'text-[16px] font-semibold' : 'text-[13px]'"
               >{{ row.title }}</span>
-              <span class="text-[10.5px] leading-[1.4] text-dp-tertiary truncate">{{ row.subtitle }}</span>
+              <span class="text-[11px] leading-[1.4] text-dp-tertiary truncate">{{ row.subtitle }}</span>
             </span>
             <span class="shrink-0 text-[10px] leading-none px-1.5 py-1 rounded-md bg-dp-tag-soft text-dp-tertiary">
               {{ KIND_LABELS[row.kind](row) }}
@@ -639,7 +639,7 @@ onUnmounted(() => {
             class="flex flex-col items-center gap-2 py-10 text-dp-tertiary"
           >
             <el-icon :size="26"><Search /></el-icon>
-            <span class="text-[11.5px]">{{ t("quicksearch.empty") }}</span>
+            <span class="text-[12px]">{{ t("quicksearch.empty") }}</span>
           </div>
         </div>
       </el-scrollbar>

@@ -178,7 +178,7 @@ onMounted(() => void refresh());
         <!-- 整体空态：有数据前只显示提示卡片 -->
         <section
           v-if="loaded && points.length === 0"
-          class="rounded-[10px] border border-dp-card-border bg-dp-card-bg px-2.5 py-6 text-center text-[10.5px] text-dp-muted"
+          class="rounded-[10px] border border-dp-card-border bg-dp-card-bg px-2.5 py-6 text-center text-[11px] text-dp-muted"
         >
           {{ t("toolbox.tools.history.empty") }}
         </section>
@@ -187,7 +187,7 @@ onMounted(() => void refresh());
           <!-- CPU 使用率 -->
           <section class="mb-2 rounded-[10px] border border-dp-card-border bg-dp-card-bg px-2.5 py-[9px]">
             <div class="flex items-center justify-between">
-              <span class="text-[10.5px] font-semibold tracking-[0.03em] text-dp-tertiary">
+              <span class="text-[11px] font-semibold tracking-[0.03em] text-dp-tertiary">
                 {{ t("toolbox.tools.history.cpuChart") }}
               </span>
               <span
@@ -237,7 +237,7 @@ onMounted(() => void refresh());
           <!-- 内存占用 -->
           <section class="mb-2 rounded-[10px] border border-dp-card-border bg-dp-card-bg px-2.5 py-[9px]">
             <div class="flex items-center justify-between">
-              <span class="text-[10.5px] font-semibold tracking-[0.03em] text-dp-tertiary">
+              <span class="text-[11px] font-semibold tracking-[0.03em] text-dp-tertiary">
                 {{ t("toolbox.tools.history.memChart") }}
               </span>
               <span
@@ -291,7 +291,7 @@ onMounted(() => void refresh());
           <!-- 网络速率（下行 + 上行两条线） -->
           <section class="mb-2 rounded-[10px] border border-dp-card-border bg-dp-card-bg px-2.5 py-[9px]">
             <div class="flex items-center justify-between">
-              <span class="text-[10.5px] font-semibold tracking-[0.03em] text-dp-tertiary">
+              <span class="text-[11px] font-semibold tracking-[0.03em] text-dp-tertiary">
                 {{ t("toolbox.tools.history.netChart") }}
               </span>
               <div class="flex items-center gap-2 text-[10px] tabular-nums transition-opacity duration-300 motion-reduce:transition-none">
@@ -354,7 +354,7 @@ onMounted(() => void refresh());
           class="rounded-[10px] border border-dp-card-border bg-dp-card-bg px-2.5 py-[9px]"
         >
           <div class="flex items-center justify-between">
-            <span class="text-[10.5px] font-semibold tracking-[0.03em] text-dp-tertiary">
+            <span class="text-[11px] font-semibold tracking-[0.03em] text-dp-tertiary">
               {{ t("toolbox.tools.history.busyApps") }}
             </span>
             <span class="text-[10px] text-dp-muted tabular-nums">{{ fmtTime(selectedTs) }}</span>
@@ -369,7 +369,7 @@ onMounted(() => void refresh());
               <span class="min-w-0 truncate text-[11px] text-dp-secondary" :title="app.name">
                 {{ app.name }}
               </span>
-              <span class="shrink-0 text-[10.5px] text-dp-muted tabular-nums">
+              <span class="shrink-0 text-[11px] text-dp-muted tabular-nums">
                 {{ fmtBytes(app.memory) }}
               </span>
             </div>

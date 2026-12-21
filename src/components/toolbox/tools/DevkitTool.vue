@@ -35,7 +35,7 @@ const tab = ref<DevkitTab>("hash");
         class="text-xs px-3 py-1 rounded-full cursor-pointer transition-all duration-150 ease-[ease]"
         :class="
           tab === item.id
-            ? 'border-dp-accent bg-dp-accent text-white'
+            ? 'border-[color-mix(in_srgb,var(--dp-accent)_45%,transparent)] bg-dp-tag-soft font-medium text-[var(--dp-accent-text)]'
             : 'border-dp-card-border bg-dp-card-bg text-dp-muted'
         "
         @click="tab = item.id"
