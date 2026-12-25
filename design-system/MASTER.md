@@ -54,7 +54,7 @@
 
 | Token | 值 | 用途 |
 | --- | --- | --- |
-| `--dp-panel-bg` | `#f7f9fc` | 面板 / 窗口底 |
+| `--dp-panel-bg` | `linear-gradient(180deg,#fff,#f1f5fb)` | 面板 / 窗口底 |
 | `--dp-panel-border` | `rgba(15,23,42,.1)` | 面板描边 |
 | `--dp-card-bg` | `#ffffff` | 卡片 / 弹窗底 |
 | `--dp-card-border` | `#dbe2ec` | 卡片描边 |
@@ -77,7 +77,7 @@
 
 | Token | 值 | 用途 |
 | --- | --- | --- |
-| `--dp-panel-bg` | `#11141b` | 面板底 |
+| `--dp-panel-bg` | `linear-gradient(180deg,#1b2030,#131722,#0f1219)` | 面板底 |
 | `--dp-card-bg` | `#23262f` | 卡片 / 弹窗底 |
 | `--dp-card-border` | `#3a4150` | 卡片描边 |
 | `--dp-card-hover-border` | `#5b7fc0` | 卡片悬停描边 |
@@ -95,7 +95,7 @@
 ### 4.4 配色禁令
 
 - 不新增调色板、不引入第二强调色、不用高饱和大面积色块。
-- 渐变仅限：强调色进度条 / 激活 pill（`linear-gradient(180deg, rgba(255,255,255,.18), transparent)` 之类的一层高光），其余一律纯色。
+- 渐变仅限：面板底（`--dp-panel-bg` 的靛蓝纵深渐变）、强调色进度条 / 激活 pill（`linear-gradient(180deg, rgba(255,255,255,.18), transparent)` 之类的一层高光），其余一律纯色。
 - 信息不能只靠颜色表达（错误要有图标或文字）。
 
 ---
