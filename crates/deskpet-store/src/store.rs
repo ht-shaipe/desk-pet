@@ -5,7 +5,7 @@ use crate::Result;
 use crate::migrate::migrate_json;
 use crate::models::{
     ChatEntry, ClipEntry, Favorite, HttpEnv, HttpHistory, HttpRespRecord, HttpSaved,
-    LauncherConfig, LauncherItem, Note, PasswordEntry, ScheduleEntry,
+    LauncherConfig, LauncherItem, Note, PasswordEntry, ScheduleEntry, ScheduleSubtask,
 };
 
 const DB_FILE: &str = "deskpet.db";
@@ -437,7 +437,16 @@ CREATE TABLE IF NOT EXISTS schedule_entry (
     updated_at INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_schedule_entry_start ON schedule_entry(start_at);
-CREATE INDEX IF NOT EXISTS idx_schedule_entry_status ON schedule_entry(status);";
+CREATE INDEX IF NOT EXISTS idx_schedule_entry_status ON schedule_entry(status);
+CREATE TABLE IF NOT EXISTS schedule_subtask (
+    id TEXT PRIMARY KEY,
+    schedule_id TEXT NOT NULL,
+    name TEXT NOT NULL DEFAULT '',
+    done INTEGER NOT NULL DEFAULT 0,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_schedule_subtask_schedule ON schedule_subtask(schedule_id);";
 
 /// 本地存储：SQLite（WAL），打开时建表并按需迁移旧 JSON 数据。
 pub struct Store {
@@ -1176,8 +1185,12 @@ impl Store {
         Ok(())
     }
 
-    /// 删除日程。
+    /// 删除日程（级联删除其子任务）。
     pub fn delete_schedule_entry(&self, id: &str) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM schedule_subtask WHERE schedule_id = ?1",
+            [id],
+        )?;
         self.conn
             .execute("DELETE FROM schedule_entry WHERE id = ?1", [id])?;
         Ok(())
@@ -1227,6 +1240,72 @@ impl Store {
             "UPDATE schedule_entry SET reminded_at = ?1, updated_at = ?1 WHERE id = ?2",
             rusqlite::params![reminded_at, id],
         )?;
+        Ok(())
+    }
+    /* ---------- 日程子任务（kanri 式 Card.tasks） ---------- */
+
+    /// 列出某日程的子任务（按 sort_order, created_at）。
+    pub fn list_schedule_subtasks(&self, schedule_id: &str) -> Result<Vec<ScheduleSubtask>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, schedule_id, name, done, sort_order, created_at
+             FROM schedule_subtask WHERE schedule_id = ?1 ORDER BY sort_order ASC, created_at ASC",
+        )?;
+        let rows = stmt.query_map([schedule_id], |row| {
+            Ok(ScheduleSubtask {
+                id: row.get(0)?,
+                schedule_id: row.get(1)?,
+                name: row.get(2)?,
+                done: row.get::<_, i64>(3)? != 0,
+                sort_order: row.get(4)?,
+                created_at: row.get(5)?,
+            })
+        })?;
+        Ok(rows.filter_map(|r| r.ok()).collect())
+    }
+
+    /// 新增子任务（sort_order 取当前最大值 + 1）。
+    pub fn add_schedule_subtask(
+        &self,
+        schedule_id: &str,
+        name: &str,
+        created_at: i64,
+    ) -> Result<ScheduleSubtask> {
+        let max_order: i64 = self
+            .conn
+            .query_row(
+                "SELECT COALESCE(MAX(sort_order), -1) FROM schedule_subtask WHERE schedule_id = ?1",
+                [schedule_id],
+                |r| r.get(0),
+            )
+            .unwrap_or(-1);
+        let id = format!("sst-{}", uuid::Uuid::new_v4());
+        self.conn.execute(
+            "INSERT INTO schedule_subtask (id, schedule_id, name, done, sort_order, created_at)
+             VALUES (?1, ?2, ?3, 0, ?4, ?5)",
+            rusqlite::params![id, schedule_id, name, max_order + 1, created_at],
+        )?;
+        Ok(ScheduleSubtask {
+            id,
+            schedule_id: schedule_id.to_string(),
+            name: name.to_string(),
+            done: false,
+            sort_order: max_order + 1,
+            created_at,
+        })
+    }
+
+    /// 更新子任务（名称 / 完成态）。
+    pub fn update_schedule_subtask(&self, id: &str, name: Option<&str>, done: Option<bool>) -> Result<()> {
+        self.conn.execute(
+            "UPDATE schedule_subtask SET name = COALESCE(?1, name), done = COALESCE(?2, done) WHERE id = ?3",
+            rusqlite::params![name, done.map(|d| if d { 1i64 } else { 0i64 }), id],
+        )?;
+        Ok(())
+    }
+
+    /// 删除子任务。
+    pub fn delete_schedule_subtask(&self, id: &str) -> Result<()> {
+        self.conn.execute("DELETE FROM schedule_subtask WHERE id = ?1", [id])?;
         Ok(())
     }
     pub fn list_password_entries(&self) -> Result<Vec<PasswordEntry>> {
@@ -2130,5 +2209,34 @@ mod tests {
 
         store.delete_schedule_entry("s1").unwrap();
         assert!(store.list_schedule_entries(None, None).unwrap().is_empty());
+    }
+
+    #[test]
+    fn schedule_subtasks_crud_and_cascade() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path()).unwrap();
+        store
+            .upsert_schedule_entry(&crate::models::ScheduleEntry {
+                id: "s1".into(),
+                title: "任务".into(),
+                ..Default::default()
+            })
+            .unwrap();
+
+        let st = store
+            .add_schedule_subtask("s1", "子任务A", 100)
+            .unwrap();
+        store.add_schedule_subtask("s1", "子任务B", 200).unwrap();
+        assert_eq!(store.list_schedule_subtasks("s1").unwrap().len(), 2);
+
+        store.update_schedule_subtask(&st.id, Some("子任务A改"), Some(true)).unwrap();
+        let list = store.list_schedule_subtasks("s1").unwrap();
+        let updated = list.iter().find(|x| x.id == st.id).unwrap();
+        assert_eq!(updated.name, "子任务A改");
+        assert!(updated.done);
+
+        // 级联删除：删日程连带子任务
+        store.delete_schedule_entry("s1").unwrap();
+        assert!(store.list_schedule_subtasks("s1").unwrap().is_empty());
     }
 }

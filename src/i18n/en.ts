@@ -134,6 +134,7 @@ export default {
       remind: "Remind",
       note: "Note (optional)",
     },
+    subtaskPlaceholder: "Add subtask",
     remind: {
       none: "No reminder",
       atTime: "At time",

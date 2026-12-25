@@ -319,3 +319,15 @@ impl Default for ScheduleEntry {
         }
     }
 }
+
+/// 日程子任务（kanri 式 Card.tasks：name + done）。
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+#[serde(default)]
+pub struct ScheduleSubtask {
+    pub id: String,
+    pub schedule_id: String,
+    pub name: String,
+    pub done: bool,
+    pub sort_order: i64,
+    pub created_at: i64,
+}

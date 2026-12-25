@@ -18,6 +18,7 @@ pub use metrics::{HistoryQueryResult, MetricPoint, MetricSampleInput, TopAppSnap
 pub use models::{
     ChatEntry, ClipEntry, Favorite, HttpEnv, HttpHistory, HttpRespRecord, HttpSaved, ImageDir,
     ImageItem, ImageTag, LauncherConfig, LauncherItem, PasswordEntry, ScheduleEntry,
+    ScheduleSubtask,
 };
 pub use opencode::{OpenCodeMessageRow, read_opencode_messages};
 pub use settings::{AppSettings, EmbedConfig};

@@ -134,6 +134,7 @@ export default {
       remind: "提醒",
       note: "备注（可选）",
     },
+    subtaskPlaceholder: "添加子任务",
     remind: {
       none: "不提醒",
       atTime: "准点",

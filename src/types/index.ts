@@ -587,6 +587,15 @@ export interface ScheduleEntry {
   updated_at: number;
 }
 
+export interface ScheduleSubtask {
+  id: string;
+  schedule_id: string;
+  name: string;
+  done: boolean;
+  sort_order: number;
+  created_at: number;
+}
+
 export interface PasswordEntry {
   id: string;
   /** 条目类型：website | server | database | payment | note | wifi */

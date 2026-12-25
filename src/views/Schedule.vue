@@ -2,9 +2,18 @@
 import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { ElMessage, ElMessageBox } from "element-plus";
-import { Calendar, Check, Clock, Delete, Edit, Plus } from "@element-plus/icons-vue";
-import { deleteSchedule, listSchedules, markScheduleStatus, upsertSchedule } from "@/api/schedule";
-import type { ScheduleEntry } from "@/types";
+import { ArrowDown, ArrowRight, Calendar, Check, Clock, Delete, Edit, Plus } from "@element-plus/icons-vue";
+import {
+  addScheduleSubtask,
+  deleteSchedule,
+  deleteScheduleSubtask,
+  listScheduleSubtasks,
+  listSchedules,
+  markScheduleStatus,
+  updateScheduleSubtask,
+  upsertSchedule,
+} from "@/api/schedule";
+import type { ScheduleEntry, ScheduleSubtask } from "@/types";
 
 const { t } = useI18n();
 
@@ -14,6 +23,70 @@ const items = ref<ScheduleEntry[]>([]);
 const dialogVisible = ref(false);
 const saving = ref(false);
 const editing = ref<ScheduleEntry | null>(null);
+
+/* ---------- 子任务（kanri 式 Card.tasks：name + done） ---------- */
+const subtasksBySchedule = ref<Record<string, ScheduleSubtask[]>>({});
+const expandedSubtask = ref<Record<string, boolean>>({});
+const newSubtaskName = ref<Record<string, string>>({});
+
+function subtasksOf(item: ScheduleEntry): ScheduleSubtask[] {
+  return subtasksBySchedule.value[item.id] ?? [];
+}
+
+async function loadSubtasks(item: ScheduleEntry) {
+  try {
+    subtasksBySchedule.value[item.id] = await listScheduleSubtasks(item.id);
+  } catch {
+    // 静默
+  }
+}
+
+function isExpanded(item: ScheduleEntry): boolean {
+  return expandedSubtask.value[item.id] ?? false;
+}
+
+function toggleExpand(item: ScheduleEntry) {
+  expandedSubtask.value[item.id] = !isExpanded(item);
+  if (isExpanded(item)) {
+    void loadSubtasks(item);
+  }
+}
+
+async function addSubtask(item: ScheduleEntry) {
+  const name = (newSubtaskName.value[item.id] ?? "").trim();
+  if (!name) return;
+  try {
+    const st = await addScheduleSubtask(item.id, name);
+    subtasksBySchedule.value[item.id] = [...subtasksOf(item), st];
+    newSubtaskName.value[item.id] = "";
+    if (!isExpanded(item)) {
+      expandedSubtask.value[item.id] = true;
+    }
+  } catch (e) {
+    ElMessage.error(String(e));
+  }
+}
+
+async function toggleSubtaskDone(item: ScheduleEntry, st: ScheduleSubtask) {
+  const next = !st.done;
+  // 乐观更新
+  subtasksBySchedule.value[item.id] = subtasksOf(item).map((x) => (x.id === st.id ? { ...x, done: next } : x));
+  try {
+    await updateScheduleSubtask(st.id, { done: next });
+  } catch (e) {
+    subtasksBySchedule.value[item.id] = subtasksOf(item).map((x) => (x.id === st.id ? { ...x, done: st.done } : x));
+    ElMessage.error(String(e));
+  }
+}
+
+async function removeSubtask(item: ScheduleEntry, st: ScheduleSubtask) {
+  subtasksBySchedule.value[item.id] = subtasksOf(item).filter((x) => x.id !== st.id);
+  try {
+    await deleteScheduleSubtask(st.id);
+  } catch (e) {
+    ElMessage.error(String(e));
+  }
+}
 
 interface FormState {
   id: string;
@@ -309,9 +382,46 @@ onMounted(() => {
               <span class="tabular-nums">{{ timeLabel(item) }}</span>
               <span v-if="item.note" class="min-w-0 truncate">{{ item.note }}</span>
             </div>
+            <!-- 子任务（kanri 式 Card.tasks） -->
+            <div v-if="isExpanded(item)" class="mt-1.5 flex flex-col gap-1 border-t border-dp-divider pt-1.5">
+              <div
+                v-for="st in subtasksOf(item)"
+                :key="st.id"
+                class="group flex items-center gap-1.5 text-[11px]"
+              >
+                <button
+                  type="button"
+                  class="inline-flex size-[14px] shrink-0 items-center justify-center rounded-[4px] border transition-colors duration-150"
+                  :class="st.done
+                    ? 'border-[color-mix(in_srgb,var(--dp-accent)_45%,transparent)] bg-dp-tag-soft text-[var(--dp-accent-text)]'
+                    : 'border-dp-card-border bg-dp-btn-bg text-transparent hover:border-dp-accent'"
+                  @click="toggleSubtaskDone(item, st)"
+                >
+                  <el-icon :size="9"><Check /></el-icon>
+                </button>
+                <span class="flex-1 truncate" :class="st.done ? 'line-through text-dp-muted' : 'text-dp-secondary'">{{ st.name }}</span>
+                <el-button size="small" text :icon="Delete" @click="removeSubtask(item, st)" />
+              </div>
+              <div class="flex items-center gap-1.5 pt-0.5">
+                <el-input
+                  v-model="newSubtaskName[item.id]"
+                  size="small"
+                  :placeholder="t('schedule.subtaskPlaceholder')"
+                  class="!h-[24px]"
+                  @keyup.enter="addSubtask(item)"
+                />
+                <el-button size="small" text :icon="Plus" @click="addSubtask(item)" />
+              </div>
+            </div>
           </div>
 
           <div class="flex shrink-0 items-center gap-0.5">
+            <el-button
+              size="small"
+              text
+              :icon="isExpanded(item) ? ArrowDown : ArrowRight"
+              @click="toggleExpand(item)"
+            />
             <el-button size="small" text :icon="Edit" @click="openEdit(item)" />
             <el-button size="small" text :icon="Delete" @click="remove(item)" />
           </div>

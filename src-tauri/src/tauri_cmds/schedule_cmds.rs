@@ -1,4 +1,4 @@
-use deskpet_store::ScheduleEntry;
+use deskpet_store::{ScheduleEntry, ScheduleSubtask};
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 
 use crate::state::AppState;
@@ -140,4 +140,60 @@ pub async fn schedule_open(app: AppHandle) -> Result<bool, String> {
     })
     .map_err(|err| err.to_string())?;
     rx.await.map_err(|err| err.to_string())
+}
+
+/* ---------- 日程子任务（kanri 式 Card.tasks） ---------- */
+
+#[tauri::command]
+pub fn schedule_list_subtasks(app: AppHandle, schedule_id: String) -> Vec<ScheduleSubtask> {
+    app.state::<AppState>()
+        .store
+        .lock()
+        .unwrap()
+        .list_schedule_subtasks(&schedule_id)
+        .inspect_err(|e| eprintln!("[schedule] list_subtasks failed: {e}"))
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+pub fn schedule_add_subtask(
+    app: AppHandle,
+    schedule_id: String,
+    name: String,
+) -> Result<ScheduleSubtask, String> {
+    if name.trim().is_empty() {
+        return Err("请输入子任务名称".into());
+    }
+    let now = now_ms();
+    app.state::<AppState>()
+        .store
+        .lock()
+        .unwrap()
+        .add_schedule_subtask(&schedule_id, name.trim(), now)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn schedule_update_subtask(
+    app: AppHandle,
+    id: String,
+    name: Option<String>,
+    done: Option<bool>,
+) -> Result<(), String> {
+    app.state::<AppState>()
+        .store
+        .lock()
+        .unwrap()
+        .update_schedule_subtask(&id, name.as_deref(), done)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn schedule_delete_subtask(app: AppHandle, id: String) -> Result<(), String> {
+    app.state::<AppState>()
+        .store
+        .lock()
+        .unwrap()
+        .delete_schedule_subtask(&id)
+        .map_err(|e| e.to_string())
 }
