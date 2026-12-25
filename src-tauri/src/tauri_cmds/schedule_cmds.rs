@@ -1,5 +1,5 @@
 use deskpet_store::ScheduleEntry;
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 
 use crate::state::AppState;
 
@@ -103,4 +103,41 @@ pub fn schedule_mark_reminded(app: AppHandle, id: String) -> Result<(), String> 
         .unwrap()
         .mark_schedule_reminded(&id, now_ms())
         .map_err(|e| e.to_string())
+}
+
+/// 打开（或聚焦）日程独立窗口，返回是否为新创建。
+#[tauri::command]
+pub async fn schedule_open(app: AppHandle) -> Result<bool, String> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let app_for_window = app.clone();
+    app.run_on_main_thread(move || {
+        let created = WebviewWindowBuilder::new(
+            &app_for_window,
+            "schedule",
+            WebviewUrl::App("index.html?view=schedule".into()),
+        )
+        .title("日程")
+        .inner_size(460.0, 640.0)
+        .min_inner_size(460.0, 520.0)
+        .resizable(true)
+        .decorations(false)
+        .transparent(true)
+        .shadow(true)
+        .build()
+        .is_ok();
+        if let Some(window) = app_for_window.get_webview_window("schedule") {
+            #[cfg(target_os = "macos")]
+            if let Ok(ns_window) = window.ns_window() {
+                unsafe {
+                    deskpet_os::window::round_window(ns_window, 12.0);
+                }
+            }
+            let _ = window.unminimize();
+            let _ = window.show();
+            let _ = window.set_focus();
+        }
+        let _ = tx.send(created);
+    })
+    .map_err(|err| err.to_string())?;
+    rx.await.map_err(|err| err.to_string())
 }

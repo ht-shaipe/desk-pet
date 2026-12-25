@@ -19,3 +19,5 @@ export const listDueSchedules = () => invoke<ScheduleEntry[]>("schedule_due");
 
 export const markScheduleReminded = (id: string) =>
   invoke<void>("schedule_mark_reminded", { id });
+
+export const scheduleOpen = () => invoke<boolean>("schedule_open");

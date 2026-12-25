@@ -47,6 +47,8 @@ async function bootstrap() {
                 ? (await import("./MediaApp.vue")).default
                 : view === "textdiff"
                 ? (await import("./TextDiffApp.vue")).default
+                : view === "schedule"
+                ? (await import("./ScheduleApp.vue")).default
                 : view === "monitorbar"
                   ? (await import("./FloatingMonitorApp.vue")).default
                   : view === "statuspop"

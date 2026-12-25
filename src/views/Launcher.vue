@@ -4,10 +4,12 @@ import { computed, reactive, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { ElMessage } from "element-plus";
 import {
-  Bell, Connection, Delete, EditPen, Lock, Monitor, Moon, MoonNight, Mute, Plus, Search, Setting, Top,
+  Bell, Calendar, Connection, Delete, EditPen, Lock, Monitor, Moon, MoonNight, Mute, Plus, Search, Setting, Top,
 } from "@element-plus/icons-vue";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { getAppIcon, getAppIconPath, launchItem, listApps } from "@/api/launcher";
+import { listSchedules, scheduleOpen } from "@/api/schedule";
+import type { ScheduleEntry } from "@/types";
 import { quickAction } from "@/api/system";
 import { useLauncherStore } from "@/stores/launcher";
 import { useConfigStore } from "@/stores/config";
@@ -16,6 +18,13 @@ import { fuzzyMatch } from "@/lib/search";
 import type { AppEntry, LaunchType, LauncherItem } from "@/types";
 
 const { t } = useI18n();
+
+function fmtClock(ts: number): string {
+  const d = new Date(ts);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 const store = useLauncherStore();
 const config = useConfigStore();
 const ui = useUiStore();
@@ -23,6 +32,34 @@ const editMode = ref(false);
 const dialogVisible = ref(false);
 const editingId = ref<string | null>(null);
 const keyword = ref("");
+
+/* ---------- 今日日程汇总（主面板只做汇总，事务在独立窗口） ---------- */
+const scheduleToday = ref<ScheduleEntry[]>([]);
+const scheduleLoading = ref(false);
+
+async function loadScheduleToday() {
+  const now = new Date();
+  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0).getTime();
+  const end = start + 24 * 60 * 60 * 1000;
+  scheduleLoading.value = true;
+  try {
+    scheduleToday.value = (await listSchedules(start, end)).filter((i) => i.status === "todo");
+  } catch {
+    scheduleToday.value = [];
+  } finally {
+    scheduleLoading.value = false;
+  }
+}
+
+async function openScheduleWindow() {
+  try {
+    await scheduleOpen();
+  } catch (e) {
+    ElMessage.error(String(e));
+  }
+}
+
+void loadScheduleToday();
 
 // ---------- 快捷操作（原 QuickSettings 视图并入，子 tab 切换） ----------
 
@@ -265,6 +302,25 @@ function confirmDialog() {
 <template>
   <div class="view-root">
     <div class="view-toolbar">
+      <!-- 今日日程汇总：主面板只做汇总，事务在独立窗口 -->
+      <div v-if="scheduleToday.length || scheduleLoading" class="mr-auto mr-2 mb-1.5 flex items-center gap-2 rounded-[13px] border border-dp-card-border bg-dp-card-bg px-2.5 py-2">
+        <el-icon :size="15" class="shrink-0 text-dp-accent"><Calendar /></el-icon>
+        <div class="min-w-0 flex-1">
+          <div class="text-[10.5px] font-medium text-dp-primary">{{ t("dashboard.todaySchedule") }}</div>
+          <div class="mt-0.5 flex flex-col gap-0.5">
+            <div
+              v-for="item in scheduleToday.slice(0, 3)"
+              :key="item.id"
+              class="flex items-center gap-1.5 text-[10px] text-dp-tertiary"
+            >
+              <span class="tabular-nums text-dp-muted">{{ item.all_day ? t("schedule.allDay") : fmtClock(item.start_at) }}</span>
+              <span class="truncate">{{ item.title }}</span>
+            </div>
+            <div v-if="scheduleToday.length > 3" class="text-[10px] text-dp-tertiary">{{ t("dashboard.more", { n: scheduleToday.length - 3 }) }}</div>
+          </div>
+        </div>
+        <el-button size="small" text :icon="Calendar" @click="openScheduleWindow">{{ t("dashboard.openSchedule") }}</el-button>
+      </div>
       <!-- 子 tab：快速启动 / 快捷操作（macOS 分段胶囊：全圆角容器 + 选中品牌色） -->
       <div class="mr-auto inline-flex items-center rounded-full bg-dp-btn-bg p-[3px]">
         <button

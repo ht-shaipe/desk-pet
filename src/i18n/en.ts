@@ -34,6 +34,11 @@ export default {
     dragNav: "Drag to reorder, click to hide",
     restoreNav: "Restore \"{name}\"",
   },
+  dashboard: {
+    todaySchedule: "Today's schedule",
+    more: "{n} more...",
+    openSchedule: "Open schedule",
+  },
   palette: {
     placeholder: "Type a command…",
     empty: "No matching commands",

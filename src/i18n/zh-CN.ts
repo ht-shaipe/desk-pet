@@ -34,6 +34,11 @@ export default {
     dragNav: "拖拽调整顺序，点击隐藏",
     restoreNav: "恢复「{name}」",
   },
+  dashboard: {
+    todaySchedule: "今日日程",
+    more: "还有 {n} 项…",
+    openSchedule: "打开日程",
+  },
   palette: {
     placeholder: "输入命令…",
     empty: "没有匹配的命令",

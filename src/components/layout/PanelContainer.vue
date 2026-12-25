@@ -3,7 +3,7 @@ import type { Component } from "vue";
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Calendar, ChatDotRound, Close, CopyDocument, EditPen, Grid, Key, Minus, Plus, RefreshRight, Setting, Star, Suitcase, Timer, User } from "@element-plus/icons-vue";
+import { ChatDotRound, Close, CopyDocument, EditPen, Grid, Key, Minus, Plus, RefreshRight, Setting, Star, Suitcase, Timer, User } from "@element-plus/icons-vue";
 import { useUiStore, type PanelView } from "@/stores/ui";
 import { useConfigStore } from "@/stores/config";
 import { usePomodoroStore } from "@/stores/pomodoro";
@@ -11,7 +11,6 @@ import { panelClearance } from "@/lib/windowCtl";
 import CommandPalette from "@/components/layout/CommandPalette.vue";
 import Launcher from "@/views/Launcher.vue";
 import Pomodoro from "@/views/Pomodoro.vue";
-import Schedule from "@/views/Schedule.vue";
 import Clipboard from "@/views/Clipboard.vue";
 import Favorites from "@/views/Favorites.vue";
 import Passwords from "@/views/Passwords.vue";
@@ -36,7 +35,6 @@ const ALL_TABS: Array<{ view: PanelView; label: () => string; icon: Component }>
   { view: "toolbox", label: () => t("tabs.toolbox"), icon: Suitcase },
   { view: "launcher", label: () => t("tabs.launcher"), icon: Grid },
   { view: "pomodoro", label: () => t("tabs.pomodoro"), icon: Timer },
-  { view: "schedule", label: () => t("tabs.schedule"), icon: Calendar },
   { view: "account", label: () => t("tabs.account"), icon: User },
   { view: "settings", label: () => t("tabs.settings"), icon: Setting },
 ];
@@ -390,7 +388,6 @@ function onBodyPointerdown() {
       >
         <Launcher v-if="ui.activeView === 'launcher'" />
         <Pomodoro v-else-if="ui.activeView === 'pomodoro'" />
-        <Schedule v-else-if="ui.activeView === 'schedule'" />
         <Clipboard v-else-if="ui.activeView === 'clipboard'" />
         <Favorites v-else-if="ui.activeView === 'stash'" />
         <Passwords v-else-if="ui.activeView === 'passwords'" />

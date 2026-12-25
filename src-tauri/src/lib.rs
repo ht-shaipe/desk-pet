@@ -57,6 +57,7 @@ pub fn run() {
             tauri_cmds::schedule_cmds::schedule_mark_status,
             tauri_cmds::schedule_cmds::schedule_due,
             tauri_cmds::schedule_cmds::schedule_mark_reminded,
+            tauri_cmds::schedule_cmds::schedule_open,
             tauri_cmds::system_cmds::quick_action,
             tauri_cmds::system_cmds::get_platform,
             tauri_cmds::system_cmds::is_low_power_mode,
