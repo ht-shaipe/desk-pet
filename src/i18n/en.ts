@@ -133,6 +133,8 @@ export default {
       end: "End",
       remind: "Remind",
       note: "Note (optional)",
+      tags: "Tags",
+      tagHint: "Press Enter to add",
     },
     subtaskPlaceholder: "Add subtask",
     remind: {

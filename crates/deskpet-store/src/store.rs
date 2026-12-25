@@ -427,6 +427,7 @@ CREATE TABLE IF NOT EXISTS schedule_entry (
     id TEXT PRIMARY KEY,
     title TEXT NOT NULL DEFAULT '',
     note TEXT NOT NULL DEFAULT '',
+    tags TEXT NOT NULL DEFAULT '[]',
     start_at INTEGER NOT NULL DEFAULT 0,
     end_at INTEGER,
     all_day INTEGER NOT NULL DEFAULT 0,
@@ -508,6 +509,11 @@ impl Store {
         );
         let _ = conn.execute(
             "ALTER TABLE password_entry ADD COLUMN secret_fields_enc TEXT NOT NULL DEFAULT ''",
+            [],
+        );
+        // 旧 schedule_entry 表无 tags 列时补加（存量行 tags 归空数组）
+        let _ = conn.execute(
+            "ALTER TABLE schedule_entry ADD COLUMN tags TEXT NOT NULL DEFAULT '[]'",
             [],
         );
         migrate_json(&conn, dir)?;
@@ -1113,22 +1119,22 @@ impl Store {
     ) -> Result<Vec<ScheduleEntry>> {
         let (sql, params): (&str, Vec<rusqlite::types::Value>) = match (range_start, range_end) {
             (Some(s), Some(e)) => (
-                "SELECT id, title, note, start_at, end_at, all_day, remind_before_min, reminded_at, status, created_at, updated_at
+                "SELECT id, title, note, tags, start_at, end_at, all_day, remind_before_min, reminded_at, status, created_at, updated_at
                  FROM schedule_entry WHERE start_at >= ?1 AND start_at < ?2 ORDER BY start_at ASC, created_at ASC",
                 vec![s.into(), e.into()],
             ),
             (Some(s), None) => (
-                "SELECT id, title, note, start_at, end_at, all_day, remind_before_min, reminded_at, status, created_at, updated_at
+                "SELECT id, title, note, tags, start_at, end_at, all_day, remind_before_min, reminded_at, status, created_at, updated_at
                  FROM schedule_entry WHERE start_at >= ?1 ORDER BY start_at ASC, created_at ASC",
                 vec![s.into()],
             ),
             (None, Some(e)) => (
-                "SELECT id, title, note, start_at, end_at, all_day, remind_before_min, reminded_at, status, created_at, updated_at
+                "SELECT id, title, note, tags, start_at, end_at, all_day, remind_before_min, reminded_at, status, created_at, updated_at
                  FROM schedule_entry WHERE start_at < ?1 ORDER BY start_at ASC, created_at ASC",
                 vec![e.into()],
             ),
             (None, None) => (
-                "SELECT id, title, note, start_at, end_at, all_day, remind_before_min, reminded_at, status, created_at, updated_at
+                "SELECT id, title, note, tags, start_at, end_at, all_day, remind_before_min, reminded_at, status, created_at, updated_at
                  FROM schedule_entry ORDER BY start_at ASC, created_at ASC",
                 vec![],
             ),
@@ -1139,14 +1145,15 @@ impl Store {
                 id: row.get(0)?,
                 title: row.get(1)?,
                 note: row.get(2)?,
-                start_at: row.get(3)?,
-                end_at: row.get(4)?,
-                all_day: row.get::<_, i64>(5)? != 0,
-                remind_before_min: row.get(6)?,
-                reminded_at: row.get(7)?,
-                status: row.get(8)?,
-                created_at: row.get(9)?,
-                updated_at: row.get(10)?,
+                tags: serde_json::from_str(&row.get::<_, String>(3)?).unwrap_or_default(),
+                start_at: row.get(4)?,
+                end_at: row.get(5)?,
+                all_day: row.get::<_, i64>(6)? != 0,
+                remind_before_min: row.get(7)?,
+                reminded_at: row.get(8)?,
+                status: row.get(9)?,
+                created_at: row.get(10)?,
+                updated_at: row.get(11)?,
             })
         })?;
         Ok(rows.filter_map(|r| r.ok()).collect())
@@ -1156,11 +1163,12 @@ impl Store {
     pub fn upsert_schedule_entry(&self, item: &ScheduleEntry) -> Result<()> {
         self.conn.execute(
             "INSERT INTO schedule_entry
-             (id, title, note, start_at, end_at, all_day, remind_before_min, reminded_at, status, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+             (id, title, note, tags, start_at, end_at, all_day, remind_before_min, reminded_at, status, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
              ON CONFLICT(id) DO UPDATE SET
                title=excluded.title,
                note=excluded.note,
+               tags=excluded.tags,
                start_at=excluded.start_at,
                end_at=excluded.end_at,
                all_day=excluded.all_day,
@@ -1172,6 +1180,7 @@ impl Store {
                 item.id,
                 item.title,
                 item.note,
+                serde_json::to_string(&item.tags).unwrap_or_else(|_| "[]".into()),
                 item.start_at,
                 item.end_at,
                 if item.all_day { 1i64 } else { 0i64 },
@@ -1208,7 +1217,7 @@ impl Store {
     /// 查询到期且未提醒的待办日程（remind_at <= now_ms）。
     pub fn list_due_schedule_reminders(&self, now_ms: i64) -> Result<Vec<ScheduleEntry>> {
         let mut stmt = self.conn.prepare(
-            "SELECT id, title, note, start_at, end_at, all_day, remind_before_min, reminded_at, status, created_at, updated_at
+            "SELECT id, title, note, tags, start_at, end_at, all_day, remind_before_min, reminded_at, status, created_at, updated_at
              FROM schedule_entry
              WHERE status = 'todo'
                AND remind_before_min IS NOT NULL
@@ -1221,14 +1230,15 @@ impl Store {
                 id: row.get(0)?,
                 title: row.get(1)?,
                 note: row.get(2)?,
-                start_at: row.get(3)?,
-                end_at: row.get(4)?,
-                all_day: row.get::<_, i64>(5)? != 0,
-                remind_before_min: row.get(6)?,
-                reminded_at: row.get(7)?,
-                status: row.get(8)?,
-                created_at: row.get(9)?,
-                updated_at: row.get(10)?,
+                tags: serde_json::from_str(&row.get::<_, String>(3)?).unwrap_or_default(),
+                start_at: row.get(4)?,
+                end_at: row.get(5)?,
+                all_day: row.get::<_, i64>(6)? != 0,
+                remind_before_min: row.get(7)?,
+                reminded_at: row.get(8)?,
+                status: row.get(9)?,
+                created_at: row.get(10)?,
+                updated_at: row.get(11)?,
             })
         })?;
         Ok(rows.filter_map(|r| r.ok()).collect())
@@ -2180,6 +2190,7 @@ mod tests {
             id: "s1".into(),
             title: "开会".into(),
             note: "带笔记本".into(),
+            tags: vec!["重要".into()],
             start_at: 1_000_000,
             end_at: Some(1_060_000),
             all_day: false,

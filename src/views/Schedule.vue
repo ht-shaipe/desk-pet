@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { ElMessage, ElMessageBox } from "element-plus";
-import { ArrowDown, ArrowRight, Calendar, Check, Clock, Delete, Edit, Plus } from "@element-plus/icons-vue";
+import { ArrowDown, ArrowRight, Calendar, Check, Clock, Close, Delete, Edit, Plus } from "@element-plus/icons-vue";
 import {
   addScheduleSubtask,
   deleteSchedule,
@@ -28,6 +28,20 @@ const editing = ref<ScheduleEntry | null>(null);
 const subtasksBySchedule = ref<Record<string, ScheduleSubtask[]>>({});
 const expandedSubtask = ref<Record<string, boolean>>({});
 const newSubtaskName = ref<Record<string, string>>({});
+const tagInput = ref("");
+
+function addTag() {
+  const tag = tagInput.value.trim();
+  if (!tag) return;
+  if (!form.value.tags.includes(tag)) {
+    form.value.tags = [...form.value.tags, tag];
+  }
+  tagInput.value = "";
+}
+
+function removeTag(tag: string) {
+  form.value.tags = form.value.tags.filter((x) => x !== tag);
+}
 
 function subtasksOf(item: ScheduleEntry): ScheduleSubtask[] {
   return subtasksBySchedule.value[item.id] ?? [];
@@ -92,6 +106,7 @@ interface FormState {
   id: string;
   title: string;
   note: string;
+  tags: string[];
   date: string;
   startTime: string;
   endTime: string;
@@ -138,6 +153,7 @@ function emptyForm(): FormState {
     id: "",
     title: "",
     note: "",
+    tags: [],
     date: toDateStr(selectedDate.value),
     startTime: toTimeStr(d),
     endTime: toTimeStr(end),
@@ -214,6 +230,7 @@ function openEdit(item: ScheduleEntry) {
     id: item.id,
     title: item.title,
     note: item.note,
+    tags: item.tags ?? [],
     date: toDateStr(start),
     startTime: toTimeStr(start),
     endTime: toTimeStr(end),
@@ -244,6 +261,7 @@ async function save() {
     id: f.id,
     title,
     note: f.note.trim(),
+    tags: f.tags,
     start_at: startAt,
     end_at: endAt,
     all_day: f.allDay,
@@ -370,6 +388,18 @@ onMounted(() => {
                 {{ item.title }}
               </span>
               <span
+                v-if="item.tags && item.tags.length"
+                class="ml-1 flex shrink-0 items-center gap-1"
+              >
+                <span
+                  v-for="tag in item.tags"
+                  :key="tag"
+                  class="rounded-full bg-dp-tag-soft px-1.5 py-px text-[9px] text-[var(--dp-accent-text)]"
+                >
+                  {{ tag }}
+                </span>
+              </span>
+              <span
                 v-if="item.remind_before_min !== null && item.status === 'todo'"
                 class="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-dp-tag-soft px-1.5 py-0.5 text-[9px] text-[var(--dp-accent-text)]"
                 :title="remindLabel(item.remind_before_min)"
@@ -437,6 +467,29 @@ onMounted(() => {
     >
       <div class="flex flex-col gap-3">
         <el-input v-model="form.title" :placeholder="t('schedule.field.title')" maxlength="80" show-word-limit />
+        <!-- 标签（kanri 式 Card.tags） -->
+        <div class="flex flex-col gap-1.5">
+          <span class="text-[11px] text-dp-muted">{{ t("schedule.field.tags") }}</span>
+          <div class="flex flex-wrap items-center gap-1.5 rounded-[10px] border border-dp-card-border bg-dp-card-bg px-2 py-1.5">
+            <span
+              v-for="tag in form.tags"
+              :key="tag"
+              class="inline-flex items-center gap-1 rounded-full bg-dp-tag-soft px-1.5 py-px text-[10px] text-[var(--dp-accent-text)]"
+            >
+              {{ tag }}
+              <button type="button" class="cursor-pointer" @click="removeTag(tag)">
+                <el-icon :size="9"><Close /></el-icon>
+              </button>
+            </span>
+            <el-input
+              v-model="tagInput"
+              size="small"
+              :placeholder="t('schedule.field.tagHint')"
+              class="!h-[24px] !w-[110px]"
+              @keyup.enter="addTag"
+            />
+          </div>
+        </div>
         <div class="flex items-center gap-2">
           <el-date-picker
             v-model="form.date"

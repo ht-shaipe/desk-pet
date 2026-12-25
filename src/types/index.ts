@@ -583,6 +583,8 @@ export interface ScheduleEntry {
   remind_before_min: number | null;
   reminded_at: number | null;
   status: "todo" | "done" | "cancelled";
+  /** 标签（kanri 式 Card.tags）：名称数组 */
+  tags: string[];
   created_at: number;
   updated_at: number;
 }

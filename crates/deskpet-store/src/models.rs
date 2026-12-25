@@ -298,6 +298,8 @@ pub struct ScheduleEntry {
     pub reminded_at: Option<i64>,
     /// todo | done | cancelled
     pub status: String,
+    /// 标签（kanri 式 Card.tags）：名称数组，UI 展示为 chip。
+    pub tags: Vec<String>,
     pub created_at: i64,
     pub updated_at: i64,
 }
@@ -314,6 +316,7 @@ impl Default for ScheduleEntry {
             remind_before_min: None,
             reminded_at: None,
             status: "todo".into(),
+            tags: Vec::new(),
             created_at: 0,
             updated_at: 0,
         }

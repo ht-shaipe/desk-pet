@@ -133,6 +133,8 @@ export default {
       end: "结束时间",
       remind: "提醒",
       note: "备注（可选）",
+      tags: "标签",
+      tagHint: "输入后回车添加",
     },
     subtaskPlaceholder: "添加子任务",
     remind: {
