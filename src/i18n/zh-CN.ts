@@ -37,6 +37,7 @@ export default {
   dashboard: {
     todaySchedule: "今日日程",
     more: "还有 {n} 项…",
+    noSchedule: "今天暂无待办",
     openSchedule: "打开日程",
   },
   palette: {

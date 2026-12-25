@@ -302,24 +302,27 @@ function confirmDialog() {
 <template>
   <div class="view-root">
     <div class="view-toolbar">
-      <!-- 今日日程汇总：主面板只做汇总，事务在独立窗口 -->
-      <div v-if="scheduleToday.length || scheduleLoading" class="mr-auto mr-2 mb-1.5 flex items-center gap-2 rounded-[13px] border border-dp-card-border bg-dp-card-bg px-2.5 py-2">
+      <!-- 今日日程汇总：主面板只做汇总，事务在独立窗口（入口始终可见） -->
+      <div class="mr-auto mr-2 mb-1.5 flex items-center gap-2 rounded-[13px] border border-dp-card-border bg-dp-card-bg px-2.5 py-2">
         <el-icon :size="15" class="shrink-0 text-dp-accent"><Calendar /></el-icon>
         <div class="min-w-0 flex-1">
           <div class="text-[10.5px] font-medium text-dp-primary">{{ t("dashboard.todaySchedule") }}</div>
           <div class="mt-0.5 flex flex-col gap-0.5">
-            <div
-              v-for="item in scheduleToday.slice(0, 3)"
-              :key="item.id"
-              class="flex items-center gap-1.5 text-[10px] text-dp-tertiary"
-            >
-              <span class="tabular-nums text-dp-muted">{{ item.all_day ? t("schedule.allDay") : fmtClock(item.start_at) }}</span>
-              <span class="truncate">{{ item.title }}</span>
-            </div>
-            <div v-if="scheduleToday.length > 3" class="text-[10px] text-dp-tertiary">{{ t("dashboard.more", { n: scheduleToday.length - 3 }) }}</div>
+            <template v-if="scheduleToday.length">
+              <div
+                v-for="item in scheduleToday.slice(0, 3)"
+                :key="item.id"
+                class="flex items-center gap-1.5 text-[10px] text-dp-tertiary"
+              >
+                <span class="tabular-nums text-dp-muted">{{ item.all_day ? t("schedule.allDay") : fmtClock(item.start_at) }}</span>
+                <span class="truncate">{{ item.title }}</span>
+              </div>
+              <div v-if="scheduleToday.length > 3" class="text-[10px] text-dp-tertiary">{{ t("dashboard.more", { n: scheduleToday.length - 3 }) }}</div>
+            </template>
+            <div v-else-if="!scheduleLoading" class="text-[10px] text-dp-tertiary">{{ t("dashboard.noSchedule") }}</div>
           </div>
         </div>
-        <el-button size="small" text :icon="Calendar" @click="openScheduleWindow">{{ t("dashboard.openSchedule") }}</el-button>
+        <el-button size="small" type="primary" plain :icon="Calendar" @click="openScheduleWindow">{{ t("dashboard.openSchedule") }}</el-button>
       </div>
       <!-- 子 tab：快速启动 / 快捷操作（macOS 分段胶囊：全圆角容器 + 选中品牌色） -->
       <div class="mr-auto inline-flex items-center rounded-full bg-dp-btn-bg p-[3px]">

@@ -37,6 +37,7 @@ export default {
   dashboard: {
     todaySchedule: "Today's schedule",
     more: "{n} more...",
+    noSchedule: "No to-dos today",
     openSchedule: "Open schedule",
   },
   palette: {
