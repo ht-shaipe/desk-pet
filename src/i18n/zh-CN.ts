@@ -40,6 +40,8 @@ export default {
     more: "还有 {n} 项…",
     noSchedule: "今天暂无待办",
     openSchedule: "打开日程",
+    reminderOn: "日程提醒已开启",
+    reminderOff: "日程提醒已关闭",
   },
   palette: {
     placeholder: "输入命令…",

@@ -283,7 +283,7 @@ void loadScheduleToday();
       :style="{ zoom: uiZoom, width: `${100 / uiZoom}%`, height: `${100 / uiZoom}%` }"
     >
     <div
-      class="flex items-center pt-3 pr-3.5 pb-2.5 shrink-0 border-b border-dp-divider/70"
+      class="flex items-center pt-3 pr-3.5 pb-2.5 shrink-0"
       :style="{ paddingLeft: `${clearance.headerPl / uiZoom}px` }"
       @pointerdown="onHeaderPointerdown"
       @pointermove="onHeaderPointermove"
@@ -423,6 +423,21 @@ void loadScheduleToday();
         <span class="ml-auto rounded-full bg-dp-tag-soft px-2 py-px text-[10px] text-[var(--dp-accent-text)] tabular-nums">
           {{ t("dashboard.todayCount", { n: scheduleToday.length }) }}
         </span>
+        <el-tooltip
+          :content="ui.scheduleReminderEnabled ? t('dashboard.reminderOn') : t('dashboard.reminderOff')"
+          placement="bottom"
+          :show-after="300"
+          :teleported="false"
+          effect="light"
+          popper-class="dp-tip"
+        >
+          <el-switch
+            v-model="ui.scheduleReminderEnabled"
+            size="small"
+            class="!mr-1.5 !h-[18px] !min-w-0"
+            @change="ui.toggleScheduleReminder()"
+          />
+        </el-tooltip>
         <el-button type="primary" size="small" :icon="Calendar" @click="openScheduleWindow">
           {{ t("dashboard.openSchedule") }}
         </el-button>

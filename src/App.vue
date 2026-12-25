@@ -34,6 +34,18 @@ const config = useConfigStore();
 const { t } = useI18n();
 const win = getCurrentWindow();
 
+// 日程提醒开关：主界面顶部可切换，watch 启停轮询
+watch(
+  () => ui.scheduleReminderEnabled,
+  (enabled) => {
+    if (enabled) {
+      void startScheduleReminder();
+    } else {
+      stopScheduleReminder();
+    }
+  },
+);
+
 let unlistenMoved: UnlistenFn | undefined;
 let unlistenResized: UnlistenFn | undefined;
 let unlistenOpenView: UnlistenFn | undefined;

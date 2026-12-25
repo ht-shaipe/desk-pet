@@ -40,6 +40,8 @@ export default {
     more: "{n} more...",
     noSchedule: "No to-dos today",
     openSchedule: "Open schedule",
+    reminderOn: "Schedule reminders enabled",
+    reminderOff: "Schedule reminders disabled",
   },
   palette: {
     placeholder: "Type a command…",
