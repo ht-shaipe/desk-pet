@@ -357,6 +357,14 @@ a:focus-visible,
   outline: 2px solid color-mix(in srgb, var(--dp-accent) 70%, transparent);
   outline-offset: 1px;
 }
+/* Element Plus 表单控件(input/select/textarea)自带 inset focus 环
+   (box-shadow)，全局 outline 再叠一层会成「双层边框」——排除它们，
+   只保留 EP 自带的 focus 边框。 */
+.el-input__wrapper:focus-within,
+.el-select__wrapper:focus-within,
+.el-textarea__inner:focus {
+  outline: none;
+}
 
 /* 文本选中使用强调色底 */
 ::selection {
