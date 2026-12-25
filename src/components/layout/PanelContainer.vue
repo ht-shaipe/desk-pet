@@ -283,7 +283,7 @@ void loadScheduleToday();
       :style="{ zoom: uiZoom, width: `${100 / uiZoom}%`, height: `${100 / uiZoom}%` }"
     >
     <div
-      class="flex items-center pt-3 pr-3.5 pb-2.5 shrink-0"
+      class="flex items-center pt-3 pr-3.5 pb-2.5 shrink-0 border-b border-dp-divider/70"
       :style="{ paddingLeft: `${clearance.headerPl / uiZoom}px` }"
       @pointerdown="onHeaderPointerdown"
       @pointermove="onHeaderPointermove"
@@ -416,7 +416,7 @@ void loadScheduleToday();
       </el-tooltip>
     </nav>
     <!-- 顶部常驻日程栏目：今日待办时间线 + 一键打开日程独立窗口 -->
-    <div class="mx-1.5 mb-1.5 shrink-0 rounded-[14px] border border-dp-card-border bg-dp-card-bg px-3 py-2.5">
+    <div class="mx-1.5 mb-1.5 shrink-0 rounded-[12px] border border-dp-card-border bg-dp-card-bg px-3 py-2 shadow-dp-card">
       <div class="flex items-center gap-2">
         <el-icon :size="16" class="shrink-0 text-dp-accent"><Calendar /></el-icon>
         <span class="text-[12px] font-semibold text-dp-primary">{{ t("dashboard.todaySchedule") }}</span>
