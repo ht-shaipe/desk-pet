@@ -78,7 +78,7 @@
 | Token | 值 | 用途 |
 | --- | --- | --- |
 | `--dp-panel-bg` / `--dp-panel-bg-image` | `#131722` / `linear-gradient(180deg,#1b2030,#131722,#0f1219)` | 面板底（bg-color + bg-image） |
-| `--dp-card-bg` / `--dp-card-alpha` | `#23262f` / `rgba(35,38,47,.82)` | 卡片 / 弹窗底（列表卡片半透明） |
+| `--dp-card-bg` / `--dp-card-alpha` | `color-mix(accent 6%, #1a1d24)` / 卡片色 82% | 卡片 / 弹窗底（列表卡片半透明；跟随强调色，自定义色下不发灰） |
 | `--dp-card-border` | `#3a4150` | 卡片描边 |
 | `--dp-card-hover-border` | `#5b7fc0` | 卡片悬停描边 |
 | `--dp-hover-bg` | `color-mix(accent 12%, #1a1d24)` | 悬停底 |
@@ -116,12 +116,12 @@ BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif
 
 | Token | 值 | 用途 |
 | --- | --- | --- |
-| `text-dp-2xs` | 10px / 1.4 | 极小元信息、徽章、提示（下限） |
-| `text-dp-xs` | 11px / 1.45 | 辅助说明、时间、路径 |
-| `text-dp-sm` | 12px / 1.5 | 次要正文、表单、列表副行 |
-| `text-dp-base` | 13px / 1.55 | 正文（body 默认） |
-| `text-dp-md` | 14px / 1.5 | 区块标题、聊天气泡 |
-| `text-dp-lg` | 16px / 1.4 | 独立窗口标题 |
+| `text-dp-2xs` | 11px / 1.4 | 极小元信息、徽章、提示（下限） |
+| `text-dp-xs` | 12px / 1.45 | 辅助说明、时间、路径 |
+| `text-dp-sm` | 13px / 1.5 | 次要正文、表单、列表副行 |
+| `text-dp-base` | 14px / 1.55 | 正文（body 默认） |
+| `text-dp-md` | 15px / 1.5 | 区块标题、聊天气泡 |
+| `text-dp-lg` | 17px / 1.4 | 独立窗口标题 |
 
 规则：
 - 不使用小于 10px 的文字；12px 以下仅用于元信息，不承载关键操作。
@@ -194,7 +194,7 @@ UnoCSS 默认 4px 基数：`0.5`=2 · `1`=4 · `1.5`=6 · `2`=8 · `2.5`=10 · `
 
 | 变量 | Light | Dark |
 | --- | --- | --- |
-| `--dp-glass-bg` | 卡片色 86% | 卡片色 86%（≈ `rgba(45,48,56,.86)`） |
+| `--dp-glass-bg` | 卡片色 86% | 卡片色 86%（跟随强调色卡片底） |
 | `--dp-glass-stroke` | 卡片边框 75% | 卡片边框 75% |
 | `--dp-glass-highlight` | 顶部 1px 白色内高光 | 顶部 1px 白色内高光（弱） |
 | `--dp-glass-blur` | 24px | 24px |
