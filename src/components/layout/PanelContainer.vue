@@ -335,7 +335,7 @@ void loadScheduleToday();
       </el-tooltip>
     </div>
     <!-- 导航布局编辑器（借鉴 Arke 布局编辑器）：编辑态可拖拽排序、点 ✕ 隐藏、恢复隐藏项、一键重置 -->
-    <div v-if="navEditing" class="mx-2 mb-1.5 px-2.5 py-2 border border-dashed border-dp-card-border rounded-[13px] bg-dp-card-bg/60">
+    <div v-if="navEditing" class="mx-1.5 mb-1.5 px-2.5 py-2 border border-dashed border-dp-card-border rounded-[13px] bg-dp-card-bg/60">
       <div class="flex items-center gap-1.5 mb-1.5">
         <span class="text-[10px] text-dp-tertiary flex-1">{{ t("panel.editNavHint") }}</span>
         <button
@@ -361,7 +361,7 @@ void loadScheduleToday();
       </div>
     </div>
     <nav
-      class="relative grid mx-2 mb-2 p-1 border border-dp-tabbar-border rounded-[13px] bg-dp-tabbar-bg shrink-0"
+      class="relative grid mx-1.5 mb-1.5 p-1 border border-dp-tabbar-border rounded-[13px] bg-dp-tabbar-bg shrink-0"
       :class="navEditing ? 'border-dashed border-dp-accent/50' : ''"
       :style="{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }"
     >
