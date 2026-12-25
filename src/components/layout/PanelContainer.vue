@@ -428,7 +428,7 @@ void loadScheduleToday();
     </nav>
     <!-- 顶部日程栏目：可隐藏，隐藏后经导航栏日程入口打开 -->
     <div
-      v-if="!ui.scheduleBarHidden"
+      v-if="!ui.scheduleBarHidden && scheduleToday.length"
       class="mx-1.5 mb-1.5 shrink-0 rounded-[12px] border border-dp-card-border card-alpha px-3 py-2 shadow-dp-card"
     >
       <div class="flex items-center gap-2">
