@@ -68,8 +68,8 @@
 | `--dp-text-secondary` | `#1f2937` | 次文字 |
 | `--dp-text-muted` | `#3f4a5c` | 说明文字 |
 | `--dp-text-tertiary` | `#5b6779` | 辅助 / 元信息 |
-| `--dp-accent` | `#2563eb`（默认，可自定义） | 强调 / 主按钮 |
-| `--dp-accent-deep` | `#1d4ed8` | 强调渐变深端 |
+| `--dp-accent` | `#4f46e5`（默认，可自定义） | 强调 / 主按钮 |
+| `--dp-accent-deep` | `#4338ca` | 强调渐变深端 |
 | `--dp-tag-soft` | `color-mix(accent 12%, #fff)` | 标签 / 选中底 |
 | `--dp-danger-soft` | `#fef0f0` | 危险操作底 |
 
@@ -88,8 +88,8 @@
 | `--dp-text-secondary` | `#dbe2ee` | 次文字 |
 | `--dp-text-muted` | `#aab3c6` | 说明文字 |
 | `--dp-text-tertiary` | `#8f9ab0` | 辅助 / 元信息 |
-| `--dp-accent` | `#3b82f6`（默认，可自定义） | 强调色 |
-| `--dp-accent-deep` | `#2563eb` | 强调深端 |
+| `--dp-accent` | `#6366f1`（默认，可自定义） | 强调色 |
+| `--dp-accent-deep` | `#4f46e5` | 强调深端 |
 | `--dp-danger-soft` | `rgba(245,108,108,.18)` | 危险操作底 |
 
 ### 4.4 配色禁令
