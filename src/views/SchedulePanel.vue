@@ -2,8 +2,8 @@
 import { onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { ElMessage } from "element-plus";
-import { Calendar, Plus } from "@element-plus/icons-vue";
-import { listSchedules, scheduleOpen } from "@/api/schedule";
+import { Calendar, Check, Plus } from "@element-plus/icons-vue";
+import { listSchedules, markScheduleStatus, scheduleOpen } from "@/api/schedule";
 import type { ScheduleEntry } from "@/types";
 
 const { t } = useI18n();
@@ -33,6 +33,15 @@ async function load() {
     ElMessage.error(String(e));
   } finally {
     loading.value = false;
+  }
+}
+
+async function toggleDone(item: ScheduleEntry) {
+  try {
+    await markScheduleStatus(item.id, "done");
+    items.value = items.value.filter((i) => i.id !== item.id);
+  } catch (e) {
+    ElMessage.error(String(e));
   }
 }
 
@@ -78,6 +87,13 @@ onMounted(() => {
             {{ timeLabel(item) }}
           </span>
           <span class="flex-1 truncate text-[12px] text-dp-secondary">{{ item.title }}</span>
+          <el-button
+            size="small"
+            text
+            :icon="Check"
+            :title="t('schedule.markDone')"
+            @click="toggleDone(item)"
+          />
           <el-button size="small" text :icon="Calendar" @click="openFull" />
         </div>
       </div>

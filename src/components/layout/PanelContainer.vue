@@ -4,12 +4,12 @@ import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { ElMessage } from "element-plus";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Calendar, ChatDotRound, Close, CopyDocument, EditPen, Grid, Hide, Key, Minus, Plus, RefreshRight, Setting, Star, Suitcase, Timer, User } from "@element-plus/icons-vue";
+import { Calendar, ChatDotRound, Check, Close, CopyDocument, EditPen, Grid, Hide, Key, Minus, Plus, RefreshRight, Setting, Star, Suitcase, Timer, User } from "@element-plus/icons-vue";
 import { useUiStore, type PanelView } from "@/stores/ui";
 import { useConfigStore } from "@/stores/config";
 import { usePomodoroStore } from "@/stores/pomodoro";
 import { panelClearance } from "@/lib/windowCtl";
-import { listSchedules, scheduleOpen } from "@/api/schedule";
+import { listSchedules, markScheduleStatus, scheduleOpen } from "@/api/schedule";
 import type { ScheduleEntry } from "@/types";
 import CommandPalette from "@/components/layout/CommandPalette.vue";
 import Launcher from "@/views/Launcher.vue";
@@ -263,6 +263,15 @@ async function loadScheduleToday() {
   }
 }
 
+async function toggleScheduleDone(item: ScheduleEntry) {
+  try {
+    await markScheduleStatus(item.id, "done");
+    scheduleToday.value = scheduleToday.value.filter((i) => i.id !== item.id);
+  } catch (e) {
+    ElMessage.error(String(e));
+  }
+}
+
 async function openScheduleWindow() {
   try {
     await scheduleOpen();
@@ -474,6 +483,13 @@ void loadScheduleToday();
               {{ item.all_day ? t("schedule.allDay") : fmtClock(item.start_at) }}
             </span>
             <span class="truncate text-dp-secondary">{{ item.title }}</span>
+            <el-button
+              size="small"
+              text
+              :icon="Check"
+              :title="t('schedule.markDone')"
+              @click="toggleScheduleDone(item)"
+            />
           </div>
           <div v-if="scheduleToday.length > 3" class="text-[10px] text-dp-tertiary">
             {{ t("dashboard.more", { n: scheduleToday.length - 3 }) }}
