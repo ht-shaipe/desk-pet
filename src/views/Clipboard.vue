@@ -568,7 +568,7 @@ const lastSyncText = computed(() => {
     <!-- 剪贴板感知推荐：按最新条目内容推荐可执行工具（ZTools 式上下文推荐） -->
     <div
       v-if="suggestions.length > 0"
-      class="flex items-center gap-1.5 mb-1.5 px-2 py-1.5 rounded-[10px] bg-dp-card-bg border border-dp-card-border shrink-0"
+      class="flex items-center gap-1.5 mb-1.5 px-2 py-1.5 rounded-[10px] clip-item-bg border border-dp-card-border shrink-0"
     >
       <span class="text-[11px] text-dp-tertiary shrink-0">{{ t("clipboard.suggestTitle") }}</span>
       <button
@@ -609,7 +609,7 @@ const lastSyncText = computed(() => {
           <div
             v-for="entry in g.entries"
             :key="entry.id"
-            class="clip-item relative bg-dp-card-bg border border-dp-card-border rounded-[10px] pt-2 pr-2.5 pb-1.5 pl-3 mb-1.5 cursor-pointer overflow-hidden transition-[border-color,box-shadow] duration-150 ease-[ease] hover:border-dp-card-hover-border hover:shadow-dp-card-hover before:content-[''] before:absolute before:left-0 before:top-0 before:bottom-0 before:w-[3px] before:bg-dp-accent before:opacity-0 before:transition-opacity before:duration-150 before:ease-[ease] hover:before:opacity-100"
+            class="clip-item relative clip-item-bg border border-dp-card-border rounded-[10px] pt-2 pr-2.5 pb-1.5 pl-3 mb-1.5 cursor-pointer overflow-hidden transition-[border-color,box-shadow] duration-150 ease-[ease] hover:border-dp-card-hover-border hover:shadow-dp-card-hover before:content-[''] before:absolute before:left-0 before:top-0 before:bottom-0 before:w-[3px] before:bg-dp-accent before:opacity-0 before:transition-opacity before:duration-150 before:ease-[ease] hover:before:opacity-100"
             :title="t('clipboard.copyTip')"
             @click="onCopyEntry(entry)"
           >
