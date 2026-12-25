@@ -275,6 +275,7 @@ async function toggleScheduleDone(item: ScheduleEntry) {
 async function openScheduleWindow() {
   try {
     await scheduleOpen();
+    ui.collapse();
   } catch (e) {
     ElMessage.error(String(e));
   }

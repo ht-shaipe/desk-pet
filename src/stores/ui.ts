@@ -80,19 +80,19 @@ export const useUiStore = defineStore("ui", () => {
   function openToolboxTool(id: string) {
     // 文档管理/接口请求/文本对比是独立窗口,AI/编程式打开直接唤起窗口
     if (id === "docconv") {
-      void import("@/api/docs").then((m) => m.docsOpen()).catch(() => undefined);
+      void import("@/api/docs").then((m) => m.docsOpen()).then(() => collapse()).catch(() => undefined);
       return;
     }
     if (id === "http") {
-      void import("@/api/toolbox").then((m) => m.httpOpen()).catch(() => undefined);
+      void import("@/api/toolbox").then((m) => m.httpOpen()).then(() => collapse()).catch(() => undefined);
       return;
     }
     if (id === "textdiff") {
-      void import("@/api/toolbox").then((m) => m.textDiffOpen()).catch(() => undefined);
+      void import("@/api/toolbox").then((m) => m.textDiffOpen()).then(() => collapse()).catch(() => undefined);
       return;
     }
     if (id === "media") {
-      void import("@/api/toolbox").then((m) => m.mediaOpen()).catch(() => undefined);
+      void import("@/api/toolbox").then((m) => m.mediaOpen()).then(() => collapse()).catch(() => undefined);
       return;
     }
     toolboxTool.value = id;

@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { ElMessage, ElMessageBox } from "element-plus";
-import { ArrowRight, Calendar, Delete, Link, MagicStick, Memo, Picture, Postcard, Search, Setting, Star, TopRight } from "@element-plus/icons-vue";
+import { ArrowRight, Calendar, Delete, Link, MagicStick, Memo, Picture, Postcard, Search, Setting, Star, StarFilled, TopRight } from "@element-plus/icons-vue";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { useClipboardStore } from "@/stores/clipboard";
 import { useConfigStore } from "@/stores/config";
@@ -45,6 +45,15 @@ function isImage(entry: ClipEntry): boolean {
 function imageUrl(filename: string): string {
   if (!clipImageDir.value) return "";
   return convertFileSrc(`${clipImageDir.value}/${filename}`);
+}
+
+/** 置顶/取消置顶：置顶条目不参与条数与图片体积淘汰 */
+async function togglePin(entry: ClipEntry) {
+  try {
+    await store.pin(entry.id, !entry.pinned);
+  } catch (e) {
+    ElMessage.error(String(e));
+  }
 }
 
 /** 内容类型：普通文本 / 网址 / JSON / SQL / 图片 */
@@ -209,8 +218,17 @@ function dayKey(d: Date): string {
 
 /** 按天分组（entries 已按时间倒序，桶自然按天从新到旧排列）。 */
 const groups = computed<DayGroup[]>(() => {
+  const result: DayGroup[] = [];
+  // 置顶条目单独成组，置于最上方，不参与按天分组
+  const pinned = filtered.value.filter((e) => e.pinned);
+  if (pinned.length) {
+    result.push({ key: "__pinned__", label: t("clipboard.pinnedGroup"), entries: pinned });
+  }
   const buckets = new Map<string, { date: Date; entries: ClipEntry[] }>();
   for (const e of filtered.value) {
+    if (e.pinned) {
+      continue;
+    }
     const date = new Date(e.updated_at);
     const key = dayKey(date);
     const bucket = buckets.get(key);
@@ -223,7 +241,6 @@ const groups = computed<DayGroup[]>(() => {
   const today = new Date();
   const todayKey = dayKey(today);
   const yestKey = dayKey(new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1));
-  const result: DayGroup[] = [];
   for (const [key, bucket] of buckets) {
     let label: string;
     if (key === todayKey) {
@@ -522,6 +539,7 @@ const lastSyncText = computed(() => {
 async function openSchedule() {
   try {
     await scheduleOpen();
+    ui.collapse();
   } catch (e) {
     ElMessage.error(String(e));
   }
@@ -677,6 +695,17 @@ async function openSchedule() {
                   @click.stop="onCollect(entry.text)"
                 >
                   <el-icon :size="12"><Star /></el-icon>
+                </span>
+                <span
+                  class="inline-flex items-center p-[3px] rounded-[5px] transition-opacity duration-150 ease-[ease] hover:text-[#f7ba2a] hover:bg-dp-tag-soft"
+                  :class="entry.pinned ? 'opacity-100 text-[#f7ba2a]' : 'opacity-0 [.clip-item:hover_&]:opacity-100'"
+                  :title="entry.pinned ? t('clipboard.unpin') : t('clipboard.pin')"
+                  @click.stop="togglePin(entry)"
+                >
+                  <el-icon :size="12">
+                    <StarFilled v-if="entry.pinned" />
+                    <Star v-else />
+                  </el-icon>
                 </span>
                 <span
                   class="inline-flex items-center p-[3px] rounded-[5px] opacity-0 transition-opacity duration-150 ease-[ease] [.clip-item:hover_&]:opacity-100 hover:text-[#f56c6c] hover:bg-dp-danger-soft"
