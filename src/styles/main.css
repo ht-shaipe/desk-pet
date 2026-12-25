@@ -14,7 +14,7 @@
   --dp-panel-border: rgba(15, 23, 42, 0.1);
   --dp-panel-shadow: 0 2px 10px rgba(31, 41, 55, 0.1), 0 12px 28px rgba(31, 41, 55, 0.07);
   --dp-card-bg: #ffffff;
-  --dp-clip-item-bg: #ffffff;
+  --dp-clip-item-bg: rgba(255, 255, 255, 0.62);
   --dp-card-alpha: rgba(255, 255, 255, 0.86);
   --dp-card-border: #dbe2ec;
   --dp-card-hover-border: color-mix(in srgb, var(--dp-accent) 55%, #ffffff);
@@ -118,7 +118,7 @@ html.dark {
   --dp-panel-shadow: 0 2px 10px rgba(0, 0, 0, 0.5), 0 12px 32px rgba(0, 0, 0, 0.35);
   /* 卡片底保持中性，强调色留给边框/悬停/标签，避免卡片整体偏色 */
   --dp-card-bg: #23262f;
-  --dp-clip-item-bg: #282c36;
+  --dp-clip-item-bg: rgba(35, 38, 47, 0.62);
   --dp-card-alpha: color-mix(in srgb, var(--dp-card-bg) 82%, transparent);
   --dp-card-border: #3a4150;
   --dp-card-hover-border: color-mix(in srgb, var(--dp-accent) 55%, #23262f);
