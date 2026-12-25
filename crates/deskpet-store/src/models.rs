@@ -277,3 +277,45 @@ impl Default for PasswordEntry {
         }
     }
 }
+
+/// 日程条目（本地存储，时间为 Unix 毫秒）。
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(default)]
+pub struct ScheduleEntry {
+    pub id: String,
+    pub title: String,
+    /// 备注/描述
+    pub note: String,
+    /// 开始时间（Unix 毫秒，本地时间对应的绝对时间戳）
+    pub start_at: i64,
+    /// 结束时间（Unix 毫秒，可选）
+    pub end_at: Option<i64>,
+    /// 全天事件：前端按本地日显示，提醒基于 start_at
+    pub all_day: bool,
+    /// 提前提醒分钟数；None/缺省 = 不提醒
+    pub remind_before_min: Option<i64>,
+    /// 已触发提醒的时间（Unix 毫秒）；非空表示已提醒，避免重复
+    pub reminded_at: Option<i64>,
+    /// todo | done | cancelled
+    pub status: String,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+impl Default for ScheduleEntry {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            title: String::new(),
+            note: String::new(),
+            start_at: 0,
+            end_at: None,
+            all_day: false,
+            remind_before_min: None,
+            reminded_at: None,
+            status: "todo".into(),
+            created_at: 0,
+            updated_at: 0,
+        }
+    }
+}

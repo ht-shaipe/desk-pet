@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { ElMessage, ElMessageBox } from "element-plus";
-import { Close, Loading } from "@element-plus/icons-vue";
+import { Back, Close, Loading, PieChart } from "@element-plus/icons-vue";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { homeDir } from "@tauri-apps/api/path";
 import {
@@ -11,24 +11,41 @@ import {
 } from "@/api/cleanup";
 import {
   closeDiskAnalyze,
+  compareDiskGrowth,
   deleteDiskAnalyze,
+  deleteDiskSnapshot,
+  detailsDiskGrowth,
+  exportDiskGrowthHtml,
+  fileDetailsDiskGrowth,
   insightsDiskAnalyze,
   layoutDiskAnalyze,
+  listDiskSnapshots,
   marksDiskAnalyze,
+  topFilesDiskAnalyze,
   planDiskAnalyze,
+  saveDiskSnapshot,
   scanDiskAnalyze,
+  systemInfoDiskAnalyze,
 } from "@/api/disk";
 import { getSettings } from "@/api/settings";
 import DiskTreemap from "@/components/disk/DiskTreemap.vue";
+import WindowHeader from "@/components/window/WindowHeader.vue";
+import { buildGrowthReportHtml } from "@/lib/growthReport";
 import { applyAccentColor, applyTheme } from "@/lib/theme";
 import { startWindowResize, type ResizeDirection } from "@/lib/windowCtl";
 import type {
   AnalyzerInsight,
   CleanupEvent,
   CleanupRemovalMode,
+  DiskGrowthEntry,
+  DiskGrowthLevel,
+  DiskGrowthReport,
   DiskLayout,
   DiskMarkInfo,
   DiskMetric,
+  DiskSnapshotMeta,
+  DiskSystemInfo,
+  DiskTopFile,
   DiskUsage,
   RemovalPlan,
 } from "@/types";
@@ -57,12 +74,57 @@ const markInfos = ref<DiskMarkInfo[]>([]);
 // 值得看看：树上顶层可回收大目录（扫描完成后刷新）
 const insights = ref<AnalyzerInsight[]>([]);
 
+// 系统空间信息（只读，进入窗口时拉取一次）
+const systemInfo = ref<DiskSystemInfo | null>(null);
+
+async function refreshSystemInfo() {
+  try {
+    systemInfo.value = await systemInfoDiskAnalyze();
+  } catch {
+    systemInfo.value = null;
+  }
+}
+
+// 最大的单个文件（扫描结束时拉取一次）
+const topFiles = ref<DiskTopFile[]>([]);
+let topFilesSeq = 0;
+
+async function refreshTopFiles() {
+  const seq = ++topFilesSeq;
+  if (!scanId.value) {
+    topFiles.value = [];
+    return;
+  }
+  try {
+    const list = await topFilesDiskAnalyze(scanId.value);
+    if (seq === topFilesSeq) {
+      topFiles.value = list;
+    }
+  } catch {
+    if (seq === topFilesSeq) {
+      topFiles.value = [];
+    }
+  }
+}
+
+/** 路径最后一段（大文件列表只显示文件名，完整路径放 tooltip）。 */
+function fileName(path: string): string {
+  return path.split("/").pop() || path;
+}
+
+/** 文件路径的父目录（点击大文件跳到所在目录）。 */
+function parentOf(path: string): string {
+  const index = path.lastIndexOf("/");
+  return index > 0 ? path.slice(0, index) : "/";
+}
+
 let insightsSeq = 0;
 async function refreshInsights() {
   const scan = scanId.value;
   const seq = ++insightsSeq;
   if (!scan) {
     insights.value = [];
+  topFiles.value = [];
     return;
   }
   try {
@@ -73,6 +135,7 @@ async function refreshInsights() {
   } catch {
     if (seq === insightsSeq) {
       insights.value = [];
+  topFiles.value = [];
     }
   }
 }
@@ -281,6 +344,7 @@ function resetResults() {
   scanId.value = "";
   activeJobId.value = "";
   insights.value = [];
+  topFiles.value = [];
   disk.value = null;
   markPaths.value = new Set();
   markInfos.value = [];
@@ -366,6 +430,7 @@ function handleEvent(data: CleanupEvent) {
       void refreshLayout();
       void refreshMarks();
       void refreshInsights();
+      void refreshTopFiles();
       void refreshDiskUsage();
       break;
     case "deleting":
@@ -661,6 +726,215 @@ async function closeWindow() {
   }
 }
 
+/* ---------- 空间变化：快照保存与对比 ---------- */
+
+const growthOpen = ref(false);
+const snapshots = ref<DiskSnapshotMeta[]>([]);
+const snapshotSaving = ref(false);
+const growthLoading = ref(false);
+const growth = ref<DiskGrowthReport | null>(null);
+const growthPath = ref("");
+const growthDetails = ref<DiskGrowthEntry[]>([]);
+const growthDetailDone = ref(false);
+/** 下钻视角：目录聚合 / 单个文件 */
+const growthDetailMode = ref<"dir" | "file">("dir");
+let growthDetailOffset = 0;
+const GROWTH_DETAIL_PAGE = 200;
+
+async function openGrowth() {
+  growthOpen.value = true;
+  await refreshSnapshots();
+}
+
+async function refreshSnapshots() {
+  try {
+    snapshots.value = await listDiskSnapshots();
+  } catch (e) {
+    ElMessage.error(String(e));
+  }
+}
+
+async function saveSnapshot() {
+  if (!scanId.value || snapshotSaving.value) {
+    return;
+  }
+  snapshotSaving.value = true;
+  try {
+    await saveDiskSnapshot(scanId.value);
+    await refreshSnapshots();
+    ElMessage.success(t("analyzer.growth.saved"));
+  } catch (e) {
+    ElMessage.error(String(e));
+  } finally {
+    snapshotSaving.value = false;
+  }
+}
+
+async function removeSnapshot(file: string) {
+  try {
+    await ElMessageBox.confirm(
+      t("analyzer.growth.deleteConfirm"),
+      t("common.delete"),
+      { type: "warning", confirmButtonText: t("common.confirm"), cancelButtonText: t("common.cancel") },
+    );
+  } catch {
+    return;
+  }
+  try {
+    await deleteDiskSnapshot(file);
+    if (growth.value?.previous.file === file) {
+      growth.value = null;
+      growthPath.value = "";
+      growthDetails.value = [];
+    }
+    await refreshSnapshots();
+  } catch (e) {
+    ElMessage.error(String(e));
+  }
+}
+
+async function compareGrowth(file: string) {
+  if (!scanId.value || growthLoading.value) {
+    return;
+  }
+  growthLoading.value = true;
+  growthPath.value = "";
+  growthDetails.value = [];
+  try {
+    const report = await compareDiskGrowth(scanId.value, file);
+    // 只展示有变化的目录：稳定项对增长榜没有信息量
+    growth.value = {
+      ...report,
+      entries: report.entries.filter((entry) => entry.level !== "stable"),
+    };
+  } catch (e) {
+    ElMessage.error(String(e));
+  } finally {
+    growthLoading.value = false;
+  }
+}
+
+async function openGrowthDetails(path: string) {
+  growthPath.value = path;
+  growthDetails.value = [];
+  growthDetailOffset = 0;
+  growthDetailDone.value = false;
+  await loadMoreGrowthDetails();
+}
+
+async function loadMoreGrowthDetails() {
+  if (!growth.value || !growthPath.value || growthDetailDone.value) {
+    return;
+  }
+  try {
+    const page =
+      growthDetailMode.value === "file"
+        ? await fileDetailsDiskGrowth(
+            scanId.value,
+            growth.value.previous.file,
+            growthPath.value,
+            growthDetailOffset,
+            GROWTH_DETAIL_PAGE,
+          )
+        : await detailsDiskGrowth(
+            scanId.value,
+            growth.value.previous.file,
+            growthPath.value,
+            growthDetailOffset,
+            GROWTH_DETAIL_PAGE,
+          );
+    growthDetails.value.push(...page);
+    growthDetailOffset += page.length;
+    growthDetailDone.value = page.length < GROWTH_DETAIL_PAGE;
+  } catch (e) {
+    ElMessage.error(String(e));
+    growthDetailDone.value = true;
+  }
+}
+
+/** 切换下钻视角（目录 / 文件），清空后按新视角重新拉取。 */
+function switchGrowthDetailMode(mode: "dir" | "file") {
+  if (growthDetailMode.value === mode || !growthPath.value) {
+    return;
+  }
+  growthDetailMode.value = mode;
+  growthDetails.value = [];
+  growthDetailOffset = 0;
+  growthDetailDone.value = false;
+  void loadMoreGrowthDetails();
+}
+
+/** 把当前对比结果导出为自包含的 HTML 报告。 */
+async function exportGrowthReport() {
+  if (!growth.value) {
+    return;
+  }
+  const levels: Record<DiskGrowthLevel, string> = {
+    significant: levelLabel("significant"),
+    fast: levelLabel("fast"),
+    minor: levelLabel("minor"),
+    stable: levelLabel("stable"),
+    decreased: levelLabel("decreased"),
+    new: levelLabel("new"),
+  };
+  const html = buildGrowthReportHtml(growth.value, {
+    title: t("analyzer.growth.report.title"),
+    root: t("analyzer.growth.report.root"),
+    previous: t("analyzer.growth.report.previous"),
+    current: t("analyzer.growth.report.current"),
+    totalBefore: t("analyzer.growth.report.totalBefore"),
+    totalAfter: t("analyzer.growth.report.totalAfter"),
+    change: t("analyzer.growth.report.change"),
+    path: t("analyzer.growth.report.path"),
+    level: t("analyzer.growth.report.level"),
+    diff: t("analyzer.growth.report.diff"),
+    empty: t("analyzer.growth.report.empty"),
+    levels,
+  });
+  const date = new Date().toISOString().slice(0, 10);
+  try {
+    const saved = await exportDiskGrowthHtml(html, `disk-growth-${date}.html`);
+    if (saved) {
+      ElMessage.success(t("analyzer.growth.exported"));
+    }
+  } catch (e) {
+    ElMessage.error(String(e));
+  }
+}
+
+/** 变化分级颜色：增长暖色、减少绿色、无变化中性。 */
+function levelDot(level: DiskGrowthLevel): string {
+  switch (level) {
+    case "significant":
+      return "bg-[var(--el-color-danger)]";
+    case "fast":
+      return "bg-[var(--el-color-warning)]";
+    case "minor":
+      return "bg-dp-accent";
+    case "new":
+      return "bg-dp-accent";
+    case "decreased":
+      return "bg-[var(--el-color-success)]";
+    default:
+      return "bg-dp-divider";
+  }
+}
+
+function levelLabel(level: DiskGrowthLevel): string {
+  return t(`analyzer.growth.level.${level}`);
+}
+
+/** 带符号的字节差：+1.2 GB / -300 MB / 0 B。 */
+function signed(bytes: number): string {
+  if (bytes > 0) {
+    return `+${fmt(bytes)}`;
+  }
+  if (bytes < 0) {
+    return `-${fmt(-bytes)}`;
+  }
+  return fmt(0);
+}
+
 function onKeydown(event: KeyboardEvent) {
   // Element Plus 弹层（确认框/对话框）打开时禁用全部快捷键，避免对底层视图误操作
   if (document.querySelector(".el-overlay")) {
@@ -779,6 +1053,7 @@ async function syncTheme() {
 
 onMounted(async () => {
   void syncTheme();
+  void refreshSystemInfo();
   // 用户在主窗口改主题后切回分析窗口时重新同步（auto 跟随系统已由 theme 模块监听）
   window.addEventListener("focus", syncTheme);
   observeCanvas();
@@ -808,20 +1083,19 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="flex h-screen min-h-0 flex-col bg-[var(--dp-panel-bg)] text-dp-secondary">
+  <div class="flex h-screen min-h-0 flex-col bg-[var(--el-bg-color)] text-dp-secondary">
     <!-- 顶栏：面包屑 + 控制 -->
-    <div
-      class="flex shrink-0 items-center gap-2 border-b border-dp-divider px-3 py-2"
-      data-tauri-drag-region
-    >
-      <div
-        class="flex min-w-0 flex-1 items-center gap-0.5 overflow-hidden"
-        data-tauri-drag-region
-      >
-        <span class="shrink-0 text-[13px] font-bold tracking-[1px] text-dp-primary">
-          {{ t("analyzer.title") }}
-        </span>
-        <span class="mx-1.5 shrink-0 text-dp-tertiary">·</span>
+    <WindowHeader :title="t('analyzer.title')" :icon="PieChart" @close="closeWindow">
+      <div class="flex min-w-0 flex-1 items-center gap-0.5 overflow-hidden">
+        <el-button
+          v-if="viewPath && viewPath !== rootPath"
+          size="small"
+          text
+          class="shrink-0 !p-0.5"
+          :title="t('analyzer.up')"
+          :icon="Back"
+          @click="drillUp"
+        />
         <template v-for="(crumb, index) in crumbs" :key="crumb.path">
           <button
             type="button"
@@ -852,17 +1126,19 @@ onBeforeUnmount(() => {
         id="analyzer-filter"
         v-model="filterText"
         size="small"
-        class="w-44"
+        class="w-36 min-w-[88px]"
         clearable
         :placeholder="t('analyzer.filterPlaceholder')"
         :disabled="busy"
         @input="refreshLayout"
       />
+      <el-button size="small" :disabled="busy || !scanId" @click="openGrowth">
+        {{ t("analyzer.growth.title") }}
+      </el-button>
       <el-button size="small" :disabled="busy || !rootPath" @click="startScan">
         {{ t("analyzer.rescan") }}
       </el-button>
-      <el-button size="small" text @click="closeWindow">{{ t("analyzer.close") }}</el-button>
-    </div>
+    </WindowHeader>
 
     <div class="flex min-h-0 flex-1">
       <!-- treemap 画布 -->
@@ -900,7 +1176,7 @@ onBeforeUnmount(() => {
         <!-- 底部状态条 -->
         <div
           v-if="phase === 'ready'"
-          class="absolute inset-x-0 bottom-0 flex items-center gap-3 border-t border-dp-divider bg-[color-mix(in_srgb,var(--dp-panel-bg)_88%,transparent)] px-3 py-1 text-[11px] text-dp-muted"
+          class="absolute inset-x-0 bottom-0 flex flex-wrap items-center gap-x-3 gap-y-0.5 border-t border-dp-divider bg-[color-mix(in_srgb,var(--dp-panel-bg)_88%,transparent)] px-3 py-1 text-[11px] tabular-nums text-dp-muted"
         >
           <span>{{ t("toolbox.tools.cleanup.found") }} {{ stats.dirs }} {{ t("analyzer.dirs") }}</span>
           <span>{{ fmt(stats.bytes) }}</span>
@@ -914,7 +1190,7 @@ onBeforeUnmount(() => {
           <span v-if="staleAfterDelete" class="text-[#e6a23c]">
             {{ t("analyzer.staleHint") }}
           </span>
-          <span class="ml-auto text-dp-tertiary">{{ t("analyzer.shortcutHint") }}</span>
+          <span class="ml-auto hidden text-dp-tertiary min-[1080px]:inline">{{ t("analyzer.shortcutHint") }}</span>
         </div>
       </div>
 
@@ -964,7 +1240,7 @@ onBeforeUnmount(() => {
                 </el-button>
               </div>
             </template>
-            <div v-else class="py-2 text-[11px] leading-[1.6] text-dp-tertiary">
+            <div v-else class="text-[10.5px] leading-[1.6] text-dp-tertiary">
               {{ t("analyzer.noSelection") }}
             </div>
 
@@ -978,12 +1254,8 @@ onBeforeUnmount(() => {
               <div
                 v-for="item in insights"
                 :key="item.path"
-                class="mb-1 flex cursor-pointer items-center gap-1.5 rounded-[8px] border px-2 py-1 transition-[background] hover:bg-dp-hover-bg"
-                :class="
-                  markPaths.has(item.path)
-                    ? 'border-dp-accent bg-[color-mix(in_srgb,var(--dp-accent)_10%,var(--dp-card-bg))]'
-                    : 'border-dp-card-border bg-dp-card-bg'
-                "
+                class="mb-0.5 flex cursor-pointer items-center gap-1.5 rounded-[8px] px-1.5 py-1 transition-[background] hover:bg-dp-hover-bg"
+                :class="markPaths.has(item.path) ? 'bg-dp-tag-soft' : ''"
                 :title="item.path"
                 @click="onDrill(item.path)"
               >
@@ -1000,7 +1272,39 @@ onBeforeUnmount(() => {
                 <span class="shrink-0 text-[10px] text-dp-tertiary">
                   {{ t(`disk.reclaim.${item.reclaim}`) }}
                 </span>
-                <span class="shrink-0 text-[11px] text-dp-secondary">{{ fmt(item.bytes) }}</span>
+                <span class="shrink-0 text-[11px] tabular-nums text-dp-secondary">{{ fmt(item.bytes) }}</span>
+              </div>
+            </template>
+
+            <!-- 大文件：扫描时收集的最大单文件，可勾选进删除清单 -->
+            <template v-if="topFiles.length > 0">
+              <div class="mb-1 mt-4 flex items-center gap-1.5">
+                <span class="text-[11px] font-semibold tracking-[0.03em] text-dp-tertiary">
+                  {{ t("analyzer.topFiles") }}
+                </span>
+                <span class="text-[10px] tabular-nums text-dp-tertiary">
+                  {{ Math.min(topFiles.length, 12) }} / {{ topFiles.length }}
+                </span>
+              </div>
+              <div
+                v-for="file in topFiles.slice(0, 12)"
+                :key="file.path"
+                class="mb-0.5 flex items-center gap-1.5 rounded-[8px] px-1.5 py-1 transition-[background] hover:bg-dp-hover-bg"
+                :class="markPaths.has(file.path) ? 'bg-dp-tag-soft' : ''"
+              >
+                <el-checkbox
+                  class="shrink-0 [&_.el-checkbox\_\_label]:p-0"
+                  :model-value="markPaths.has(file.path)"
+                  :disabled="busy"
+                  @change="toggleMark(file.path)"
+                  @click.stop
+                />
+                <span
+                  class="min-w-0 flex-1 cursor-pointer truncate text-[10.5px] text-dp-muted hover:text-dp-primary"
+                  :title="file.path"
+                  @click="onDrill(parentOf(file.path))"
+                >{{ fileName(file.path) }}</span>
+                <span class="shrink-0 text-[10px] tabular-nums text-dp-tertiary">{{ fmt(file.bytes) }}</span>
               </div>
             </template>
 
@@ -1062,6 +1366,25 @@ onBeforeUnmount(() => {
                 {{ t("analyzer.freeNow", { size: fmt(disk.available) }) }}
               </span>
             </div>
+
+            <!-- 系统空间（只读）：本地 Time Machine 快照 -->
+            <div class="mb-1 mt-4 text-[11px] font-semibold tracking-[0.03em] text-dp-tertiary">
+              {{ t("analyzer.systemSpace") }}
+            </div>
+            <template v-if="systemInfo">
+              <div v-if="systemInfo.tmError" class="text-[10px] leading-[1.5] text-dp-tertiary">
+                {{ t("analyzer.tmUnavailable") }}
+              </div>
+              <template v-else>
+                <div class="flex items-center gap-1.5 text-[10.5px] text-dp-muted">
+                  <span>{{ t("analyzer.tmSnapshots") }}</span>
+                  <span class="ml-auto tabular-nums text-dp-secondary">{{ systemInfo.tmSnapshots.length }}</span>
+                </div>
+                <div class="mt-0.5 text-[10px] leading-[1.5] text-dp-tertiary">
+                  {{ t("analyzer.tmHint") }}
+                </div>
+              </template>
+            </template>
           </div>
         </el-scrollbar>
 
@@ -1165,6 +1488,132 @@ onBeforeUnmount(() => {
         </div>
       </div>
     </div>
+
+    <!-- 空间变化：保存快照并与当前扫描结果对比 -->
+    <el-dialog
+      v-model="growthOpen"
+      :title="t('analyzer.growth.title')"
+      width="min(620px, calc(100vw - 24px))"
+      class="dp-dialog"
+    >
+      <div class="flex flex-col gap-2">
+        <div class="flex items-center gap-2">
+          <span
+            class="min-w-0 flex-1 truncate font-[ui-monospace,Menlo,monospace] text-[11px] text-dp-secondary"
+            :title="rootPath"
+          >{{ rootPath }}</span>
+          <el-button
+            size="small"
+            type="primary"
+            :loading="snapshotSaving"
+            :disabled="!scanId || busy"
+            @click="saveSnapshot"
+          >
+            {{ t("analyzer.growth.save") }}
+          </el-button>
+        </div>
+
+        <div class="max-h-40 overflow-y-auto rounded-[8px] border border-dp-card-border">
+          <div
+            v-for="snap in snapshots"
+            :key="snap.file"
+            class="flex items-center gap-2 border-t border-dp-divider px-2 py-1.5 first:border-t-0"
+          >
+            <span class="shrink-0 text-[11px] text-dp-secondary">{{ snap.date }}</span>
+            <span class="shrink-0 text-[10px] tabular-nums text-dp-tertiary">{{ fmt(snap.totalSize) }}</span>
+            <span class="min-w-0 flex-1 truncate text-[10px] text-dp-tertiary" :title="snap.root">{{ snap.root }}</span>
+            <el-button
+              size="small"
+              text
+              type="primary"
+              :loading="growthLoading && growth?.previous.file !== snap.file"
+              :disabled="busy || !scanId"
+              @click="compareGrowth(snap.file)"
+            >
+              {{ t("analyzer.growth.compare") }}
+            </el-button>
+            <el-button size="small" text type="danger" @click="removeSnapshot(snap.file)">
+              {{ t("common.delete") }}
+            </el-button>
+          </div>
+          <div v-if="snapshots.length === 0" class="px-2 py-3 text-center text-[11px] text-dp-tertiary">
+            {{ t("analyzer.growth.empty") }}
+          </div>
+        </div>
+
+        <template v-if="growth">
+          <div class="flex items-center gap-2 text-[11px]">
+            <span class="font-semibold text-dp-secondary">{{ t("analyzer.growth.result") }}</span>
+            <span class="text-dp-tertiary">{{ fmt(growth.totalOld) }} → {{ fmt(growth.totalNew) }}</span>
+            <span
+              class="tabular-nums"
+              :class="growth.totalNew >= growth.totalOld ? 'text-[var(--el-color-warning)]' : 'text-[var(--el-color-success)]'"
+            >{{ signed(growth.totalNew - growth.totalOld) }}</span>
+            <el-button size="small" text class="ml-auto" @click="exportGrowthReport">
+              {{ t("analyzer.growth.export") }}
+            </el-button>
+          </div>
+          <div class="max-h-72 overflow-y-auto rounded-[8px] border border-dp-card-border">
+            <button
+              v-for="item in growth.entries"
+              :key="item.path"
+              type="button"
+              class="flex w-full cursor-pointer items-center gap-2 border-t border-dp-divider px-2 py-1.5 text-left first:border-t-0 hover:bg-dp-hover-bg"
+              :title="item.path"
+              @click="openGrowthDetails(item.path)"
+            >
+              <span class="size-1.5 shrink-0 rounded-full" :class="levelDot(item.level)" aria-hidden="true" />
+              <span class="min-w-0 flex-1 truncate text-[11px] text-dp-muted">{{ item.path }}</span>
+              <span class="shrink-0 text-[10px] text-dp-tertiary">{{ levelLabel(item.level) }}</span>
+              <span
+                class="w-16 shrink-0 text-right text-[11px] tabular-nums"
+                :class="item.diff > 0 ? 'text-[var(--el-color-warning)]' : item.diff < 0 ? 'text-[var(--el-color-success)]' : 'text-dp-tertiary'"
+              >{{ signed(item.diff) }}</span>
+            </button>
+            <div v-if="growth.entries.length === 0" class="px-2 py-3 text-center text-[11px] text-dp-tertiary">
+              {{ t("analyzer.growth.noChange") }}
+            </div>
+          </div>
+        </template>
+
+        <template v-if="growthPath">
+          <div class="flex items-center gap-2 border-t border-dashed border-dp-divider pt-2">
+            <span
+              class="min-w-0 flex-1 truncate font-[ui-monospace,Menlo,monospace] text-[10px] text-dp-secondary"
+              :title="growthPath"
+            >{{ growthPath }}</span>
+            <div class="flex shrink-0 items-center gap-0.5 rounded-full bg-dp-btn-bg p-[2px] text-[10px]">
+              <button
+                type="button"
+                class="cursor-pointer rounded-full px-2 py-[2px] leading-none"
+                :class="growthDetailMode === 'dir' ? 'bg-dp-card-bg font-medium text-dp-primary' : 'text-dp-tertiary'"
+                @click="switchGrowthDetailMode('dir')"
+              >{{ t("analyzer.growth.modeDir") }}</button>
+              <button
+                type="button"
+                class="cursor-pointer rounded-full px-2 py-[2px] leading-none"
+                :class="growthDetailMode === 'file' ? 'bg-dp-card-bg font-medium text-dp-primary' : 'text-dp-tertiary'"
+                @click="switchGrowthDetailMode('file')"
+              >{{ t("analyzer.growth.modeFile") }}</button>
+            </div>
+            <el-button size="small" text @click="growthPath = ''; growthDetails = []">
+              {{ t("common.close") }}
+            </el-button>
+          </div>
+          <div class="max-h-44 overflow-y-auto rounded-[8px] bg-dp-btn-bg px-2 py-1">
+            <div v-for="row in growthDetails" :key="row.path" class="flex items-center gap-2 py-0.5">
+              <span class="min-w-0 flex-1 truncate text-[10px] text-dp-muted" :title="row.path">{{ row.name }}</span>
+              <span class="shrink-0 text-[10px] tabular-nums" :class="row.diff > 0 ? 'text-[var(--el-color-warning)]' : row.diff < 0 ? 'text-[var(--el-color-success)]' : 'text-dp-tertiary'">
+                {{ signed(row.diff) }}
+              </span>
+            </div>
+            <el-button v-if="!growthDetailDone" size="small" text class="w-full" @click="loadMoreGrowthDetails">
+              {{ t("analyzer.growth.more") }}
+            </el-button>
+          </div>
+        </template>
+      </div>
+    </el-dialog>
 
     <!-- 无边框窗口的边缘/四角缩放手柄（复用面板同款轮询式 resize） -->
     <div class="pointer-events-none fixed inset-0 z-50" aria-hidden="true">

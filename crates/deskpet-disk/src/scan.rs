@@ -53,6 +53,18 @@ impl Default for ScanLimits {
     }
 }
 
+impl ScanLimits {
+    /// 快速档：更浅的深度与更小的访问预算，换取更短的等待（结果可能不完整，
+    /// 由 `ScanStats::complete` 如实标注）；深度档用 [`ScanLimits::default`]。
+    pub fn quick() -> Self {
+        Self {
+            max_depth: 8,
+            max_dir_visits: 50_000,
+            ..Self::default()
+        }
+    }
+}
+
 /// 扫描选项。
 #[derive(Debug, Clone, Copy)]
 pub struct ScanOptions {
@@ -103,6 +115,10 @@ pub struct ScanStats {
     pub truncated: bool,
     /// 是否在访问预算内完成（false = 结果不完整）
     pub complete: bool,
+    /// 并行遍历耗时（毫秒）
+    pub walk_ms: u64,
+    /// 硬链接归属重算耗时（毫秒）
+    pub resolve_ms: u64,
 }
 
 /// 扫描结果。
@@ -362,6 +378,23 @@ pub fn scan_candidates(
         depth: 0,
         top: shared.root_name.clone(),
     });
+    // 已知大块垃圾：位于剪枝目录内的固定路径单独入队，否则正常遍历永远到不了。
+    // 这些路径的祖先不会被作为候选发出，因此不会与主遍历重复计量。
+    if let Some(home) = home {
+        for suffix in classify::EXTRA_SCAN_ROOTS {
+            let path = home.join(suffix);
+            if path.is_dir() {
+                pool.push(ScanJob {
+                    top: path
+                        .file_name()
+                        .map(|name| name.to_string_lossy().into_owned())
+                        .unwrap_or_default(),
+                    path,
+                    depth: 0,
+                });
+            }
+        }
+    }
 
     let shared_ref = &shared;
     let pool_ref = &pool;
@@ -377,11 +410,13 @@ pub fn scan_candidates(
         return Err(DiskError::Cancelled);
     }
 
+    let walk_ms = shared.started.elapsed().as_millis() as u64;
     let mut candidates = std::mem::take(&mut *shared.candidates.lock().unwrap());
     // 硬链接字节归属重算：并行扫描"先到先得"受线程调度影响，
     // 统一按 inode 归到确定的位置，保证两次扫描同一候选字节一致。
     let occurrences = std::mem::take(&mut *shared.hardlink_occurrences.lock().unwrap());
     resolve_hardlink_attribution(&mut candidates, &occurrences);
+    let resolve_ms = shared.started.elapsed().as_millis() as u64 - walk_ms;
     let stats = ScanStats {
         dirs: shared.dirs.load(Ordering::Relaxed),
         files: shared.files.load(Ordering::Relaxed),
@@ -391,6 +426,8 @@ pub fn scan_candidates(
         truncated: shared.truncated.load(Ordering::Relaxed),
         complete: shared.complete.load(Ordering::Relaxed)
             && shared.errors.load(Ordering::Relaxed) == 0,
+        walk_ms,
+        resolve_ms,
     };
     progress(ScanProgress {
         dirs: stats.dirs,

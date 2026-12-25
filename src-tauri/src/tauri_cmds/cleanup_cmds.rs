@@ -13,7 +13,7 @@ use std::{
         Arc, Mutex,
         atomic::{AtomicBool, AtomicU64, Ordering},
     },
-    time::{Duration, SystemTime},
+    time::{Duration, Instant, SystemTime},
 };
 
 use axum::{
@@ -107,6 +107,10 @@ pub(crate) enum CleanupEvent {
         truncated: bool,
         complete: bool,
         duration_ms: u64,
+        /// 并行遍历耗时（毫秒）
+        walk_ms: u64,
+        /// 硬链接归属重算耗时（毫秒）
+        resolve_ms: u64,
     },
     Deleting {
         path: String,
@@ -239,6 +243,30 @@ pub(crate) struct ScanResult {
     /// 家目录（守卫与家目录相对规则使用）
     pub(crate) home: Option<PathBuf>,
     pub(crate) candidates: HashMap<String, CachedCandidate>,
+    /// 原始候选（按字节降序），供分页浏览
+    pub(crate) items: Vec<CandidateDto>,
+    /// 会话创建时间：超过 TTL 或超出会话数上限时丢弃
+    pub(crate) inserted_at: Instant,
+}
+
+/// 扫描会话保留时长（LightC 同为 60 分钟）：用户扫完还要浏览、复核，不能过早失效。
+const SCAN_TTL: Duration = Duration::from_secs(60 * 60);
+/// 最多保留的扫描会话数（每个会话都持有完整候选，防止内存无限增长）。
+const MAX_SCANS: usize = 4;
+
+/// 清理过期 / 超量的扫描会话。
+fn purge_scans(scans: &mut HashMap<String, Arc<ScanResult>>) {
+    scans.retain(|_, scan| scan.inserted_at.elapsed() < SCAN_TTL);
+    while scans.len() >= MAX_SCANS {
+        let Some(oldest) = scans
+            .iter()
+            .min_by_key(|(_, scan)| scan.inserted_at)
+            .map(|(key, _)| key.clone())
+        else {
+            break;
+        };
+        scans.remove(&oldest);
+    }
 }
 
 pub(crate) struct JobEntry {
@@ -406,7 +434,11 @@ async fn events(
 
 /// 启动规则化扫描任务，返回该任务的 SSE 地址。
 #[tauri::command]
-pub async fn disk_cleanup_scan(root: String, log_days: u32) -> Result<CleanupStream, String> {
+pub async fn disk_cleanup_scan(
+    root: String,
+    log_days: u32,
+    deep: Option<bool>,
+) -> Result<CleanupStream, String> {
     let display_root = PathBuf::from(root.trim());
     let root = display_root
         .canonicalize()
@@ -418,8 +450,8 @@ pub async fn disk_cleanup_scan(root: String, log_days: u32) -> Result<CleanupStr
     let home = std::env::var_os("HOME").map(PathBuf::from);
 
     let svc = service().await?;
-    // 新扫描替换旧的暂存结果，避免反复扫描累积占用内存
-    svc.scans.lock().unwrap().clear();
+    // 扫描会话按 TTL / 数量上限保留（可同时参考多次扫描），超出的丢弃
+    purge_scans(&mut svc.scans.lock().unwrap());
     let (job_id, tx, cancel) = svc.create_job();
     let url = format!("http://127.0.0.1:{}/cleanup/events/{}", svc.port, job_id);
     let scans = svc.scans.clone();
@@ -446,7 +478,12 @@ pub async fn disk_cleanup_scan(root: String, log_days: u32) -> Result<CleanupStr
                 ScanOptions {
                     log_days: log_days.min(3650),
                 },
-                ScanLimits::default(),
+                // 默认深度档（与旧行为一致）；快速档交换更浅的深度与更小的访问预算
+                if deep.unwrap_or(true) {
+                    ScanLimits::default()
+                } else {
+                    ScanLimits::quick()
+                },
                 &cancel,
                 &mut |progress| {
                     let _ = tx.send(CleanupEvent::Progress {
@@ -537,6 +574,8 @@ pub async fn disk_cleanup_scan(root: String, log_days: u32) -> Result<CleanupStr
                         }
                     }
                     let count = candidates.len();
+                    let mut items = dtos;
+                    items.sort_by_key(|item| std::cmp::Reverse(item.bytes));
                     scans.lock().unwrap().insert(
                         store_id,
                         Arc::new(ScanResult {
@@ -544,6 +583,8 @@ pub async fn disk_cleanup_scan(root: String, log_days: u32) -> Result<CleanupStr
                             display_root,
                             home,
                             candidates,
+                            items,
+                            inserted_at: Instant::now(),
                         }),
                     );
                     let _ = tx.send(CleanupEvent::ScanDone {
@@ -553,7 +594,9 @@ pub async fn disk_cleanup_scan(root: String, log_days: u32) -> Result<CleanupStr
                         errors: output.stats.errors,
                         truncated: output.stats.truncated,
                         complete: output.stats.complete,
-                        duration_ms: 0,
+                        duration_ms: output.stats.walk_ms + output.stats.resolve_ms,
+                        walk_ms: output.stats.walk_ms,
+                        resolve_ms: output.stats.resolve_ms,
                     });
                 }
             }
@@ -762,6 +805,103 @@ pub async fn disk_cleanup_delete(
     Ok(CleanupStream { job_id, url })
 }
 
+/* ---------------- 应用缓存（AI 工具 / 编辑器） ---------------- */
+
+/// 最近一次应用缓存扫描允许清理的路径；清理只接受这份集合，防前端伪造。
+static APP_CACHE_SCAN: Mutex<Option<std::collections::HashSet<PathBuf>>> = Mutex::new(None);
+
+/// 应用缓存扫描结果。
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppCacheScanResult {
+    entries: Vec<deskpet_disk::app_cache::AppCacheEntry>,
+    total_bytes: u64,
+}
+
+/// 扫描声明的应用缓存目录（只含缓存白名单目录，不动配置 / 登录态 / 会话）。
+#[tauri::command]
+pub async fn app_cache_scan() -> Result<AppCacheScanResult, String> {
+    let home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .ok_or_else(|| "无法确定用户目录".to_string())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        // 遍历 + 测厚是重 IO：降 utility 档
+        let _ = deskpet_os::thread_qos::set_utility();
+        let cancel = AtomicBool::new(false);
+        let entries = deskpet_disk::app_cache::scan(&home, 6, &cancel);
+        let total_bytes = entries.iter().map(|entry| entry.bytes).sum();
+        *APP_CACHE_SCAN.lock().unwrap() = Some(
+            entries
+                .iter()
+                .map(|entry| PathBuf::from(&entry.path))
+                .collect(),
+        );
+        Ok(AppCacheScanResult {
+            entries,
+            total_bytes,
+        })
+    })
+    .await
+    .map_err(|err| err.to_string())?
+}
+
+/// 把选中的应用缓存目录移到回收站（只接受最近一次扫描结果，并再次校验路径归属）。
+#[tauri::command]
+pub async fn app_cache_clean(paths: Vec<String>) -> Result<u64, String> {
+    if paths.is_empty() {
+        return Err("请先勾选要清理的缓存".to_string());
+    }
+    let home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .ok_or_else(|| "无法确定用户目录".to_string())?;
+    let allowed = APP_CACHE_SCAN
+        .lock()
+        .unwrap()
+        .clone()
+        .ok_or_else(|| "请先扫描应用缓存".to_string())?;
+    let mut targets = Vec::with_capacity(paths.len());
+    for path in &paths {
+        let target = PathBuf::from(path);
+        if !allowed.contains(&target) {
+            return Err("所选缓存不在最近一次扫描结果中，请重新扫描".to_string());
+        }
+        deskpet_disk::app_cache::validate_clean_path(&home, &target)?;
+        targets.push(target);
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let refs: Vec<&std::path::Path> = targets.iter().map(PathBuf::as_path).collect();
+        trash::delete_all(refs).map_err(|err| format!("移入回收站失败: {err}"))?;
+        Ok(targets.len() as u64)
+    })
+    .await
+    .map_err(|err| err.to_string())?
+}
+
+/// 分页读取缓存的扫描候选（按大小降序）。
+///
+/// SSE 流之外的第二条读取通道：会话在 TTL 内保留，前端重连或只想浏览
+/// 前 N 条时不必重新扫描。
+#[tauri::command]
+pub async fn disk_cleanup_candidates(
+    scan_job_id: String,
+    offset: usize,
+    limit: usize,
+) -> Result<Vec<CandidateDto>, String> {
+    let svc = service().await?;
+    let mut scans = svc.scans.lock().unwrap();
+    purge_scans(&mut scans);
+    let scan = scans
+        .get(&scan_job_id)
+        .ok_or_else(|| "扫描结果已失效，请重新扫描".to_string())?;
+    Ok(scan
+        .items
+        .iter()
+        .skip(offset)
+        .take(limit.clamp(1, 1000))
+        .cloned()
+        .collect())
+}
+
 /// 请求停止扫描或删除任务（幂等）。
 #[tauri::command]
 pub async fn disk_cleanup_cancel(job_id: String) -> Result<(), String> {
@@ -862,6 +1002,8 @@ mod tests {
             truncated: false,
             complete: true,
             duration_ms: 0,
+            walk_ms: 0,
+            resolve_ms: 0,
         })
         .unwrap();
         drop(tx);
@@ -1046,6 +1188,8 @@ mod tests {
             root: root.clone(),
             display_root: root.clone(),
             home: Some(home.clone()),
+            items: Vec::new(),
+            inserted_at: Instant::now(),
             candidates: HashMap::from([
                 candidate(&info, None, Risk::Safe),
                 candidate(&risky, Some(Reclaim::Temporary), Risk::Risky),

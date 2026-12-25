@@ -212,7 +212,7 @@ body::-webkit-scrollbar,
  * 整个应用看上去就是一个没有圆角的暗色方框。这里把遮罩裁剪到卡片圆角矩形内；
  * 弹窗位置由下方 .el-dialog 限高规则约束（顶部外边距保底 50px），始终落在裁剪区内。
  * 若调整 PanelContainer 卡片的 inset 或圆角，需同步修改这里。 */
-.el-overlay {
+.dp-panel-window .el-overlay {
   clip-path: inset(42px 8px 8px 8px round 16px);
 }
 

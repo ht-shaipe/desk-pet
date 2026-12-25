@@ -5,7 +5,7 @@ use crate::Result;
 use crate::migrate::migrate_json;
 use crate::models::{
     ChatEntry, ClipEntry, Favorite, HttpEnv, HttpHistory, HttpRespRecord, HttpSaved,
-    LauncherConfig, LauncherItem, Note, PasswordEntry,
+    LauncherConfig, LauncherItem, Note, PasswordEntry, ScheduleEntry,
 };
 
 const DB_FILE: &str = "deskpet.db";
@@ -422,7 +422,22 @@ CREATE TABLE IF NOT EXISTS password_entry (
     create_time TEXT NOT NULL DEFAULT '',
     update_time TEXT NOT NULL DEFAULT ''
 );
-CREATE INDEX IF NOT EXISTS idx_password_entry_cat ON password_entry(category);";
+CREATE INDEX IF NOT EXISTS idx_password_entry_cat ON password_entry(category);
+CREATE TABLE IF NOT EXISTS schedule_entry (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL DEFAULT '',
+    note TEXT NOT NULL DEFAULT '',
+    start_at INTEGER NOT NULL DEFAULT 0,
+    end_at INTEGER,
+    all_day INTEGER NOT NULL DEFAULT 0,
+    remind_before_min INTEGER,
+    reminded_at INTEGER,
+    status TEXT NOT NULL DEFAULT 'todo',
+    created_at INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_schedule_entry_start ON schedule_entry(start_at);
+CREATE INDEX IF NOT EXISTS idx_schedule_entry_status ON schedule_entry(status);";
 
 /// 本地存储：SQLite（WAL），打开时建表并按需迁移旧 JSON 数据。
 pub struct Store {
@@ -1078,6 +1093,142 @@ impl Store {
     /* ---------- 密码保险箱（store 层只读写密文，不感知密钥） ---------- */
 
     /// 全部密码条目（收藏在前，其余按更新时间新 → 旧）。
+
+    // ── 日程 ─────────────────────────────────────────────────────
+
+    /// 列出日程（可按时间范围过滤；范围按 start_at 命中 [range_start, range_end)）。
+    pub fn list_schedule_entries(
+        &self,
+        range_start: Option<i64>,
+        range_end: Option<i64>,
+    ) -> Result<Vec<ScheduleEntry>> {
+        let (sql, params): (&str, Vec<rusqlite::types::Value>) = match (range_start, range_end) {
+            (Some(s), Some(e)) => (
+                "SELECT id, title, note, start_at, end_at, all_day, remind_before_min, reminded_at, status, created_at, updated_at
+                 FROM schedule_entry WHERE start_at >= ?1 AND start_at < ?2 ORDER BY start_at ASC, created_at ASC",
+                vec![s.into(), e.into()],
+            ),
+            (Some(s), None) => (
+                "SELECT id, title, note, start_at, end_at, all_day, remind_before_min, reminded_at, status, created_at, updated_at
+                 FROM schedule_entry WHERE start_at >= ?1 ORDER BY start_at ASC, created_at ASC",
+                vec![s.into()],
+            ),
+            (None, Some(e)) => (
+                "SELECT id, title, note, start_at, end_at, all_day, remind_before_min, reminded_at, status, created_at, updated_at
+                 FROM schedule_entry WHERE start_at < ?1 ORDER BY start_at ASC, created_at ASC",
+                vec![e.into()],
+            ),
+            (None, None) => (
+                "SELECT id, title, note, start_at, end_at, all_day, remind_before_min, reminded_at, status, created_at, updated_at
+                 FROM schedule_entry ORDER BY start_at ASC, created_at ASC",
+                vec![],
+            ),
+        };
+        let mut stmt = self.conn.prepare(sql)?;
+        let rows = stmt.query_map(rusqlite::params_from_iter(params.iter()), |row| {
+            Ok(ScheduleEntry {
+                id: row.get(0)?,
+                title: row.get(1)?,
+                note: row.get(2)?,
+                start_at: row.get(3)?,
+                end_at: row.get(4)?,
+                all_day: row.get::<_, i64>(5)? != 0,
+                remind_before_min: row.get(6)?,
+                reminded_at: row.get(7)?,
+                status: row.get(8)?,
+                created_at: row.get(9)?,
+                updated_at: row.get(10)?,
+            })
+        })?;
+        Ok(rows.filter_map(|r| r.ok()).collect())
+    }
+
+    /// 新增或更新日程（id 主键）。
+    pub fn upsert_schedule_entry(&self, item: &ScheduleEntry) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO schedule_entry
+             (id, title, note, start_at, end_at, all_day, remind_before_min, reminded_at, status, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+             ON CONFLICT(id) DO UPDATE SET
+               title=excluded.title,
+               note=excluded.note,
+               start_at=excluded.start_at,
+               end_at=excluded.end_at,
+               all_day=excluded.all_day,
+               remind_before_min=excluded.remind_before_min,
+               reminded_at=excluded.reminded_at,
+               status=excluded.status,
+               updated_at=excluded.updated_at",
+            rusqlite::params![
+                item.id,
+                item.title,
+                item.note,
+                item.start_at,
+                item.end_at,
+                if item.all_day { 1i64 } else { 0i64 },
+                item.remind_before_min,
+                item.reminded_at,
+                item.status,
+                item.created_at,
+                item.updated_at,
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// 删除日程。
+    pub fn delete_schedule_entry(&self, id: &str) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM schedule_entry WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
+    /// 更新日程状态（todo/done/cancelled）。
+    pub fn mark_schedule_status(&self, id: &str, status: &str, updated_at: i64) -> Result<()> {
+        self.conn.execute(
+            "UPDATE schedule_entry SET status = ?1, updated_at = ?2 WHERE id = ?3",
+            rusqlite::params![status, updated_at, id],
+        )?;
+        Ok(())
+    }
+
+    /// 查询到期且未提醒的待办日程（remind_at <= now_ms）。
+    pub fn list_due_schedule_reminders(&self, now_ms: i64) -> Result<Vec<ScheduleEntry>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, title, note, start_at, end_at, all_day, remind_before_min, reminded_at, status, created_at, updated_at
+             FROM schedule_entry
+             WHERE status = 'todo'
+               AND remind_before_min IS NOT NULL
+               AND reminded_at IS NULL
+               AND (start_at - remind_before_min * 60000) <= ?1
+             ORDER BY start_at ASC",
+        )?;
+        let rows = stmt.query_map([now_ms], |row| {
+            Ok(ScheduleEntry {
+                id: row.get(0)?,
+                title: row.get(1)?,
+                note: row.get(2)?,
+                start_at: row.get(3)?,
+                end_at: row.get(4)?,
+                all_day: row.get::<_, i64>(5)? != 0,
+                remind_before_min: row.get(6)?,
+                reminded_at: row.get(7)?,
+                status: row.get(8)?,
+                created_at: row.get(9)?,
+                updated_at: row.get(10)?,
+            })
+        })?;
+        Ok(rows.filter_map(|r| r.ok()).collect())
+    }
+
+    /// 标记日程已提醒。
+    pub fn mark_schedule_reminded(&self, id: &str, reminded_at: i64) -> Result<()> {
+        self.conn.execute(
+            "UPDATE schedule_entry SET reminded_at = ?1, updated_at = ?1 WHERE id = ?2",
+            rusqlite::params![reminded_at, id],
+        )?;
+        Ok(())
+    }
     pub fn list_password_entries(&self) -> Result<Vec<PasswordEntry>> {
         let mut stmt = self.conn.prepare(
             "SELECT id, kind, category, title, username, password_enc, url, notes, extra,
@@ -1940,5 +2091,44 @@ mod tests {
         assert_eq!(list[0].kind, "website", "存量行补列后归 website");
         assert_eq!(list[0].extra, "");
         assert_eq!(list[0].secret_fields_enc, "");
+    }
+
+    #[test]
+    fn schedule_entry_crud_and_reminders() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path()).unwrap();
+        let item = crate::models::ScheduleEntry {
+            id: "s1".into(),
+            title: "开会".into(),
+            note: "带笔记本".into(),
+            start_at: 1_000_000,
+            end_at: Some(1_060_000),
+            all_day: false,
+            remind_before_min: Some(10),
+            reminded_at: None,
+            status: "todo".into(),
+            created_at: 100,
+            updated_at: 100,
+        };
+        store.upsert_schedule_entry(&item).unwrap();
+        let all = store.list_schedule_entries(None, None).unwrap();
+        assert_eq!(all.len(), 1);
+        assert_eq!(all[0].title, "开会");
+
+        let due = store.list_due_schedule_reminders(300_000).unwrap();
+        assert_eq!(due.len(), 0);
+        let due = store.list_due_schedule_reminders(400_000).unwrap();
+        assert_eq!(due.len(), 1);
+
+        store.mark_schedule_reminded("s1", 400_000).unwrap();
+        let due = store.list_due_schedule_reminders(500_000).unwrap();
+        assert_eq!(due.len(), 0);
+
+        store.mark_schedule_status("s1", "done", 500_000).unwrap();
+        let all = store.list_schedule_entries(None, None).unwrap();
+        assert_eq!(all[0].status, "done");
+
+        store.delete_schedule_entry("s1").unwrap();
+        assert!(store.list_schedule_entries(None, None).unwrap().is_empty());
     }
 }

@@ -2,19 +2,22 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { ElMessage, ElMessageBox } from "element-plus";
-import { DataAnalysis, Delete, InfoFilled, Loading, WarningFilled } from "@element-plus/icons-vue";
+import { Box, DataAnalysis, Delete, InfoFilled, Loading, WarningFilled } from "@element-plus/icons-vue";
 import { homeDir } from "@tauri-apps/api/path";
 import {
   cancelDiskCleanup,
+  cleanAppCache as cleanAppCacheCmd,
   deleteDiskCleanup,
   getDiskUsage,
   openFullDiskAccess,
   planDiskCleanup,
+  scanAppCache as scanAppCacheCmd,
   scanDiskCleanup,
 } from "@/api/cleanup";
 import { openDiskAnalyzer } from "@/api/disk";
 import { getPlatform } from "@/api/system";
 import type {
+  AppCacheScanResult,
   CleanupEvent,
   CleanupRemovalMode,
   DiskCandidate,
@@ -40,6 +43,10 @@ const quickCache = ref(true);
 const quickLogs = ref(true);
 /** 当前扫描是否由快速清理发起（scanDone 时据此自动勾选与复核） */
 const quickMode = ref(false);
+/** 深度扫描（完整遍历）；关闭时用更浅的深度与更小的访问预算换取速度。偏好持久化。 */
+const DEEP_SCAN_KEY = "deskpet.cleanup.deepScan";
+const deepScan = ref(localStorage.getItem(DEEP_SCAN_KEY) !== "0");
+watch(deepScan, (value) => localStorage.setItem(DEEP_SCAN_KEY, value ? "1" : "0"));
 const QUICK_KEYS: QuickCategory[] = ["target", "cache", "logs"];
 
 function quickEnabled(key: QuickCategory): boolean {
@@ -56,7 +63,16 @@ function toggleQuick(key: QuickCategory) {
   }
 }
 const candidates = ref<DiskCandidate[]>([]);
-const stats = reactive({ count: 0, bytes: 0, errors: 0, truncated: false, complete: true });
+const stats = reactive({
+  count: 0,
+  bytes: 0,
+  errors: 0,
+  truncated: false,
+  complete: true,
+  durationMs: 0,
+  walkMs: 0,
+  resolveMs: 0,
+});
 const progress = reactive({ dirs: 0, files: 0, bytes: 0, current: "" });
 const removal = reactive({
   removed: 0,
@@ -115,6 +131,68 @@ const isMac = ref(false);
 // 手动输入路径（目录选择器看不到 /tmp 等隐藏目录时直接粘贴路径）
 let homeDirCache = "";
 
+// 应用缓存：AI 工具 / 编辑器的缓存目录（只清缓存，不动配置 / 登录态 / 会话）
+const appCache = ref<AppCacheScanResult | null>(null);
+const appCacheScanning = ref(false);
+const appCacheCleaning = ref(false);
+const appCacheSelected = ref(new Set<string>());
+
+async function scanAppCache() {
+  if (appCacheScanning.value) {
+    return;
+  }
+  appCacheScanning.value = true;
+  try {
+    appCache.value = await scanAppCacheCmd();
+    // 默认不勾选：缓存目录旁边可能就是登录态，必须显式选择
+    appCacheSelected.value = new Set();
+  } catch (e) {
+    ElMessage.error(String(e));
+  } finally {
+    appCacheScanning.value = false;
+  }
+}
+
+function toggleAppCache(path: string) {
+  const next = new Set(appCacheSelected.value);
+  if (next.has(path)) {
+    next.delete(path);
+  } else {
+    next.add(path);
+  }
+  appCacheSelected.value = next;
+}
+
+async function cleanAppCache() {
+  const paths = [...appCacheSelected.value];
+  if (paths.length === 0 || appCacheCleaning.value) {
+    return;
+  }
+  try {
+    await ElMessageBox.confirm(
+      t("toolbox.tools.cleanup.appCache.confirm", { n: paths.length }),
+      t("common.confirm"),
+      {
+        type: "warning",
+        confirmButtonText: t("common.confirm"),
+        cancelButtonText: t("common.cancel"),
+      },
+    );
+  } catch {
+    return;
+  }
+  appCacheCleaning.value = true;
+  try {
+    const removed = await cleanAppCacheCmd(paths);
+    ElMessage.success(t("toolbox.tools.cleanup.appCache.cleaned", { n: removed }));
+    await scanAppCache();
+  } catch (e) {
+    ElMessage.error(String(e));
+  } finally {
+    appCacheCleaning.value = false;
+  }
+}
+
 const busy = computed(() => phase.value === "scanning" || phase.value === "deleting");
 const statusVisible = computed(() => phase.value !== "idle");
 
@@ -162,6 +240,21 @@ const quickSummary = computed(() =>
 const quickTotalCount = computed(() =>
   quickSummary.value.reduce((sum, row) => sum + row.count, 0),
 );
+
+/** 扫描结果的分类汇总（按大小降序，最多 6 类）。 */
+const categorySummary = computed(() => {
+  const map = new Map<string, { count: number; bytes: number }>();
+  for (const item of candidates.value) {
+    const row = map.get(item.category) ?? { count: 0, bytes: 0 };
+    row.count += 1;
+    row.bytes += item.bytes;
+    map.set(item.category, row);
+  }
+  return [...map.entries()]
+    .map(([category, row]) => ({ category, ...row }))
+    .sort((a, b) => b.bytes - a.bytes)
+    .slice(0, 6);
+});
 
 const totalBytes = computed(() =>
   phase.value === "done" ? removal.bytes : stats.bytes || progress.bytes,
@@ -295,7 +388,16 @@ function resetResults() {
   planLoading.value = false;
   plan.value = null;
   removalMode.value = "trash";
-  Object.assign(stats, { count: 0, bytes: 0, errors: 0, truncated: false, complete: true });
+  Object.assign(stats, {
+    count: 0,
+    bytes: 0,
+    errors: 0,
+    truncated: false,
+    complete: true,
+    durationMs: 0,
+    walkMs: 0,
+    resolveMs: 0,
+  });
   Object.assign(progress, { dirs: 0, files: 0, bytes: 0, current: "" });
   scanningPreview.value = [];
   Object.assign(removal, {
@@ -382,6 +484,9 @@ function handleEvent(data: CleanupEvent) {
         errors: data.errors,
         truncated: data.truncated,
         complete: data.complete,
+        durationMs: data.durationMs,
+        walkMs: data.walkMs ?? 0,
+        resolveMs: data.resolveMs ?? 0,
       });
       progress.files = data.files;
       progress.bytes = data.bytes;
@@ -528,7 +633,7 @@ async function beginScan(quick: boolean) {
   quickMode.value = quick;
   phase.value = "scanning";
   try {
-    const job = await scanDiskCleanup(root.value, logDays.value);
+    const job = await scanDiskCleanup(root.value, logDays.value, deepScan.value);
     scanJobId.value = job.jobId;
     connect(job.jobId, job.url);
   } catch (e) {
@@ -749,6 +854,19 @@ onBeforeUnmount(() => {
             {{ t(`toolbox.tools.cleanup.quick.${key}`) }}
           </button>
         </div>
+        <div class="mt-1.5 flex items-center gap-1.5">
+          <el-checkbox
+            v-model="deepScan"
+            size="small"
+            :disabled="busy"
+            class="!h-[18px] [&_.el-checkbox\_\_label]:text-[10.5px] [&_.el-checkbox\_\_label]:!p-0"
+          >
+            {{ t("toolbox.tools.cleanup.quick.deep") }}
+          </el-checkbox>
+          <span class="text-[10px] text-dp-tertiary">
+            {{ t("toolbox.tools.cleanup.quick.deepHint") }}
+          </span>
+        </div>
         <template v-if="quickMode && phase === 'scanned'">
           <div class="mt-2 flex flex-col gap-[3px] border-t border-dashed border-dp-divider pt-1.5">
             <div
@@ -798,6 +916,70 @@ onBeforeUnmount(() => {
         </div>
       </section>
 
+      <!-- 应用缓存：AI 工具 / 编辑器的缓存目录，只清缓存不动配置与会话 -->
+      <section class="mb-2 rounded-[10px] border border-dp-card-border bg-dp-card-bg px-2.5 py-[9px]">
+        <div class="flex items-start gap-2">
+          <span
+            class="inline-flex size-6 shrink-0 items-center justify-center rounded-dp-md bg-dp-tag-soft text-dp-accent"
+          >
+            <el-icon :size="13"><Box /></el-icon>
+          </span>
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-1.5">
+              <span class="text-[11px] font-semibold text-dp-secondary">
+                {{ t("toolbox.tools.cleanup.appCache.title") }}
+              </span>
+              <span v-if="appCache" class="ml-auto shrink-0 text-[10px] tabular-nums text-dp-tertiary">
+                {{ fmt(appCache.totalBytes) }}
+              </span>
+            </div>
+            <div class="mt-0.5 text-[10px] leading-[1.45] text-dp-tertiary">
+              {{ t("toolbox.tools.cleanup.appCache.hint") }}
+            </div>
+          </div>
+        </div>
+        <div
+          v-if="appCache"
+          class="mt-2 max-h-48 overflow-y-auto rounded-[8px] bg-dp-btn-bg px-1.5 py-1"
+        >
+          <div
+            v-for="entry in appCache.entries"
+            :key="entry.path"
+            class="flex items-center gap-1.5 rounded-[6px] px-1 py-0.5 hover:bg-dp-hover-bg"
+            :title="entry.path"
+          >
+            <el-checkbox
+              class="shrink-0 [&_.el-checkbox\_\_label]:p-0"
+              :model-value="appCacheSelected.has(entry.path)"
+              :disabled="appCacheCleaning"
+              @change="toggleAppCache(entry.path)"
+            />
+            <span class="shrink-0 text-[10px] font-medium text-dp-muted">{{ entry.tool }}</span>
+            <span class="min-w-0 flex-1 truncate text-[10px] text-dp-tertiary">{{ entry.name }}</span>
+            <span class="shrink-0 text-[10px] tabular-nums text-dp-tertiary">{{ fmt(entry.bytes) }}</span>
+          </div>
+          <div v-if="appCache.entries.length === 0" class="py-1 text-center text-[10px] text-dp-tertiary">
+            {{ t("toolbox.tools.cleanup.appCache.empty") }}
+          </div>
+        </div>
+        <div class="mt-2 flex gap-1.5">
+          <el-button size="small" class="flex-1" :loading="appCacheScanning" @click="scanAppCache">
+            {{ t("toolbox.tools.cleanup.appCache.scan") }}
+          </el-button>
+          <el-button
+            v-if="appCacheSelected.size > 0"
+            size="small"
+            type="danger"
+            plain
+            class="flex-1"
+            :loading="appCacheCleaning"
+            @click="cleanAppCache"
+          >
+            {{ t("toolbox.tools.cleanup.appCache.clean", { n: appCacheSelected.size }) }}
+          </el-button>
+        </div>
+      </section>
+
       <section
         v-if="statusVisible"
         aria-live="polite"
@@ -823,6 +1005,9 @@ onBeforeUnmount(() => {
             {{ progress.dirs }} {{ t("toolbox.tools.cleanup.dirs") }} ·
             {{ progress.files }} {{ t("toolbox.tools.cleanup.files") }}
           </span>
+          <span v-if="phase === 'scanned' && stats.durationMs > 0" class="tabular-nums">
+            {{ t("toolbox.tools.cleanup.duration") }} {{ (stats.durationMs / 1000).toFixed(1) }}s
+          </span>
           <span v-if="phase === 'done'">
             {{ t("toolbox.tools.cleanup.removed") }} <span class="tabular-nums">{{ removal.removed }}</span>
             <template v-if="removal.failed > 0"> · {{ t("toolbox.tools.cleanup.failedCount") }} <span class="tabular-nums">{{ removal.failed }}</span></template>
@@ -830,6 +1015,20 @@ onBeforeUnmount(() => {
           <span v-if="phase === 'deleting'">
             {{ t("toolbox.tools.cleanup.removed") }} <span class="tabular-nums">{{ removal.removed }}</span> / <span class="tabular-nums">{{ plan?.targets.length ?? candidates.length }}</span>
           </span>
+        </div>
+        <!-- 分类汇总：扫描完成后按类别展示数量与大小 -->
+        <div
+          v-if="phase === 'scanned' && categorySummary.length > 0"
+          class="mt-1 flex flex-col gap-[2px] border-t border-dashed border-dp-divider pt-1"
+        >
+          <div
+            v-for="row in categorySummary"
+            :key="row.category"
+            class="flex items-center gap-1.5 text-[10px]"
+          >
+            <span class="text-dp-muted">{{ t(`toolbox.tools.cleanup.category.${row.category}`) }}</span>
+            <span class="ml-auto tabular-nums text-dp-tertiary">{{ row.count }} · {{ fmt(row.bytes) }}</span>
+          </div>
         </div>
         <!-- 实测释放：statvfs 前后差值，与估算不等时解释原因 -->
         <div

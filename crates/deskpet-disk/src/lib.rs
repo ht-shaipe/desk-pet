@@ -7,7 +7,9 @@
 //! - 平台差异用 `#[cfg]` 收口。
 
 pub mod analysis;
+pub mod app_cache;
 pub mod classify;
+pub mod growth;
 pub mod insights;
 pub mod pool;
 pub mod removal;

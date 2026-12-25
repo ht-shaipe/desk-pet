@@ -97,6 +97,12 @@ pub enum Matcher {
 /// `*.log` 的默认时间阈值；扫描选项可覆盖（0 = 不限时间）。
 pub const LOG_DEFAULT_DAYS: u32 = 7;
 
+/// 位于剪枝目录内、但仍值得作为独立扫描根的已知大块垃圾（相对家目录）。
+///
+/// 这些路径的祖先会被规则表剪枝（如 `Library/Application Support`），
+/// 正常遍历永远到不了；扫描时把它们额外入队，否则对应规则形同虚设。
+pub const EXTRA_SCAN_ROOTS: &[&str] = &["Library/Application Support/MobileSync/Backup"];
+
 /// 首批清理规则表（见 docs/disktree-integration-plan.md 附录 B）。
 pub static RULES: &[Rule] = &[
     // —— 构建产物 / 依赖：只信同级清单文件，不靠目录名猜 ——
@@ -268,6 +274,45 @@ pub static RULES: &[Rule] = &[
         matcher: Matcher::HomeSuffix(".m2/repository"),
         category: Category::Toolchain,
         reclaim: Some(Reclaim::PackageStore),
+        risk: Risk::Caution,
+        default_selected: false,
+        emit: true,
+    },
+    // —— macOS 大块垃圾（已知固定位置，体积大、可重建或可重新同步） ——
+    Rule {
+        id: "ios-backups",
+        matcher: Matcher::HomeSuffix("Library/Application Support/MobileSync/Backup"),
+        category: Category::Documents,
+        reclaim: Some(Reclaim::SyncHistory),
+        risk: Risk::Caution,
+        default_selected: false,
+        emit: true,
+    },
+    Rule {
+        id: "xcode-archives",
+        matcher: Matcher::HomeSuffix("Library/Developer/Xcode/Archives"),
+        category: Category::Toolchain,
+        reclaim: Some(Reclaim::BuildOutput),
+        risk: Risk::Caution,
+        default_selected: false,
+        emit: true,
+    },
+    Rule {
+        id: "simulator-runtimes",
+        matcher: Matcher::HomeSuffix("Library/Developer/CoreSimulator/Profiles/Runtimes"),
+        category: Category::Toolchain,
+        reclaim: Some(Reclaim::Reinstallable),
+        risk: Risk::Caution,
+        default_selected: false,
+        emit: true,
+    },
+    Rule {
+        id: "mail-downloads",
+        matcher: Matcher::HomeSuffix(
+            "Library/Containers/com.apple.mail/Data/Library/Mail Downloads",
+        ),
+        category: Category::Documents,
+        reclaim: Some(Reclaim::Temporary),
         risk: Risk::Caution,
         default_selected: false,
         emit: true,

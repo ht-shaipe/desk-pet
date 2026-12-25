@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref } from "vue";
 import { useI18n } from "vue-i18n";
-import { Close, VideoCamera } from "@element-plus/icons-vue";
+import { VideoCamera } from "@element-plus/icons-vue";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { setAppLocale } from "@/i18n";
 import { getSettings } from "@/api/settings";
 import { applyAccentColor, applyTheme } from "@/lib/theme";
 import { startWindowResize, type ResizeDirection } from "@/lib/windowCtl";
+import WindowHeader from "@/components/window/WindowHeader.vue";
 import VideoTab from "@/components/media/VideoTab.vue";
 import SpeechTab from "@/components/media/SpeechTab.vue";
 
@@ -57,16 +58,7 @@ onBeforeUnmount(() => {
 <template>
   <div class="w-screen h-screen bg-[var(--el-bg-color)] text-dp-primary overflow-hidden select-none flex flex-col">
     <!-- 顶栏(拖拽区) -->
-    <div
-      class="h-12 shrink-0 flex items-center gap-2 px-3 bg-dp-card-bg border-b border-dp-divider"
-      data-tauri-drag-region
-    >
-      <el-icon :size="16" class="text-dp-accent shrink-0"><VideoCamera /></el-icon>
-      <span class="text-sm font-semibold text-dp-primary shrink-0" data-tauri-drag-region>
-        {{ t("media.title") }}
-      </span>
-      <el-button size="small" :icon="Close" circle text class="ml-auto shrink-0" @click="closeWindow" />
-    </div>
+    <WindowHeader :title="t('media.title')" :icon="VideoCamera" @close="closeWindow" />
 
     <el-scrollbar class="flex-1 min-h-0 view-scroll">
       <div class="max-w-[860px] mx-auto px-4 py-3.5 flex flex-col gap-3">
@@ -93,5 +85,9 @@ onBeforeUnmount(() => {
     <div class="rs-hint left-0 right-0 bottom-0 h-[5px] cursor-ns-resize" @pointerdown.prevent="startResize('South', $event)" />
     <div class="rs-hint bottom-0 left-0 top-0 w-[5px] cursor-ew-resize" @pointerdown.prevent="startResize('West', $event)" />
     <div class="rs-hint bottom-0 right-0 top-0 w-[5px] cursor-ew-resize" @pointerdown.prevent="startResize('East', $event)" />
+    <div class="rs-hint left-0 top-0 h-[18px] w-[18px] cursor-nwse-resize" @pointerdown.prevent="startResize('NorthWest', $event)" />
+    <div class="rs-hint right-0 top-0 h-[18px] w-[18px] cursor-nesw-resize" @pointerdown.prevent="startResize('NorthEast', $event)" />
+    <div class="rs-hint bottom-0 left-0 h-[18px] w-[18px] cursor-nesw-resize" @pointerdown.prevent="startResize('SouthWest', $event)" />
+    <div class="rs-hint bottom-0 right-0 h-[18px] w-[18px] cursor-nwse-resize" @pointerdown.prevent="startResize('SouthEast', $event)" />
   </div>
 </template>

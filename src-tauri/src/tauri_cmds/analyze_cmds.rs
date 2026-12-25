@@ -10,6 +10,7 @@ use std::{
 };
 
 use deskpet_disk::{
+    growth,
     removal::RemovalMode,
     tree::{self, ScanTree, TreeLimits},
     treemap::{self, LayoutOptions, Metric},
@@ -208,6 +209,9 @@ pub async fn disk_analyze_scan(root: String) -> Result<CleanupStream, String> {
                     truncated: scan_tree.stats.truncated,
                     complete: scan_tree.stats.complete,
                     duration_ms: scan_tree.stats.duration_ms,
+                    // 分析器的树扫描是单一阶段，不拆分遍历 / 重算耗时
+                    walk_ms: scan_tree.stats.duration_ms,
+                    resolve_ms: 0,
                 });
             }
         }
@@ -305,11 +309,25 @@ pub async fn disk_analyze_marks(
             .iter()
             .map(|path| {
                 let target = canonical_tree_path(path).unwrap_or_else(|| PathBuf::from(path));
-                match tree::locate(&scan.tree, &scan.root, &target) {
-                    Some(node) => MarkInfo {
+                if let Some(node) = tree::locate(&scan.tree, &scan.root, &target) {
+                    return MarkInfo {
                         path: path.clone(),
                         bytes: node.bytes,
                         files: node.files,
+                        exists: true,
+                    };
+                }
+                // 树只保留目录节点：单个文件按元数据核对（重扫后标记仍能显示）
+                let file = std::fs::symlink_metadata(&target).ok().filter(|meta| {
+                    meta.is_file()
+                        && !meta.file_type().is_symlink()
+                        && target.starts_with(&scan.root)
+                });
+                match file {
+                    Some(meta) => MarkInfo {
+                        path: path.clone(),
+                        bytes: deskpet_disk::size::allocated_size(&meta),
+                        files: 1,
                         exists: true,
                     },
                     None => MarkInfo {
@@ -324,6 +342,15 @@ pub async fn disk_analyze_marks(
     })
     .await
     .map_err(|e| e.to_string())
+}
+
+/// 扫描结果里最大的单个文件（侧栏「大文件」，按大小降序）。
+#[tauri::command]
+pub async fn disk_analyze_top_files(
+    scan_id: String,
+) -> Result<Vec<deskpet_disk::tree::ScanFile>, String> {
+    let scan = take_tree(&scan_id).ok_or_else(|| "扫描结果已失效，请重新扫描".to_string())?;
+    Ok(scan.top_files.clone())
 }
 
 /// 目标的危险度（来自树节点）。
@@ -353,6 +380,10 @@ fn target_danger(scan: &ScanTree, path: &Path) -> Option<TargetDanger> {
 fn apply_danger_policy(scan: &ScanTree, plan: &mut deskpet_disk::removal::Plan) {
     let mut dangerous: Vec<deskpet_disk::removal::Blocked> = Vec::new();
     plan.targets.retain(|target| {
+        // 单个文件已是最小粒度，不适用“整目录”危险策略（仍经过删除护栏）
+        if !target.is_dir {
+            return true;
+        }
         let Some(danger) = target_danger(scan, &target.path) else {
             dangerous.push(deskpet_disk::removal::Blocked {
                 path: target.path.clone(),
@@ -404,9 +435,18 @@ fn resolve_tree_paths(
     let mut requested = Vec::with_capacity(paths.len());
     for path in paths {
         let target = canonical_delete_path(path).unwrap_or_else(|| PathBuf::from(path));
-        let node = tree::locate(&scan.tree, &scan.root, &target)
-            .ok_or_else(|| "所选目录不在扫描结果中，请重新扫描".to_string())?;
-        requested.push((target, node.bytes, true));
+        if let Some(node) = tree::locate(&scan.tree, &scan.root, &target) {
+            requested.push((target, node.bytes, true));
+            continue;
+        }
+        // 树只保留目录节点：单个文件按元数据接受（必须在扫描根内、非目录、非符号链接；
+        // 真正的删除护栏仍在 removal::plan / execute）
+        let meta = std::fs::symlink_metadata(&target)
+            .map_err(|_| "所选目录不在扫描结果中，请重新扫描".to_string())?;
+        if !target.starts_with(&scan.root) || meta.is_dir() || meta.file_type().is_symlink() {
+            return Err("所选目录不在扫描结果中，请重新扫描".to_string());
+        }
+        requested.push((target, deskpet_disk::size::allocated_size(&meta), false));
     }
     Ok(requested)
 }
@@ -621,6 +661,215 @@ pub async fn disk_analyze_delete(
 pub async fn disk_analyze_close(scan_id: String) -> Result<(), String> {
     drop_tree(&scan_id);
     Ok(())
+}
+
+/* ---------------- 系统空间信息（只读） ---------------- */
+
+/// 系统空间信息（只读）。删除本地快照需要管理员权限，界面只展示并引导到系统设置。
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SystemInfoDto {
+    /// 本地 Time Machine 快照名称（com.apple.TimeMachine.*）
+    pub tm_snapshots: Vec<String>,
+    /// 无法读取快照时的说明（非 macOS 或命令失败）
+    pub tm_error: Option<String>,
+}
+
+/// 读取本地 Time Machine 快照列表（`tmutil listlocalsnapshots /`，无需管理员权限）。
+#[tauri::command]
+pub async fn disk_system_info() -> Result<SystemInfoDto, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        #[cfg(target_os = "macos")]
+        {
+            match std::process::Command::new("/usr/bin/tmutil")
+                .args(["listlocalsnapshots", "/"])
+                .output()
+            {
+                Ok(output) if output.status.success() => {
+                    let text = String::from_utf8_lossy(&output.stdout);
+                    let tm_snapshots = text
+                        .lines()
+                        .map(str::trim)
+                        .filter(|line| line.starts_with("com.apple.TimeMachine."))
+                        .map(str::to_string)
+                        .collect();
+                    Ok(SystemInfoDto {
+                        tm_snapshots,
+                        tm_error: None,
+                    })
+                }
+                Ok(output) => Ok(SystemInfoDto {
+                    tm_snapshots: Vec::new(),
+                    tm_error: Some(String::from_utf8_lossy(&output.stderr).trim().to_string()),
+                }),
+                Err(err) => Ok(SystemInfoDto {
+                    tm_snapshots: Vec::new(),
+                    tm_error: Some(err.to_string()),
+                }),
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            Ok(SystemInfoDto {
+                tm_snapshots: Vec::new(),
+                tm_error: Some("仅 macOS 支持".to_string()),
+            })
+        }
+    })
+    .await
+    .map_err(|err| err.to_string())?
+}
+
+/* ---------------- 空间变化：快照与增长分析 ---------------- */
+
+/// 快照仓库目录（应用数据目录下的 disk_snapshots/）。
+fn snapshot_store(app: &AppHandle) -> Result<growth::SnapshotStore, String> {
+    let dir = crate::paths::data_dir(app)?.join("disk_snapshots");
+    Ok(growth::SnapshotStore::new(&dir))
+}
+
+/// 用当前扫描树生成目录级快照。
+fn current_snapshot(scan_id: &str) -> Result<growth::DiskSnapshot, String> {
+    let scan = take_tree(scan_id).ok_or_else(|| "扫描结果已失效，请重新扫描".to_string())?;
+    Ok(growth::snapshot_from_tree(&scan))
+}
+
+/// 快照元信息（快照文件里的数据本身没有文件名）。
+fn snapshot_meta(snapshot: &growth::DiskSnapshot, file: &str) -> growth::SnapshotMeta {
+    growth::SnapshotMeta {
+        file: file.to_string(),
+        timestamp: snapshot.timestamp,
+        date: snapshot.date.clone(),
+        root: snapshot.root.clone(),
+        total_size: snapshot.total_size,
+        entry_count: snapshot.entries.len(),
+    }
+}
+
+/// 列出已保存的磁盘快照（新→旧）。
+#[tauri::command]
+pub fn disk_snapshot_list(app: AppHandle) -> Result<Vec<growth::SnapshotMeta>, String> {
+    Ok(snapshot_store(&app)?.list())
+}
+
+/// 把当前扫描结果保存为快照（同一个目录最多保留最近 3 份）。
+#[tauri::command]
+pub fn disk_snapshot_save(app: AppHandle, scan_id: String) -> Result<growth::SnapshotMeta, String> {
+    let snapshot = current_snapshot(&scan_id)?;
+    snapshot_store(&app)?
+        .save(&snapshot)
+        .map_err(|err| err.to_string())
+}
+
+/// 删除一份快照。
+#[tauri::command]
+pub fn disk_snapshot_delete(app: AppHandle, file: String) -> Result<(), String> {
+    snapshot_store(&app)?
+        .delete(&file)
+        .map_err(|err| err.to_string())
+}
+
+/// 当前扫描结果与指定基线快照对比（只分析空间变化，不涉及删除）。
+#[tauri::command]
+pub fn disk_growth_compare(
+    app: AppHandle,
+    scan_id: String,
+    baseline: String,
+) -> Result<growth::GrowthReport, String> {
+    let current = current_snapshot(&scan_id)?;
+    let previous = snapshot_store(&app)?
+        .load(&baseline)
+        .map_err(|err| err.to_string())?;
+    if previous.root != current.root {
+        return Err("快照根目录与当前扫描目录不一致".to_string());
+    }
+    let previous_meta = snapshot_meta(&previous, &baseline);
+    let current_meta = snapshot_meta(&current, "");
+    Ok(growth::compare(
+        &previous,
+        &previous_meta,
+        &current,
+        &current_meta,
+        300,
+    ))
+}
+
+/// 下钻某个目录的直接子文件变化（分页）。
+#[tauri::command]
+pub fn disk_growth_file_details(
+    app: AppHandle,
+    scan_id: String,
+    baseline: String,
+    path: String,
+    offset: usize,
+    limit: usize,
+) -> Result<Vec<growth::GrowthEntry>, String> {
+    let current = current_snapshot(&scan_id)?;
+    let previous = snapshot_store(&app)?
+        .load(&baseline)
+        .map_err(|err| err.to_string())?;
+    Ok(growth::file_details(
+        &previous,
+        &current,
+        &path,
+        offset,
+        limit.clamp(1, 1000),
+    ))
+}
+
+/// 导出空间变化报告：系统保存对话框选路径后写入 HTML，返回保存路径（取消为 None）。
+#[tauri::command]
+pub async fn disk_growth_export_html(
+    app: AppHandle,
+    content: String,
+    default_file_name: String,
+) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+
+    if content.trim().is_empty() {
+        return Err("报告内容为空".to_string());
+    }
+    // 保存对话框会阻塞到用户选完路径，必须离开 async runtime 的 worker 线程
+    tauri::async_runtime::spawn_blocking(move || {
+        let picked = app
+            .dialog()
+            .file()
+            .set_title("导出空间变化报告")
+            .set_file_name(&default_file_name)
+            .add_filter("HTML", &["html"])
+            .blocking_save_file();
+        let Some(picked) = picked else {
+            return Ok(None);
+        };
+        let path = picked.into_path().map_err(|err| err.to_string())?;
+        std::fs::write(&path, content).map_err(|err| err.to_string())?;
+        Ok(Some(path.to_string_lossy().to_string()))
+    })
+    .await
+    .map_err(|err| err.to_string())?
+}
+
+/// 下钻某个目录的直接子项变化（分页）。
+#[tauri::command]
+pub fn disk_growth_details(
+    app: AppHandle,
+    scan_id: String,
+    baseline: String,
+    path: String,
+    offset: usize,
+    limit: usize,
+) -> Result<Vec<growth::GrowthEntry>, String> {
+    let current = current_snapshot(&scan_id)?;
+    let previous = snapshot_store(&app)?
+        .load(&baseline)
+        .map_err(|err| err.to_string())?;
+    Ok(growth::details(
+        &previous,
+        &current,
+        &path,
+        offset,
+        limit.clamp(1, 1000),
+    ))
 }
 
 #[cfg(test)]

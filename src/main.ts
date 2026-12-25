@@ -25,6 +25,12 @@ installDictationPolyfill();
 // 也不新增 HTML 入口，避免 uno 与 EP 的 CSS 顺序被破坏
 const view = new URLSearchParams(location.search).get("view");
 
+// 主面板是「大透明窗口 + 小圆角卡片」：只有它需要把 EP 遮罩裁剪到卡片圆角内
+// （见 styles/main.css 的 .dp-panel-window .el-overlay）。独立窗口内容铺满整窗，不能裁剪。
+if (!view) {
+  document.documentElement.classList.add("dp-panel-window");
+}
+
 async function bootstrap() {
   const Root =
     view === "analyzer"

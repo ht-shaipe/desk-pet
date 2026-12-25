@@ -17,7 +17,7 @@ pub use gallery::{ImageDupGroup, ImageItemMeta, ImageQuery};
 pub use metrics::{HistoryQueryResult, MetricPoint, MetricSampleInput, TopAppSnapshot};
 pub use models::{
     ChatEntry, ClipEntry, Favorite, HttpEnv, HttpHistory, HttpRespRecord, HttpSaved, ImageDir,
-    ImageItem, ImageTag, LauncherConfig, LauncherItem, PasswordEntry,
+    ImageItem, ImageTag, LauncherConfig, LauncherItem, PasswordEntry, ScheduleEntry,
 };
 pub use opencode::{OpenCodeMessageRow, read_opencode_messages};
 pub use settings::{AppSettings, EmbedConfig};

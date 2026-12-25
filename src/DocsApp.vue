@@ -8,12 +8,14 @@ import {
   CopyDocument,
   Delete,
   Download,
+  Folder,
   FolderAdd,
   FolderOpened,
   Loading,
   Refresh,
   Search,
 } from "@element-plus/icons-vue";
+import WindowHeader from "@/components/window/WindowHeader.vue";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
@@ -381,38 +383,33 @@ async function deleteRow(row: DocItemInfo) {
 <template>
   <div class="w-screen h-screen bg-[var(--el-bg-color)] text-dp-primary overflow-hidden select-none">
     <!-- 顶栏(拖拽区) -->
-    <div
-      class="h-12 shrink-0 flex items-center gap-3 px-4 bg-dp-card-bg border-b border-dp-divider"
-      data-tauri-drag-region
-    >
-      <span class="text-sm font-semibold text-dp-primary" data-tauri-drag-region>
-        {{ t("docs.title") }}
-      </span>
-      <el-input
-        v-model="searchInput"
-        size="small"
-        clearable
-        :prefix-icon="Search"
-        :placeholder="t('docs.searchPh')"
-        class="w-56 ml-auto"
-      />
-      <span
-        v-if="scanChip.active"
-        class="flex items-center gap-1.5 text-[11px] text-dp-tertiary whitespace-nowrap"
-      >
-        <el-icon class="is-loading" :size="12"><Loading /></el-icon>
-        <span>{{ t("docs.scanChipIndex", { s: scanChip.scanned }) }}</span>
-        <el-icon
-          class="cursor-pointer hover:text-dp-muted"
-          :size="12"
-          :title="t('docs.scanCancel')"
-          @click="cancelAllScans"
+    <WindowHeader :title="t('docs.title')" :icon="Folder" @close="closeWindow">
+      <template #actions>
+        <el-input
+          v-model="searchInput"
+          size="small"
+          clearable
+          :prefix-icon="Search"
+          :placeholder="t('docs.searchPh')"
+          class="w-56"
+        />
+        <span
+          v-if="scanChip.active"
+          class="flex items-center gap-1.5 whitespace-nowrap text-[11px] text-dp-tertiary"
         >
-          <Close />
-        </el-icon>
-      </span>
-      <el-button size="small" :icon="Close" circle text @click="closeWindow" />
-    </div>
+          <el-icon class="is-loading" :size="12"><Loading /></el-icon>
+          <span>{{ t("docs.scanChipIndex", { s: scanChip.scanned }) }}</span>
+          <el-icon
+            class="cursor-pointer hover:text-dp-muted"
+            :size="12"
+            :title="t('docs.scanCancel')"
+            @click="cancelAllScans"
+          >
+            <Close />
+          </el-icon>
+        </span>
+      </template>
+    </WindowHeader>
 
     <div class="flex h-[calc(100%-3rem)]">
       <!-- 侧边栏 -->

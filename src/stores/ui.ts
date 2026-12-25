@@ -10,6 +10,7 @@ export type PanelView =
   | "toolbox"
   | "chat"
   | "account"
+  | "schedule"
   | "settings";
 
 /** 剪贴板感知推荐：传递给工具组件的种子数据。 */

@@ -2,6 +2,8 @@
 //!
 //! 安全不变量（见 docs/disktree-integration-plan.md 第 8 节）：
 //! - 只删扫描根之下、用户明确标记的路径；根、家目录、系统树一律拒绝；
+//! - 家目录下的关键目录（`~/Library`、`~/Documents` 等）只拒绝目录本身，
+//!   其内容仍是正常清理对象；
 //! - 挂载点本身、内部包含挂载点的目录都拒绝（不跨挂载点删除）；
 //! - 永久删除从扫描根逐级 `openat(O_NOFOLLOW)` + `unlinkat`，符号链接拒绝；
 //! - 删前复查：重新读挂载表、重新检查目标身份，扫描后变化就不删；
@@ -70,27 +72,46 @@ pub struct Plan {
     pub reclaim: u64,
 }
 
-/// Unix 系统树：一律拒绝删除/扫描。允许 /private 下的临时目录（macOS
-/// 的 `tempfile` 与用户临时文件），但只限明确的临时前缀。
+/// Unix 系统树：一律拒绝删除/扫描。
+///
+/// - `/private` 覆盖 macOS 的 `/etc`、`/var/db`（Spotlight 等系统数据库）、
+///   `/var/vm`（交换文件）等系统数据；只放行 `is_safe_temp_path` 列出的临时
+///   前缀（macOS 的 `$TMPDIR` 在 `/private/var/folders`，`/tmp` 是
+///   `/private/tmp` 的符号链接）。
+/// - `/opt` 覆盖 Homebrew（`/opt/homebrew`）、MacPorts（`/opt/local`）等
+///   包管理器树。
+/// - `/Volumes` 故意不在此列：外接卷根是合法扫描根（见 `space::list_volumes`），
+///   挂载点本身与内部由 [`Guard::check_path`] 的挂载表检查负责。
+/// - `/Users` 故意不在此列：家目录由 [`Guard::check_path`] 单独保护（家目录
+///   本身、包含家目录的祖先、家目录下不可整体删除的关键目录），整棵拦掉会
+///   连带禁止清理用户自己的目录。
 const SYSTEM_TREES: &[&str] = &[
-    "/System",
-    "/Library",
-    "/private",
-    "/usr",
-    "/bin",
-    "/sbin",
-    "/opt/homebrew",
-    "/nix",
-    "/cores",
-    "/Network",
-    "/dev",
-    "/etc",
-    "/proc",
-    "/sys",
-    "/run",
-    "/boot",
-    "/root",
+    "/System", "/Library", "/private", "/usr", "/bin", "/sbin", "/opt", "/nix", "/cores",
+    "/Network", "/dev", "/etc", "/proc", "/sys", "/run", "/boot", "/root",
 ];
+
+/// 家目录下不允许整体删除的关键目录（只拦目录本身，不拦其内容）。
+///
+/// 这些目录一旦整体误删，用户数据（`~/Library` 里的钥匙串、邮件、应用数据）
+/// 不可恢复；而它们的内容（如 `~/Library/Caches`、`~/Downloads/xxx.dmg`）
+/// 仍是正常的清理对象，因此只做精确匹配。
+const HOME_CRITICAL_DIRS: &[&str] = &[
+    "Library",
+    "Desktop",
+    "Documents",
+    "Downloads",
+    "Pictures",
+    "Movies",
+    "Music",
+];
+
+/// 命中的家目录关键目录名（精确等于 `home/<dir>`）。
+fn home_critical_dir(path: &Path, home: &Path) -> Option<&'static str> {
+    HOME_CRITICAL_DIRS
+        .iter()
+        .copied()
+        .find(|dir| path == home.join(dir))
+}
 
 /// 永久删除的最大递归深度。
 const MAX_TRAVERSE_DEPTH: usize = 512;
@@ -170,6 +191,10 @@ impl Guard {
     }
 
     /// 纯路径逻辑守卫：不访问文件系统，全部可测试。
+    ///
+    /// 拒绝非绝对路径、含 `..`、文件系统根、扫描根、家目录、包含家目录的
+    /// 祖先、系统树、扫描根之外、挂载点/挂载点内部/包含挂载点；家目录下的
+    /// [`HOME_CRITICAL_DIRS`] 只拒绝目录本身。
     pub fn check_path(&self, path: &Path) -> Result<(), String> {
         if !path.is_absolute() {
             return Err("非绝对路径".to_string());
@@ -186,6 +211,9 @@ impl Guard {
         }
         if self.home.starts_with(&path) {
             return Err("包含家目录的目录".to_string());
+        }
+        if let Some(dir) = home_critical_dir(&path, &self.home) {
+            return Err(format!("用户关键目录 ~/{dir}"));
         }
         if let Some(sys) = protected_system_tree(&path) {
             return Err(format!("系统目录 {sys}"));
@@ -1022,6 +1050,122 @@ mod tests {
                 .check_path(&root.join("neighbor/../neighbor"))
                 .is_err()
         );
+    }
+
+    #[test]
+    fn macos_system_trees_are_protected_with_component_boundaries() {
+        for path in [
+            "/System",
+            "/System/Library",
+            "/Library",
+            "/Library/Preferences",
+            "/usr",
+            "/usr/local/Homebrew",
+            "/bin",
+            "/sbin",
+            "/opt",
+            "/opt/homebrew/Cellar",
+            "/opt/local/var",
+            "/private/etc",
+            "/private/var/db",
+            "/private/var/vm",
+            "/dev",
+            "/cores",
+            "/Network",
+            "/nix/store",
+        ] {
+            assert!(
+                protected_system_tree(Path::new(path)).is_some(),
+                "{path} 应受保护"
+            );
+            assert!(
+                validate_scan_root(Path::new(path)).is_err(),
+                "{path} 不应作为扫描根"
+            );
+        }
+
+        // 组件边界：只是字符串前缀相似的普通目录不受影响
+        for path in ["/Systematic", "/usr-local", "/optional", "/binaries"] {
+            assert_eq!(protected_system_tree(Path::new(path)), None, "{path}");
+        }
+    }
+
+    #[test]
+    fn private_temp_prefixes_stay_scannable_but_private_system_data_is_not() {
+        // macOS 的 $TMPDIR 与 /tmp 位于 /private 下，必须继续可扫描
+        for path in [
+            "/private/tmp/deskpet-test",
+            "/private/var/folders/aa/bbbb/T/deskpet-test",
+        ] {
+            assert_eq!(protected_system_tree(Path::new(path)), None, "{path}");
+            assert!(validate_scan_root(Path::new(path)).is_ok(), "{path}");
+        }
+        // /var/db（Spotlight、系统数据库）、/var/vm（交换文件）等系统数据仍拒绝
+        for path in ["/private/var/db", "/private/var/vm", "/private/etc/hosts"] {
+            assert_eq!(
+                protected_system_tree(Path::new(path)),
+                Some("/private"),
+                "{path}"
+            );
+            assert!(validate_scan_root(Path::new(path)).is_err(), "{path}");
+        }
+    }
+
+    #[test]
+    fn volumes_stay_scannable_and_mount_points_stay_guarded() {
+        // /Volumes 不在系统树中：外接卷根是合法扫描根（space::list_volumes 的输入）
+        assert_eq!(protected_system_tree(Path::new("/Volumes/USB")), None);
+        assert!(validate_scan_root(Path::new("/Volumes/USB")).is_ok());
+
+        // 扫描根本身就是挂载点时，卷内目标允许删除
+        let usb = Path::new("/Volumes/USB");
+        let guard = Guard::with_mounts(usb, Path::new("/Users/tester"), vec![usb.to_path_buf()]);
+        assert!(guard.check_path(&usb.join("DCIM/photo.jpg")).is_ok());
+
+        // 以 /Volumes 为扫描根：挂载点本身与内部都拒绝
+        let guard = Guard::with_mounts(
+            Path::new("/Volumes"),
+            Path::new("/Users/tester"),
+            vec![usb.to_path_buf()],
+        );
+        assert_eq!(
+            guard.check_path(usb),
+            Err("挂载点 /Volumes/USB".to_string())
+        );
+        assert_eq!(
+            guard.check_path(&usb.join("DCIM")),
+            Err("挂载点内部 /Volumes/USB".to_string())
+        );
+    }
+
+    #[test]
+    fn home_critical_directories_cannot_be_removed_wholesale() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let home = root.join("home");
+        fs::create_dir_all(&home).unwrap();
+        let guard = Guard::with_mounts(&root, &home, Vec::new());
+
+        for dir in [
+            "Library",
+            "Desktop",
+            "Documents",
+            "Downloads",
+            "Pictures",
+            "Movies",
+            "Music",
+        ] {
+            assert_eq!(
+                guard.check_path(&home.join(dir)),
+                Err(format!("用户关键目录 ~/{dir}")),
+                "{dir} 本身不允许整体删除"
+            );
+            // 内容仍是正常清理对象（如 ~/Library/Caches）
+            assert!(
+                guard.check_path(&home.join(dir).join("Caches")).is_ok(),
+                "{dir} 的内容不应被连带拦下"
+            );
+        }
     }
 
     #[test]

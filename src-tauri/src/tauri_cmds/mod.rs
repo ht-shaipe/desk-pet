@@ -24,6 +24,7 @@ pub mod net_tools_cmds;
 pub mod password_cmds;
 pub mod pointer_cmds;
 pub mod quicksearch_cmds;
+pub mod schedule_cmds;
 pub mod settings_cmds;
 pub mod shortcut_cmds;
 pub mod system_cmds;

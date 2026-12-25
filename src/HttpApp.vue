@@ -2,7 +2,8 @@
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { ElMessage, ElMessageBox } from "element-plus";
-import { Close, Document, Fold, Expand, Promotion, Star } from "@element-plus/icons-vue";
+import { Connection, Document, Fold, Expand, Promotion, Star } from "@element-plus/icons-vue";
+import WindowHeader from "@/components/window/WindowHeader.vue";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { setAppLocale } from "@/i18n";
 import { getSettings } from "@/api/settings";
@@ -372,32 +373,30 @@ async function togglePin(item: HttpSavedItem) {
 <template>
   <div class="w-screen h-screen bg-[var(--el-bg-color)] text-dp-primary overflow-hidden select-none flex flex-col">
     <!-- 顶栏(拖拽区) -->
-    <div
-      class="h-12 shrink-0 flex items-center gap-2 px-3 bg-dp-card-bg border-b border-dp-divider"
-      data-tauri-drag-region
+    <WindowHeader
+      :title="t('toolbox.tools.http.title')"
+      :icon="Connection"
+      @close="closeWindow"
     >
       <el-button
         size="small"
         text
         :icon="sidebarVisible ? Fold : Expand"
         :title="t('toolbox.tools.http.toggleSidebar')"
-        class="shrink-0"
         @click="sidebarVisible = !sidebarVisible"
       />
-      <span class="text-sm font-semibold text-dp-primary shrink-0" data-tauri-drag-region>
-        {{ t("toolbox.tools.http.title") }}
-      </span>
-      <span class="text-[11px] text-dp-tertiary truncate" data-tauri-drag-region>
+      <span class="min-w-0 truncate text-[11px] text-dp-tertiary">
         {{ t("toolbox.tools.http.proxyHint") }}
       </span>
-      <el-button size="small" :icon="Star" class="ml-auto shrink-0" @click="openSaveDialog()">
-        {{ t("toolbox.tools.http.saveReq") }}
-      </el-button>
-      <el-button size="small" :icon="Document" class="shrink-0" @click="curlDlg = true">
-        {{ t("toolbox.tools.http.importCurl") }}
-      </el-button>
-      <el-button size="small" :icon="Close" circle text class="shrink-0" @click="closeWindow" />
-    </div>
+      <template #actions>
+        <el-button size="small" :icon="Star" @click="openSaveDialog()">
+          {{ t("toolbox.tools.http.saveReq") }}
+        </el-button>
+        <el-button size="small" :icon="Document" @click="curlDlg = true">
+          {{ t("toolbox.tools.http.importCurl") }}
+        </el-button>
+      </template>
+    </WindowHeader>
 
     <!-- 三栏主体:侧栏 / 请求 / 响应 -->
     <div class="flex-1 min-h-0 flex gap-3 px-3 pb-3 pt-2.5">

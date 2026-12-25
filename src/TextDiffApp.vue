@@ -3,11 +3,12 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import type { CSSProperties } from "vue";
 import { useI18n } from "vue-i18n";
 import { ElMessage } from "element-plus";
-import { Close, Delete, Switch } from "@element-plus/icons-vue";
+import { Delete, DocumentCopy, Switch } from "@element-plus/icons-vue";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { setAppLocale } from "@/i18n";
 import { getSettings } from "@/api/settings";
 import { applyAccentColor, applyTheme } from "@/lib/theme";
+import WindowHeader from "@/components/window/WindowHeader.vue";
 import { startWindowResize, type ResizeDirection } from "@/lib/windowCtl";
 import { textDiff } from "@/api/toolbox";
 import type { DiffRow, DiffSegment, TextDiffResult } from "@/types";
@@ -217,18 +218,15 @@ function marker(kind: DiffRow["kind"]): string {
 <template>
   <div class="w-screen h-screen bg-[var(--el-bg-color)] text-dp-primary overflow-hidden select-none flex flex-col">
     <!-- 顶栏(拖拽区) -->
-    <div
-      class="h-12 shrink-0 flex items-center gap-3 px-4 bg-dp-card-bg border-b border-dp-divider"
-      data-tauri-drag-region
+    <WindowHeader
+      :title="t('toolbox.tools.textdiff.title')"
+      :icon="DocumentCopy"
+      @close="closeWindow"
     >
-      <span class="text-sm font-semibold text-dp-primary" data-tauri-drag-region>
-        {{ t("toolbox.tools.textdiff.title") }}
-      </span>
-      <span class="text-[11px] text-dp-tertiary truncate" data-tauri-drag-region>
+      <span class="min-w-0 truncate text-[11px] text-dp-tertiary">
         {{ t("toolbox.tools.textdiff.desc") }}
       </span>
-      <el-button size="small" :icon="Close" circle text class="ml-auto" @click="closeWindow" />
-    </div>
+    </WindowHeader>
 
     <!-- 工具行：语言选择 + 视图切换 + 交换/清空 + 对比 -->
     <div class="shrink-0 flex items-center gap-2 px-3 pt-3">

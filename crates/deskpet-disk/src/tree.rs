@@ -54,6 +54,25 @@ pub struct TreeNode {
     pub children: Vec<TreeNode>,
 }
 
+/// 扫描中保留的单文件记录：大文件侧栏与空间快照共用。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanFile {
+    /// 绝对路径
+    pub path: String,
+    /// 分配大小
+    pub bytes: u64,
+    /// 修改时间（Unix 秒，0 = 未知）
+    pub modified: i64,
+}
+
+/// 大文件侧栏的最小字节数。
+pub const TOP_FILE_MIN_BYTES: u64 = 10 * 1024 * 1024;
+/// 快照文件条目的最小字节数：更小的文件对空间变化贡献有限，收集它们只会让快照膨胀。
+const SNAPSHOT_FILE_MIN_BYTES: u64 = 1024 * 1024;
+/// 单次扫描最多保留的文件条目（超出时保留最大的）。
+const MAX_COLLECTED_FILES: usize = 50_000;
+
 /// 树扫描预算。
 #[derive(Debug, Clone, Copy)]
 pub struct TreeLimits {
@@ -61,6 +80,8 @@ pub struct TreeLimits {
     pub max_depth: usize,
     /// 最多保留的目录节点数（超出部分计量但不保留结构）
     pub max_nodes: usize,
+    /// 最多保留的大文件条目数（≥10 MB 的文件才参与）
+    pub top_files: usize,
     /// 扫描线程数；0 = 自动（min(8, 可用并行度)）
     pub threads: usize,
 }
@@ -70,6 +91,7 @@ impl Default for TreeLimits {
         Self {
             max_depth: 64,
             max_nodes: 1_500_000,
+            top_files: 200,
             threads: 0,
         }
     }
@@ -98,6 +120,10 @@ pub struct ScanTree {
     pub display_root: PathBuf,
     pub tree: TreeNode,
     pub stats: TreeStats,
+    /// ≥10 MB 的最大单文件（按大小降序，最多 `TreeLimits::top_files` 个）
+    pub top_files: Vec<ScanFile>,
+    /// ≥1 MB 的文件记录（按大小降序，最多 5 万条），空间快照用
+    pub files: Vec<ScanFile>,
 }
 
 /// 扫描进度快照。
@@ -141,6 +167,8 @@ struct TreeShared<'a> {
     truncated: AtomicBool,
     cancel: &'a AtomicBool,
     final_root: Mutex<Option<TreeNode>>,
+    /// ≥1 MB 的文件索引（与 `files` 计数器区分命名）
+    file_index: Mutex<Vec<ScanFile>>,
     last_progress: Mutex<Instant>,
     progress: Mutex<&'a mut (dyn FnMut(TreeProgress) + Send + 'a)>,
 }
@@ -161,6 +189,23 @@ impl TreeShared<'_> {
             bytes_seen: self.bytes_seen.load(Ordering::Relaxed),
             current: current.to_path_buf(),
         });
+    }
+
+    /// 记录 ≥1 MB 的文件（大文件侧栏与快照共用）；超过上限时只保留最大的。
+    fn record_file(&self, path: &Path, bytes: u64, modified: i64) {
+        if bytes < SNAPSHOT_FILE_MIN_BYTES {
+            return;
+        }
+        let mut list = self.file_index.lock().unwrap();
+        list.push(ScanFile {
+            path: path.to_string_lossy().into_owned(),
+            bytes,
+            modified,
+        });
+        if list.len() > MAX_COLLECTED_FILES {
+            list.sort_by_key(|item| std::cmp::Reverse(item.bytes));
+            list.truncate(MAX_COLLECTED_FILES);
+        }
     }
 
     fn rel_home<'a>(&self, path: &'a Path) -> Option<&'a Path> {
@@ -235,6 +280,7 @@ pub fn scan_tree(
         truncated: AtomicBool::new(false),
         cancel,
         final_root: Mutex::new(None),
+        file_index: Mutex::new(Vec::new()),
         last_progress: Mutex::new(Instant::now() - Duration::from_millis(500)),
         progress: Mutex::new(progress),
     };
@@ -285,6 +331,17 @@ pub fn scan_tree(
             && shared.errors.load(Ordering::Relaxed) == 0,
         duration_ms: started.elapsed().as_millis() as u64,
     };
+    // 先取文件列表再回调进度：progress 借用了 shared 里的可变引用，顺序反了会同时借用两次
+    let mut files = shared.file_index.lock().unwrap().clone();
+    files.sort_by_key(|item| std::cmp::Reverse(item.bytes));
+    files.truncate(MAX_COLLECTED_FILES);
+    let top_files: Vec<ScanFile> = files
+        .iter()
+        .filter(|file| file.bytes >= TOP_FILE_MIN_BYTES)
+        .take(shared.limits.top_files)
+        .cloned()
+        .collect();
+
     progress(TreeProgress {
         dirs: stats.dirs,
         files: stats.files,
@@ -298,6 +355,8 @@ pub fn scan_tree(
         display_root: display_root.to_path_buf(),
         tree: root_node,
         stats,
+        top_files,
+        files,
     })
 }
 
@@ -451,8 +510,10 @@ fn process_dir(job: TreeJob, shared: &TreeShared, pool: &JobPool<TreeJob>) {
                 continue;
             };
             let bytes = shared.hardlink_adjusted(&mut shared.seen_hardlinks.lock().unwrap(), &meta);
+            let modified = modified_secs(&meta);
+            shared.record_file(&entry_path, bytes, modified);
             own_bytes = own_bytes.saturating_add(bytes);
-            own_modified = own_modified.max(modified_secs(&meta));
+            own_modified = own_modified.max(modified);
             shared.bytes_seen.fetch_add(bytes, Ordering::Relaxed);
             shared.emit_progress(&entry_path);
         }
@@ -726,6 +787,23 @@ mod tests {
     }
 
     #[test]
+    fn collects_largest_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        std::fs::write(root.join("small.txt"), vec![0u8; 1024]).unwrap();
+        std::fs::write(root.join("big1.bin"), vec![0u8; 11 * 1024 * 1024]).unwrap();
+        std::fs::write(root.join("big2.bin"), vec![0u8; 12 * 1024 * 1024]).unwrap();
+        let tree = scan(root);
+        // 小于 10 MB 的不收集，其余按大小降序
+        assert_eq!(tree.top_files.len(), 2);
+        assert!(tree.top_files[0].path.ends_with("big2.bin"));
+        assert!(tree.top_files[1].path.ends_with("big1.bin"));
+        assert!(tree.top_files[0].bytes >= tree.top_files[1].bytes);
+        // 快照收集口径更宽（≥1 MB），按大小降序
+        assert_eq!(tree.files.len(), 2);
+    }
+
+    #[test]
     fn tree_aggregates_bottom_up() {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path().canonicalize().unwrap();
@@ -801,6 +879,7 @@ mod tests {
                 max_depth: 64,
                 max_nodes: 3,
                 threads: 2,
+                ..TreeLimits::default()
             },
             &AtomicBool::new(false),
             &mut no_progress(),

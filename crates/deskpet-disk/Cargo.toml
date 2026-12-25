@@ -6,6 +6,8 @@ edition = "2024"
 
 [dependencies]
 serde = { workspace = true }
+# 快照 JSON 读写（仓库同一套 serde 序列化，不手写解析器）
+serde_json = { workspace = true }
 # 卸载残留扫描：读 .app 包 Info.plist 的 CFBundleIdentifier
 plist = "1"
 thiserror = { workspace = true }

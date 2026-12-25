@@ -122,6 +122,17 @@ workspace 根 `Cargo.toml` 对 release 开启 `lto = true`、`codegen-units = 1`
 | `read_favorite_import_file` | `path` | `String` | 读取用户选择的 JSON，上限 8 MB |
 | `write_favorite_export_file` | `path`、`content` | `()` | 导出 JSON |
 
+### 3.4a 日程（`schedule_cmds.rs`）
+
+| 命令 | 参数 | 返回 | 说明 |
+| --- | --- | --- | --- |
+| `schedule_list` | `range_start?`、`range_end?` | `Vec<ScheduleEntry>` | 按 `start_at` 范围查询（毫秒；半开区间 `[start, end)`），无范围返回全量 |
+| `schedule_upsert` | `item` | `ScheduleEntry` | 新增/更新；空 id 生成 `sch-<uuid>`，补齐时间与状态 |
+| `schedule_delete` | `id` | `()` | 删除 |
+| `schedule_mark_status` | `id`、`status` | `()` | 状态切换：`todo` / `done` / `cancelled` |
+| `schedule_due` | — | `Vec<ScheduleEntry>` | 到期且未提醒的待办（`remind_before_min` 已到、`reminded_at` 为空） |
+| `schedule_mark_reminded` | `id` | `()` | 标记已提醒（写入 `reminded_at`，避免重复） |
+
 ### 3.5 密码保险箱（`password_cmds.rs`）
 
 加密与导出格式见 [feature-passwords.md](feature-passwords.md)。vault 密钥为
@@ -199,10 +210,16 @@ workspace 根 `Cargo.toml` 对 release 开启 `lto = true`、`codegen-units = 1`
 | `disk_list_volumes` | — | `Vec<VolumeDto>` | 过滤伪文件系统与系统私有挂载 |
 | `disk_open_full_disk_access` | — | `()` | macOS 打开「完全磁盘访问」设置页 |
 | `disk_cleanup_usage` | `root` | `DiskUsageInfo` | 所在卷总容量 / 可用空间 |
-| `disk_cleanup_scan` | `root`、`log_days` | `CleanupStream` | 规则化候选扫描，返回 SSE 地址 |
+| `disk_cleanup_scan` | `root`、`log_days`、`deep?` | `CleanupStream` | 规则化候选扫描，返回 SSE 地址；`deep=false` 用快速档预算（深度 8 / 5 万目录访问），默认深度档（12 / 20 万） |
 | `disk_cleanup_plan` | `scan_job_id`、`paths` | `PlanResponse` | 复核清单：targets / covered / blocked / reclaim |
 | `disk_cleanup_delete` | `scan_job_id`、`paths`、`mode` | `CleanupStream` | `trash` / `permanent`，返回新 SSE 地址 |
 | `disk_cleanup_cancel` | `job_id` | `()` | 幂等取消扫描或删除 |
+| `disk_cleanup_candidates` | `scan_job_id`、`offset`、`limit` | `Vec<CandidateDto>` | 分页读取缓存的扫描候选（按大小降序，limit 钳制 1–1000） |
+| `app_cache_scan` | — | `AppCacheScanResult` | 扫描声明的应用缓存目录（只含白名单缓存名，黑名单剪枝，见 `deskpet-disk` 的 `app_cache`） |
+| `app_cache_clean` | `paths` | `u64` | 移入回收站；只接受最近一次扫描结果并再次校验路径归属 |
+
+扫描会话按 `scan_id` 缓存在内存中，TTL 60 分钟、最多 4 份（超出丢弃最旧的）；`ScanDone` 事件带
+`durationMs`、`walkMs`（并行遍历）与 `resolveMs`（硬链接归属重算）。
 
 ### 3.10 磁盘分析（`analyze_cmds.rs`）
 
@@ -215,9 +232,17 @@ workspace 根 `Cargo.toml` 对 release 开启 `lto = true`、`codegen-units = 1`
 | `disk_analyze_marks` | `scan_id`、`paths` | `Vec<MarkInfo>` | 标记项当前大小 / 是否存在 |
 | `disk_analyze_plan` | `scan_id`、`paths` | `PlanResponse` | 标记项复核清单 + 风险 |
 | `disk_analyze_delete` | `scan_id`、`paths`、`mode` | `CleanupStream` | 删除标记项并推送进度 |
-| `disk_analyze_close` | `scan_id` | `()` | 释放树缓存 |
+| `disk_analyze_top_files` | `scan_id` | `Vec<TopFile>` | 扫描中收集的最大单文件（≥10 MB，按大小降序，最多 `TreeLimits::top_files`=200） |
+| `disk_snapshot_list` | — | `Vec<SnapshotMeta>` | 列出已保存快照（新→旧） |
+| `disk_snapshot_save` | `scan_id` | `SnapshotMeta` | 当前扫描树落盘为目录级快照（仓库保留最近 3 份） |
+| `disk_snapshot_delete` | `file` | `()` | 删除一份快照（拒绝路径穿越文件名） |
+| `disk_growth_compare` | `scan_id`、`baseline` | `GrowthReport` | 当前树与基线快照对比（根目录必须一致），最多 300 条 |
+| `disk_growth_details` | `scan_id`、`baseline`、`path`、`offset`、`limit` | `Vec<GrowthEntry>` | 指定目录直接子项变化（分页，limit 钳制 1–1000） |
+| `disk_growth_file_details` | `scan_id`、`baseline`、`path`、`offset`、`limit` | `Vec<GrowthEntry>` | 指定目录直接子文件变化（只比较快照里 ≥1 MB 的文件） |
+| `disk_growth_export_html` | `content`、`default_file_name` | `Option<String>` | 系统保存对话框选择路径后写入 HTML 报告，返回保存路径（取消为 `null`） |
 
-树缓存按 `scanId` LRU 保留 2 份、10 分钟 TTL。
+树缓存按 `scanId` LRU 保留 2 份、10 分钟 TTL。快照存于应用数据目录 `disk_snapshots/disk_growth_<timestamp>.json`，
+磁盘级逻辑在 `deskpet-disk` 的 `growth` 模块（目录级聚合、`serde_json` 读写、对比分级）。
 
 ### 3.11 通用磁盘分析（`disk_analysis_cmds.rs`）
 
@@ -608,6 +633,7 @@ Tauri 事件清单。定向事件用 `emit_to("<label>")`，其余为广播；�
 | `chat_message` | AI 对话 | 自增 `id`、`role`、`content`、`tool_calls`、`tool_call_id`、`created_at` |
 | `favorite` | 收藏 / 便签 | `url` PK、`name`、`description`、`fav_type`、`payload`、`languages`、`stars`、`forks`、`tags`、`category`、`category_name`、`create_time`、`update_time` |
 | `password_entry` | 密码保险箱条目 | `id` PK（`p-<uuid>`）、`kind`（website/server/database/payment/note/wifi，存量行默认 website）、`title`、`category`、`username`、`password_enc`（AES-256-GCM）、`url`、`notes`、`extra`（类型专属明文字段 JSON）、`secret_fields_enc`（卡号/CVV 等额外敏感字段 AES-256-GCM 密文）、`favorite`、`create_time`、`update_time`；索引 `idx_password_entry_cat(category)` |
+| `schedule_entry` | 日程 | `id` PK（`sch-<uuid>`）、`title`、`note`、`start_at`/`end_at`（Unix 毫秒）、`all_day`、`remind_before_min`、`reminded_at`、`status`（`todo/done/cancelled`）、`created_at`、`updated_at`；索引 `idx_schedule_entry_start`、`idx_schedule_entry_status` |
 | `image_dir` | 图库目录 | 自增 `id`、`path` UNIQUE、`full_disk`、`added_at`、`last_scan_at` |
 | `image_item` | 图库条目 | 自增 `id`、`dir_id`、`path` UNIQUE、`name`、`ext`、`size`、`mtime`、`width`、`height`、`taken_at`、`camera`、`is_fav`、`doc`、`thumb`、`hash` |
 | `image_tag` | 图库标签 | 自增 `id`、`name` UNIQUE、`color` |

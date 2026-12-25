@@ -573,6 +573,20 @@ export interface HttpRespRecordItem {
 }
 
 /** 密码保险箱条目（store 模型 snake_case；password_enc / secret_fields_enc 为本机 AES 密文，前端只透传） */
+export interface ScheduleEntry {
+  id: string;
+  title: string;
+  note: string;
+  start_at: number;
+  end_at: number | null;
+  all_day: boolean;
+  remind_before_min: number | null;
+  reminded_at: number | null;
+  status: "todo" | "done" | "cancelled";
+  created_at: number;
+  updated_at: number;
+}
+
 export interface PasswordEntry {
   id: string;
   /** 条目类型：website | server | database | payment | note | wifi */
@@ -804,6 +818,9 @@ export type CleanupEvent =
       truncated: boolean;
       complete: boolean;
       durationMs: number;
+      /** 并行遍历 / 硬链接重算耗时（毫秒） */
+      walkMs?: number;
+      resolveMs?: number;
     }
   | { type: "deleting"; path: string; bytes: number; mode: CleanupRemovalMode }
   | { type: "deleted"; path: string; ok: boolean; bytes: number; error: string | null }
@@ -871,6 +888,71 @@ export interface DiskMarkInfo {
   bytes: number;
   files: number;
   exists: boolean;
+}
+
+/** 应用缓存条目（AI 工具 / 编辑器的缓存目录）。 */
+export interface AppCacheEntry {
+  toolId: string;
+  tool: string;
+  name: string;
+  path: string;
+  bytes: number;
+  files: number;
+}
+
+/** 应用缓存扫描结果。 */
+export interface AppCacheScanResult {
+  entries: AppCacheEntry[];
+  totalBytes: number;
+}
+
+/** 磁盘分析里最大的单个文件。 */
+export interface DiskTopFile {
+  path: string;
+  bytes: number;
+  modified: number;
+}
+
+/** 系统空间信息（只读）：本地 Time Machine 快照。 */
+export interface DiskSystemInfo {
+  tmSnapshots: string[];
+  tmError: string | null;
+}
+
+/* ---------- 磁盘快照与空间变化 ---------- */
+
+/** 一份已保存快照的元信息（列表用）。 */
+export interface DiskSnapshotMeta {
+  file: string;
+  timestamp: number;
+  date: string;
+  root: string;
+  totalSize: number;
+  entryCount: number;
+}
+
+/** 空间变化分级：显著 / 快速 / 轻微 / 稳定 / 减少 / 新增。 */
+export type DiskGrowthLevel = "significant" | "fast" | "minor" | "stable" | "decreased" | "new";
+
+/** 单个目录的变化。 */
+export interface DiskGrowthEntry {
+  path: string;
+  name: string;
+  oldSize: number;
+  newSize: number;
+  diff: number;
+  diffPercent: number;
+  level: DiskGrowthLevel;
+}
+
+/** 当前扫描树与基线快照的对比结果。 */
+export interface DiskGrowthReport {
+  root: string;
+  previous: DiskSnapshotMeta;
+  current: DiskSnapshotMeta;
+  totalOld: number;
+  totalNew: number;
+  entries: DiskGrowthEntry[];
 }
 
 /* ---------- 系统监控 ---------- */

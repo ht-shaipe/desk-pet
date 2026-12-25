@@ -29,6 +29,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { setAppLocale } from "@/i18n";
 import { getSettings } from "@/api/settings";
 import { applyAccentColor, applyTheme } from "@/lib/theme";
+import WindowHeader from "@/components/window/WindowHeader.vue";
 import { startWindowResize, type ResizeDirection } from "@/lib/windowCtl";
 import {
   compressImageData,
@@ -1402,14 +1403,8 @@ async function deleteSelectedPhotos() {
 <template>
   <div class="w-screen h-screen bg-[var(--el-bg-color)] text-dp-primary overflow-hidden select-none">
     <!-- 顶栏(拖拽区) -->
-    <div
-      class="h-12 shrink-0 flex items-center gap-3 px-4 bg-dp-card-bg border-b border-dp-divider"
-      data-tauri-drag-region
-    >
-      <span class="text-sm font-semibold text-dp-primary" data-tauri-drag-region>
-        {{ t("images.title") }}
-      </span>
-      <el-radio-group v-model="view" size="small" data-tauri-drag-region>
+    <WindowHeader :title="t('images.title')" :icon="Picture" @close="closeWindow">
+      <el-radio-group v-model="view" size="small">
         <el-radio-button value="photos">{{ t("images.viewPhotos") }}</el-radio-button>
         <el-radio-button value="compress">{{ t("images.viewCompress") }}</el-radio-button>
         <el-radio-button value="dups">{{ t("images.viewDups") }}</el-radio-button>
@@ -1418,56 +1413,57 @@ async function deleteSelectedPhotos() {
         <el-radio-button value="grid">{{ t("images.layoutGrid") }}</el-radio-button>
         <el-radio-button value="masonry">{{ t("images.layoutMasonry") }}</el-radio-button>
       </el-radio-group>
-      <el-input
-        v-model="searchInput"
-        size="small"
-        clearable
-        :prefix-icon="Search"
-        :placeholder="t('images.searchPh')"
-        class="w-56 ml-auto"
-      />
-      <span
-        v-if="view === 'photos' && total > 0"
-        class="text-[11px] text-dp-tertiary whitespace-nowrap"
-      >
-        {{ t("images.totalCount", { n: total }) }}
-      </span>
-      <el-button
-        v-if="view === 'photos'"
-        size="small"
-        text
-        :type="selectMode ? 'primary' : ''"
-        @click="toggleSelectMode"
-      >
-        {{ selectMode ? t("images.compExitSelect") : t("images.compSelect") }}
-      </el-button>
-      <span
-        v-if="scanChip.active"
-        class="flex items-center gap-1.5 text-[11px] text-dp-tertiary whitespace-nowrap"
-      >
-        <el-icon class="is-loading" :size="12"><Loading /></el-icon>
-        <span>
-          {{
-            scanChip.thumbsTotal > 0
-              ? t("images.scanChipFull", {
-                  s: scanChip.scanned,
-                  d: scanChip.thumbsDone,
-                  t: scanChip.thumbsTotal,
-                })
-              : t("images.scanChipIndex", { s: scanChip.scanned })
-          }}
-        </span>
-        <el-icon
-          class="cursor-pointer hover:text-dp-muted"
-          :size="12"
-          :title="t('images.scanCancel')"
-          @click="cancelAllScans"
+      <template #actions>
+        <el-input
+          v-model="searchInput"
+          size="small"
+          clearable
+          :prefix-icon="Search"
+          :placeholder="t('images.searchPh')"
+          class="w-56"
+        />
+        <span
+          v-if="view === 'photos' && total > 0"
+          class="whitespace-nowrap text-[11px] text-dp-tertiary"
         >
-          <Close />
-        </el-icon>
-      </span>
-      <el-button size="small" :icon="Close" circle text @click="closeWindow" />
-    </div>
+          {{ t("images.totalCount", { n: total }) }}
+        </span>
+        <el-button
+          v-if="view === 'photos'"
+          size="small"
+          text
+          :type="selectMode ? 'primary' : ''"
+          @click="toggleSelectMode"
+        >
+          {{ selectMode ? t("images.compExitSelect") : t("images.compSelect") }}
+        </el-button>
+        <span
+          v-if="scanChip.active"
+          class="flex items-center gap-1.5 whitespace-nowrap text-[11px] text-dp-tertiary"
+        >
+          <el-icon class="is-loading" :size="12"><Loading /></el-icon>
+          <span>
+            {{
+              scanChip.thumbsTotal > 0
+                ? t("images.scanChipFull", {
+                    s: scanChip.scanned,
+                    d: scanChip.thumbsDone,
+                    t: scanChip.thumbsTotal,
+                  })
+                : t("images.scanChipIndex", { s: scanChip.scanned })
+            }}
+          </span>
+          <el-icon
+            class="cursor-pointer hover:text-dp-muted"
+            :size="12"
+            :title="t('images.scanCancel')"
+            @click="cancelAllScans"
+          >
+            <Close />
+          </el-icon>
+        </span>
+      </template>
+    </WindowHeader>
 
     <div class="flex h-[calc(100%-3rem)]">
       <!-- 侧边栏 -->
