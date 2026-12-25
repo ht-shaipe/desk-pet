@@ -28,9 +28,9 @@
   --dp-text-secondary: #1e293b;
   --dp-text-muted: #3f4a5c;
   --dp-text-tertiary: #5b6779;
-  --dp-accent: #2f7fe8;
-  --dp-accent-deep: #1e6fd0;
-  --dp-tag-soft: rgba(47, 127, 232, 0.14);
+  --dp-accent: #2563eb;
+  --dp-accent-deep: #1d4ed8;
+  --dp-tag-soft: rgba(37, 99, 235, 0.14);
   --dp-tag-soft: color-mix(in srgb, var(--dp-accent) 14%, #ffffff);
   --dp-danger-soft: #fef0f0;
   --dp-note-input-bg: rgba(255, 255, 255, 0.8);
@@ -125,9 +125,9 @@ html.dark {
   --dp-text-secondary: #dbe2ee;
   --dp-text-muted: #aab3c6;
   --dp-text-tertiary: #8f9ab0;
-  --dp-accent: #4f9dff;
-  --dp-accent-deep: #2f7fe8;
-  --dp-tag-soft: rgba(79, 157, 255, 0.2);
+  --dp-accent: #3b82f6;
+  --dp-accent-deep: #2563eb;
+  --dp-tag-soft: rgba(59, 130, 246, 0.22);
   --dp-tag-soft: color-mix(in srgb, var(--dp-accent) 18%, #1a1d24);
   --dp-danger-soft: rgba(245, 108, 108, 0.18);
   --dp-note-input-bg: rgba(255, 255, 255, 0.05);
