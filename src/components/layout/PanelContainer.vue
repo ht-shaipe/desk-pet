@@ -18,6 +18,7 @@ import Clipboard from "@/views/Clipboard.vue";
 import Favorites from "@/views/Favorites.vue";
 import Passwords from "@/views/Passwords.vue";
 import Toolbox from "@/views/Toolbox.vue";
+import SchedulePanel from "@/views/SchedulePanel.vue";
 import Chat from "@/views/Chat.vue";
 import Account from "@/views/Account.vue";
 import Settings from "@/views/Settings.vue";
@@ -38,6 +39,7 @@ const ALL_TABS: Array<{ view: PanelView; label: () => string; icon: Component }>
   { view: "toolbox", label: () => t("tabs.toolbox"), icon: Suitcase },
   { view: "launcher", label: () => t("tabs.launcher"), icon: Grid },
   { view: "pomodoro", label: () => t("tabs.pomodoro"), icon: Timer },
+  { view: "schedule", label: () => t("tabs.schedule"), icon: Calendar },
   { view: "account", label: () => t("tabs.account"), icon: User },
   { view: "settings", label: () => t("tabs.settings"), icon: Setting },
 ];
@@ -492,6 +494,7 @@ void loadScheduleToday();
       >
         <Launcher v-if="ui.activeView === 'launcher'" />
         <Pomodoro v-else-if="ui.activeView === 'pomodoro'" />
+        <SchedulePanel v-else-if="ui.activeView === 'schedule'" />
         <Clipboard v-else-if="ui.activeView === 'clipboard'" />
         <Favorites v-else-if="ui.activeView === 'stash'" />
         <Passwords v-else-if="ui.activeView === 'passwords'" />
