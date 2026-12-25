@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { ElMessage, ElMessageBox } from "element-plus";
-import { ArrowRight, Delete, Link, MagicStick, Memo, Picture, Postcard, Search, Setting, Star, TopRight } from "@element-plus/icons-vue";
+import { ArrowRight, Calendar, Delete, Link, MagicStick, Memo, Picture, Postcard, Search, Setting, Star, TopRight } from "@element-plus/icons-vue";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { useClipboardStore } from "@/stores/clipboard";
 import { useConfigStore } from "@/stores/config";
@@ -13,6 +13,7 @@ import { inDateRange, parseQuery } from "@/lib/queryFilter";
 import { FAV_CATEGORIES, buildFavoriteFromUrl } from "@/lib/stash";
 import { autoPullClipboard, pullClipboard, pushClipboard } from "@/composables/useClipboardCloud";
 import { copyImageToClipboard, getClipImageDir } from "@/api/clipboard";
+import { scheduleOpen } from "@/api/schedule";
 import { launchItem } from "@/api/launcher";
 import type { ClipEntry } from "@/types";
 
@@ -517,6 +518,14 @@ const lastSyncText = computed(() => {
   const hm = `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
   return d.getFullYear() === now.getFullYear() ? hm : `${d.getFullYear()}-${hm}`;
 });
+
+async function openSchedule() {
+  try {
+    await scheduleOpen();
+  } catch (e) {
+    ElMessage.error(String(e));
+  }
+}
 </script>
 
 <template>
@@ -548,6 +557,7 @@ const lastSyncText = computed(() => {
           </el-dropdown-menu>
         </template>
       </el-dropdown>
+      <el-button size="small" text :icon="Calendar" :title="t('dashboard.openSchedule')" @click="openSchedule" />
     </div>
     <!-- 类型过滤：全部 / 文本 / 网址 / JSON -->
     <div class="flex items-center gap-1 px-0.5 mb-1 shrink-0">

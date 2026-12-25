@@ -35,6 +35,8 @@ export const useUiStore = defineStore("ui", () => {
   const commandPaletteOpen = ref(false);
   /** 日程提醒开关（主界面顶部日程栏可切换；App.vue watch 启停轮询） */
   const scheduleReminderEnabled = ref(true);
+  /** 主界面日程栏隐藏开关（用户可隐藏顶部日程栏） */
+  const scheduleBarHidden = ref(false);
 
   function toggleExpanded() {
     expanded.value = !expanded.value;
@@ -50,6 +52,10 @@ export const useUiStore = defineStore("ui", () => {
 
   function toggleScheduleReminder() {
     scheduleReminderEnabled.value = !scheduleReminderEnabled.value;
+  }
+
+  function toggleScheduleBar() {
+    scheduleBarHidden.value = !scheduleBarHidden.value;
   }
 
   function expand() {
@@ -114,6 +120,8 @@ export const useUiStore = defineStore("ui", () => {
     closeCommandPalette,
     scheduleReminderEnabled,
     toggleScheduleReminder,
+    scheduleBarHidden,
+    toggleScheduleBar,
     setActiveView,
     openView,
     openToolboxTool,

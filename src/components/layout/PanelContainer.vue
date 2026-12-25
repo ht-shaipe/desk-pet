@@ -4,7 +4,7 @@ import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { ElMessage } from "element-plus";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Calendar, ChatDotRound, Close, CopyDocument, EditPen, Grid, Key, Minus, Plus, RefreshRight, Setting, Star, Suitcase, Timer, User } from "@element-plus/icons-vue";
+import { Calendar, ChatDotRound, Close, CopyDocument, EditPen, Grid, Hide, Key, Minus, Plus, RefreshRight, Setting, Star, Suitcase, Timer, User } from "@element-plus/icons-vue";
 import { useUiStore, type PanelView } from "@/stores/ui";
 import { useConfigStore } from "@/stores/config";
 import { usePomodoroStore } from "@/stores/pomodoro";
@@ -415,14 +415,33 @@ void loadScheduleToday();
         </button>
       </el-tooltip>
     </nav>
-    <!-- 顶部常驻日程栏目：今日待办时间线 + 一键打开日程独立窗口 -->
-    <div class="mx-1.5 mb-1.5 shrink-0 rounded-[12px] border border-dp-card-border card-alpha px-3 py-2 shadow-dp-card">
+    <!-- 顶部日程栏目：可隐藏，隐藏后经导航栏日程入口打开 -->
+    <div
+      v-if="!ui.scheduleBarHidden"
+      class="mx-1.5 mb-1.5 shrink-0 rounded-[12px] border border-dp-card-border card-alpha px-3 py-2 shadow-dp-card"
+    >
       <div class="flex items-center gap-2">
         <el-icon :size="16" class="shrink-0 text-dp-accent"><Calendar /></el-icon>
         <span class="text-[12px] font-semibold text-dp-primary">{{ t("dashboard.todaySchedule") }}</span>
         <span class="ml-auto rounded-full bg-dp-tag-soft px-2 py-px text-[10px] text-[var(--dp-accent-text)] tabular-nums">
           {{ t("dashboard.todayCount", { n: scheduleToday.length }) }}
         </span>
+        <el-tooltip
+          :content="t('dashboard.hideSchedule')"
+          placement="bottom"
+          :show-after="300"
+          :teleported="false"
+          effect="light"
+          popper-class="dp-tip"
+        >
+          <el-button
+            size="small"
+            text
+            :icon="Hide"
+            class="!mr-1"
+            @click="ui.toggleScheduleBar()"
+          />
+        </el-tooltip>
         <el-tooltip
           :content="ui.scheduleReminderEnabled ? t('dashboard.reminderOn') : t('dashboard.reminderOff')"
           placement="bottom"
