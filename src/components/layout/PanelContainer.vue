@@ -2,12 +2,15 @@
 import type { Component } from "vue";
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import { ElMessage } from "element-plus";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { ChatDotRound, Close, CopyDocument, EditPen, Grid, Key, Minus, Plus, RefreshRight, Setting, Star, Suitcase, Timer, User } from "@element-plus/icons-vue";
+import { Calendar, ChatDotRound, Close, CopyDocument, EditPen, Grid, Key, Minus, Plus, RefreshRight, Setting, Star, Suitcase, Timer, User } from "@element-plus/icons-vue";
 import { useUiStore, type PanelView } from "@/stores/ui";
 import { useConfigStore } from "@/stores/config";
 import { usePomodoroStore } from "@/stores/pomodoro";
 import { panelClearance } from "@/lib/windowCtl";
+import { listSchedules, scheduleOpen } from "@/api/schedule";
+import type { ScheduleEntry } from "@/types";
 import CommandPalette from "@/components/layout/CommandPalette.vue";
 import Launcher from "@/views/Launcher.vue";
 import Pomodoro from "@/views/Pomodoro.vue";
@@ -233,6 +236,40 @@ function tabTip(label: string, view: PanelView): string {
 function onBodyPointerdown() {
   void win.setFocus();
 }
+
+function fmtClock(ts: number): string {
+  const d = new Date(ts);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/* ---------- 顶部常驻日程栏目（点击打开日程独立窗口） ---------- */
+const scheduleToday = ref<ScheduleEntry[]>([]);
+const scheduleLoading = ref(false);
+
+async function loadScheduleToday() {
+  const now = new Date();
+  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0).getTime();
+  const end = start + 24 * 60 * 60 * 1000;
+  scheduleLoading.value = true;
+  try {
+    scheduleToday.value = (await listSchedules(start, end)).filter((i) => i.status === "todo");
+  } catch {
+    scheduleToday.value = [];
+  } finally {
+    scheduleLoading.value = false;
+  }
+}
+
+async function openScheduleWindow() {
+  try {
+    await scheduleOpen();
+  } catch (e) {
+    ElMessage.error(String(e));
+  }
+}
+
+void loadScheduleToday();
 </script>
 
 <template>
@@ -378,6 +415,39 @@ function onBodyPointerdown() {
         </button>
       </el-tooltip>
     </nav>
+    <!-- 顶部常驻日程栏目：今日待办时间线 + 一键打开日程独立窗口 -->
+    <div class="mx-1.5 mb-1.5 shrink-0 rounded-[14px] border border-dp-card-border bg-dp-card-bg px-3 py-2.5">
+      <div class="flex items-center gap-2">
+        <el-icon :size="16" class="shrink-0 text-dp-accent"><Calendar /></el-icon>
+        <span class="text-[12px] font-semibold text-dp-primary">{{ t("dashboard.todaySchedule") }}</span>
+        <span class="ml-auto rounded-full bg-dp-tag-soft px-2 py-px text-[10px] text-[var(--dp-accent-text)] tabular-nums">
+          {{ t("dashboard.todayCount", { n: scheduleToday.length }) }}
+        </span>
+        <el-button type="primary" size="small" :icon="Calendar" @click="openScheduleWindow">
+          {{ t("dashboard.openSchedule") }}
+        </el-button>
+      </div>
+      <div class="mt-1.5 flex flex-col gap-1">
+        <template v-if="scheduleToday.length">
+          <div
+            v-for="item in scheduleToday.slice(0, 3)"
+            :key="item.id"
+            class="flex items-center gap-2 text-[11px]"
+          >
+            <span class="w-[38px] shrink-0 tabular-nums text-dp-muted">
+              {{ item.all_day ? t("schedule.allDay") : fmtClock(item.start_at) }}
+            </span>
+            <span class="truncate text-dp-secondary">{{ item.title }}</span>
+          </div>
+          <div v-if="scheduleToday.length > 3" class="text-[10px] text-dp-tertiary">
+            {{ t("dashboard.more", { n: scheduleToday.length - 3 }) }}
+          </div>
+        </template>
+        <div v-else-if="!scheduleLoading" class="text-[11px] text-dp-tertiary">
+          {{ t("dashboard.noSchedule") }}
+        </div>
+      </div>
+    </div>
     <div class="flex-1 min-h-0 px-1.5 pb-1.5 flex flex-col" @pointerdown="onBodyPointerdown">
       <Transition
         mode="out-in"

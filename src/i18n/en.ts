@@ -36,6 +36,7 @@ export default {
   },
   dashboard: {
     todaySchedule: "Today's schedule",
+    todayCount: "{n} items",
     more: "{n} more...",
     noSchedule: "No to-dos today",
     openSchedule: "Open schedule",
