@@ -14,7 +14,8 @@
     "textdiff",
     "statuspop",
     "uninstall",
-    "quicksearch"
+    "quicksearch",
+    "schedule"
   ],
   "permissions": [
     "core:default",
