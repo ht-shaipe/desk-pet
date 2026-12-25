@@ -378,7 +378,7 @@ onMounted(() => {
         <div
           v-for="item in sortedItems"
           :key="item.id"
-          class="group flex items-start gap-2 rounded-[10px] border border-dp-card-border card-alpha px-2.5 py-2 shadow-dp-card transition-[color,background-color,border-color,box-shadow] duration-150 hover:border-dp-card-hover-border hover:shadow-dp-card-hover"
+          class="group flex items-start gap-2 rounded-[10px] border border-dp-card-border bg-dp-card-bg px-2.5 py-2 shadow-dp-card transition-[color,background-color,border-color,box-shadow] duration-150 hover:border-dp-card-hover-border hover:shadow-dp-card-hover"
           :class="item.status === 'done' ? 'opacity-60' : ''"
         >
           <button
