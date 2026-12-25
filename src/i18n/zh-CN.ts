@@ -124,6 +124,8 @@ export default {
     empty: "这一天还没有日程",
     count: "{n} 项",
     allDay: "全天",
+    overdue: "已过期",
+    subtaskProgress: "子任务",
     titleRequired: "请输入标题",
     endBeforeStart: "结束时间不能早于开始时间",
     deleteConfirm: "确定删除「{title}」？",

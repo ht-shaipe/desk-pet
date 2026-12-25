@@ -124,6 +124,8 @@ export default {
     empty: "No schedules for this day",
     count: "{n} items",
     allDay: "All day",
+    overdue: "Overdue",
+    subtaskProgress: "subtasks",
     titleRequired: "Please enter a title",
     endBeforeStart: "End time cannot be earlier than start time",
     deleteConfirm: "Delete \"{title}\"?",

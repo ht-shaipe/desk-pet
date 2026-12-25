@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { ElMessage, ElMessageBox } from "element-plus";
-import { ArrowDown, ArrowRight, Calendar, Check, Clock, Close, Delete, Edit, Plus } from "@element-plus/icons-vue";
+import { ArrowDown, ArrowRight, Calendar, Check, Clock, Close, Delete, Edit, List, Plus, WarnTriangleFilled } from "@element-plus/icons-vue";
 import {
   addScheduleSubtask,
   deleteSchedule,
@@ -178,6 +178,20 @@ const sortedItems = computed(() => {
     return a.start_at - b.start_at;
   });
 });
+
+/** 子任务进度（kanri 式 2/3 徽标）。 */
+function subtaskStatsOf(item: ScheduleEntry): { done: number; total: number } {
+  const list = subtasksOf(item);
+  return {
+    done: list.filter((st) => st.done).length,
+    total: list.length,
+  };
+}
+
+/** 到期未完成（已过 start_at 且仍 todo）。 */
+function isDueOverdue(item: ScheduleEntry): boolean {
+  return item.status === "todo" && !item.all_day && item.start_at <= Date.now();
+}
 
 function formatTime(ts: number): string {
   const d = new Date(ts);
@@ -364,7 +378,7 @@ onMounted(() => {
         <div
           v-for="item in sortedItems"
           :key="item.id"
-          class="group flex items-start gap-2 rounded-xl border border-dp-card-border bg-dp-card-bg px-2.5 py-2 transition-colors duration-150 hover:border-dp-card-hover-border"
+          class="group flex items-start gap-2 rounded-xl border border-dp-card-border bg-dp-card-bg px-2.5 py-2 shadow-dp-card transition-[color,background-color,border-color,box-shadow] duration-150 hover:border-dp-card-hover-border hover:shadow-dp-card-hover"
           :class="item.status === 'done' ? 'opacity-60' : ''"
         >
           <button
@@ -386,6 +400,26 @@ onMounted(() => {
                 :class="item.status === 'done' ? 'line-through text-dp-muted' : ''"
               >
                 {{ item.title }}
+              </span>
+              <!-- 子任务进度徽标（kanri 式 2/3） -->
+              <span
+                v-if="subtaskStatsOf(item).total > 0"
+                class="inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 py-px text-[9px] tabular-nums"
+                :class="subtaskStatsOf(item).done === subtaskStatsOf(item).total
+                  ? 'bg-dp-tag-soft text-[var(--dp-accent-text)]'
+                  : 'bg-dp-btn-bg text-dp-tertiary'"
+              >
+                <el-icon :size="9"><List /></el-icon>
+                {{ subtaskStatsOf(item).done }}/{{ subtaskStatsOf(item).total }}
+              </span>
+              <!-- 到期徽标（kanri 式：过期红 / 完成绿） -->
+              <span
+                v-if="item.status === 'todo' && isDueOverdue(item)"
+                class="inline-flex shrink-0 items-center gap-0.5 rounded-full px-1.5 py-px text-[9px] text-[var(--el-color-danger)]"
+                :title="t('schedule.overdue')"
+              >
+                <el-icon :size="9"><WarnTriangleFilled /></el-icon>
+                {{ t("schedule.overdue") }}
               </span>
               <span
                 v-if="item.tags && item.tags.length"
@@ -414,6 +448,11 @@ onMounted(() => {
             </div>
             <!-- 子任务（kanri 式 Card.tasks） -->
             <div v-if="isExpanded(item)" class="mt-1.5 flex flex-col gap-1 border-t border-dp-divider pt-1.5">
+              <div v-if="subtaskStatsOf(item).total > 0" class="flex items-center gap-1 text-[10px] text-dp-tertiary">
+                <el-icon :size="10"><List /></el-icon>
+                {{ subtaskStatsOf(item).done }}/{{ subtaskStatsOf(item).total }}
+                {{ t("schedule.subtaskProgress") }}
+              </div>
               <div
                 v-for="st in subtasksOf(item)"
                 :key="st.id"
