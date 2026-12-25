@@ -127,11 +127,15 @@ workspace 根 `Cargo.toml` 对 release 开启 `lto = true`、`codegen-units = 1`
 | 命令 | 参数 | 返回 | 说明 |
 | --- | --- | --- | --- |
 | `schedule_list` | `range_start?`、`range_end?` | `Vec<ScheduleEntry>` | 按 `start_at` 范围查询（毫秒；半开区间 `[start, end)`），无范围返回全量 |
-| `schedule_upsert` | `item` | `ScheduleEntry` | 新增/更新；空 id 生成 `sch-<uuid>`，补齐时间与状态 |
-| `schedule_delete` | `id` | `()` | 删除 |
+| `schedule_upsert` | `item` | `ScheduleEntry` | 新增/更新；空 id 生成 `sch-<uuid>`，补齐时间与状态；`tags` 为名称数组（JSON） |
+| `schedule_delete` | `id` | `()` | 删除（级联删除其子任务） |
 | `schedule_mark_status` | `id`、`status` | `()` | 状态切换：`todo` / `done` / `cancelled` |
 | `schedule_due` | — | `Vec<ScheduleEntry>` | 到期且未提醒的待办（`remind_before_min` 已到、`reminded_at` 为空） |
 | `schedule_mark_reminded` | `id` | `()` | 标记已提醒（写入 `reminded_at`，避免重复） |
+| `schedule_list_subtasks` | `schedule_id` | `Vec<ScheduleSubtask>` | 某日程的子任务（按 sort_order） |
+| `schedule_add_subtask` | `schedule_id`、`name` | `ScheduleSubtask` | 新增子任务（sort_order 自动递增） |
+| `schedule_update_subtask` | `id`、`name?`、`done?` | `()` | 更新子任务名称/完成态 |
+| `schedule_delete_subtask` | `id` | `()` | 删除子任务 |
 
 ### 3.5 密码保险箱（`password_cmds.rs`）
 
@@ -633,7 +637,8 @@ Tauri 事件清单。定向事件用 `emit_to("<label>")`，其余为广播；�
 | `chat_message` | AI 对话 | 自增 `id`、`role`、`content`、`tool_calls`、`tool_call_id`、`created_at` |
 | `favorite` | 收藏 / 便签 | `url` PK、`name`、`description`、`fav_type`、`payload`、`languages`、`stars`、`forks`、`tags`、`category`、`category_name`、`create_time`、`update_time` |
 | `password_entry` | 密码保险箱条目 | `id` PK（`p-<uuid>`）、`kind`（website/server/database/payment/note/wifi，存量行默认 website）、`title`、`category`、`username`、`password_enc`（AES-256-GCM）、`url`、`notes`、`extra`（类型专属明文字段 JSON）、`secret_fields_enc`（卡号/CVV 等额外敏感字段 AES-256-GCM 密文）、`favorite`、`create_time`、`update_time`；索引 `idx_password_entry_cat(category)` |
-| `schedule_entry` | 日程 | `id` PK（`sch-<uuid>`）、`title`、`note`、`start_at`/`end_at`（Unix 毫秒）、`all_day`、`remind_before_min`、`reminded_at`、`status`（`todo/done/cancelled`）、`created_at`、`updated_at`；索引 `idx_schedule_entry_start`、`idx_schedule_entry_status` |
+| `schedule_entry` | 日程 | `id` PK（`sch-<uuid>`）、`title`、`note`、`tags`（名称数组 JSON）、`start_at`/`end_at`（Unix 毫秒）、`all_day`、`remind_before_min`、`reminded_at`、`status`（`todo/done/cancelled`）、`created_at`、`updated_at`；索引 `idx_schedule_entry_start`、`idx_schedule_entry_status` |
+| `schedule_subtask` | 日程子任务 | `id` PK（`sst-<uuid>`）、`schedule_id`、`name`、`done`、`sort_order`、`created_at`；索引 `idx_schedule_subtask_schedule` |
 | `image_dir` | 图库目录 | 自增 `id`、`path` UNIQUE、`full_disk`、`added_at`、`last_scan_at` |
 | `image_item` | 图库条目 | 自增 `id`、`dir_id`、`path` UNIQUE、`name`、`ext`、`size`、`mtime`、`width`、`height`、`taken_at`、`camera`、`is_fav`、`doc`、`thumb`、`hash` |
 | `image_tag` | 图库标签 | 自增 `id`、`name` UNIQUE、`color` |
