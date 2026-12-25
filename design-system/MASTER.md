@@ -54,11 +54,11 @@
 
 | Token | 值 | 用途 |
 | --- | --- | --- |
-| `--dp-panel-bg` | `#ffffff` | 面板 / 窗口底 |
-| `--dp-panel-border` | `rgba(15,23,42,.08)` | 面板描边 |
+| `--dp-panel-bg` | `#f7f9fc` | 面板 / 窗口底 |
+| `--dp-panel-border` | `rgba(15,23,42,.1)` | 面板描边 |
 | `--dp-card-bg` | `#ffffff` | 卡片 / 弹窗底 |
-| `--dp-card-border` | `#e4e9f0` | 卡片描边 |
-| `--dp-card-hover-border` | `#b3d4ff` | 卡片悬停描边 |
+| `--dp-card-border` | `#dbe2ec` | 卡片描边 |
+| `--dp-card-hover-border` | `#a9c9f7` | 卡片悬停描边 |
 | `--dp-hover-bg` | `color-mix(accent 8%, #fff)` | 悬停底 |
 | `--dp-btn-bg` | `#f5f7fb` | 次级按钮 / 输入底 |
 | `--dp-btn-hover-bg` | `color-mix(accent 15%, #fff)` | 次级按钮悬停 |
@@ -68,8 +68,8 @@
 | `--dp-text-secondary` | `#1f2937` | 次文字 |
 | `--dp-text-muted` | `#3f4a5c` | 说明文字 |
 | `--dp-text-tertiary` | `#5b6779` | 辅助 / 元信息 |
-| `--dp-accent` | `#3d8bfd`（默认，可自定义） | 强调 / 主按钮 |
-| `--dp-accent-deep` | `#2563eb` | 强调渐变深端 |
+| `--dp-accent` | `#2f7fe8`（默认，可自定义） | 强调 / 主按钮 |
+| `--dp-accent-deep` | `#1e6fd0` | 强调渐变深端 |
 | `--dp-tag-soft` | `color-mix(accent 12%, #fff)` | 标签 / 选中底 |
 | `--dp-danger-soft` | `#fef0f0` | 危险操作底 |
 
@@ -77,20 +77,20 @@
 
 | Token | 值 | 用途 |
 | --- | --- | --- |
-| `--dp-panel-bg` | `rgba(20,21,24,.97)` | 面板底 |
-| `--dp-card-bg` | `#2d3038` | 卡片 / 弹窗底 |
-| `--dp-card-border` | `#434a58` | 卡片描边 |
-| `--dp-card-hover-border` | `#4f6ba2` | 卡片悬停描边 |
-| `--dp-hover-bg` | `color-mix(accent 10%, #1f2229)` | 悬停底 |
-| `--dp-btn-bg` | `#343841` | 次级按钮 / 输入底 |
-| `--dp-divider` | `#3f4450` | 分割线 |
-| `--dp-text-primary` | `#f7f9fc` | 主文字 |
-| `--dp-text-secondary` | `#e8ecf4` | 次文字 |
-| `--dp-text-muted` | `#bcc4d4` | 说明文字 |
-| `--dp-text-tertiary` | `#939db4` | 辅助 / 元信息 |
-| `--dp-accent` | `#38a1ff`（默认，可自定义） | 强调色 |
-| `--dp-accent-deep` | `#2b86ea` | 强调深端 |
-| `--dp-danger-soft` | `rgba(245,108,108,.15)` | 危险操作底 |
+| `--dp-panel-bg` | `#11141b` | 面板底 |
+| `--dp-card-bg` | `#23262f` | 卡片 / 弹窗底 |
+| `--dp-card-border` | `#3a4150` | 卡片描边 |
+| `--dp-card-hover-border` | `#5b7fc0` | 卡片悬停描边 |
+| `--dp-hover-bg` | `color-mix(accent 12%, #1a1d24)` | 悬停底 |
+| `--dp-btn-bg` | `#2b2f38` | 次级按钮 / 输入底 |
+| `--dp-divider` | `#383d47` | 分割线 |
+| `--dp-text-primary` | `#f4f7fc` | 主文字 |
+| `--dp-text-secondary` | `#dbe2ee` | 次文字 |
+| `--dp-text-muted` | `#aab3c6` | 说明文字 |
+| `--dp-text-tertiary` | `#8f9ab0` | 辅助 / 元信息 |
+| `--dp-accent` | `#4f9dff`（默认，可自定义） | 强调色 |
+| `--dp-accent-deep` | `#2f7fe8` | 强调深端 |
+| `--dp-danger-soft` | `rgba(245,108,108,.18)` | 危险操作底 |
 
 ### 4.4 配色禁令
 

@@ -7,34 +7,34 @@
 /* ---------- 主题变量（html.dark 由主题切换驱动） ---------- */
 
 :root {
-  --dp-panel-bg: #ffffff;
-  --dp-panel-border: rgba(15, 23, 42, 0.08);
-  --dp-panel-shadow: 0 2px 8px rgba(31, 41, 55, 0.08), 0 8px 24px rgba(31, 41, 55, 0.06);
+  --dp-panel-bg: #f7f9fc;
+  --dp-panel-border: rgba(15, 23, 42, 0.1);
+  --dp-panel-shadow: 0 2px 10px rgba(31, 41, 55, 0.1), 0 12px 28px rgba(31, 41, 55, 0.07);
   --dp-card-bg: #ffffff;
-  --dp-card-border: #e4e9f0;
-  --dp-card-hover-border: #b3d4ff;
-  --dp-card-hover-shadow: 0 2px 10px rgba(61, 139, 253, 0.16);
-  --dp-card-shadow: 0 2px 8px rgba(31, 41, 55, 0.07);
+  --dp-card-border: #dbe2ec;
+  --dp-card-hover-border: #a9c9f7;
+  --dp-card-hover-shadow: 0 3px 14px rgba(61, 139, 253, 0.2);
+  --dp-card-shadow: 0 2px 10px rgba(31, 41, 55, 0.08);
   --dp-hover-bg: #f3f6fb;
-  --dp-hover-bg: color-mix(in srgb, var(--dp-accent) 8%, #ffffff);
+  --dp-hover-bg: color-mix(in srgb, var(--dp-accent) 9%, #ffffff);
   --dp-btn-bg: #f5f7fb;
   --dp-btn-hover-bg: #e9eef5;
-  --dp-btn-hover-bg: color-mix(in srgb, var(--dp-accent) 15%, #ffffff);
-  --dp-divider: #e4e9f0;
-  --dp-tabbar-bg: #fafbfd;
-  --dp-tabbar-border: rgba(15, 23, 42, 0.07);
-  --dp-tab-hover-bg: rgba(255, 255, 255, 0.92);
-  --dp-text-primary: #0c1424;
-  --dp-text-secondary: #1f2937;
+  --dp-btn-hover-bg: color-mix(in srgb, var(--dp-accent) 16%, #ffffff);
+  --dp-divider: #e2e8f1;
+  --dp-tabbar-bg: #f8fafd;
+  --dp-tabbar-border: rgba(15, 23, 42, 0.09);
+  --dp-tab-hover-bg: rgba(255, 255, 255, 0.95);
+  --dp-text-primary: #0b1220;
+  --dp-text-secondary: #1e293b;
   --dp-text-muted: #3f4a5c;
   --dp-text-tertiary: #5b6779;
-  --dp-accent: #3d8bfd;
-  --dp-accent-deep: #2563eb;
-  --dp-tag-soft: rgba(61, 139, 253, 0.13);
-  --dp-tag-soft: color-mix(in srgb, var(--dp-accent) 12%, #ffffff);
+  --dp-accent: #2f7fe8;
+  --dp-accent-deep: #1e6fd0;
+  --dp-tag-soft: rgba(47, 127, 232, 0.14);
+  --dp-tag-soft: color-mix(in srgb, var(--dp-accent) 14%, #ffffff);
   --dp-danger-soft: #fef0f0;
-  --dp-note-input-bg: rgba(255, 255, 255, 0.75);
-  --dp-dot-border: rgba(15, 23, 42, 0.2);
+  --dp-note-input-bg: rgba(255, 255, 255, 0.8);
+  --dp-dot-border: rgba(15, 23, 42, 0.22);
 
   /* ---------- 全局设计基调 ----------
    * 动效：统一时长与强 ease-out 曲线（收尾快、反馈及时）。
@@ -103,64 +103,65 @@
 }
 
 html.dark {
-  --dp-panel-bg: rgba(20, 21, 24, 0.97);
-  --dp-panel-border: rgba(255, 255, 255, 0.11);
-  --dp-panel-shadow: 0 2px 8px rgba(0, 0, 0, 0.42), 0 8px 24px rgba(0, 0, 0, 0.28);
-  --dp-card-bg: #2d3038;
-  --dp-card-border: #434a58;
-  --dp-card-hover-border: #4f6ba2;
-  --dp-card-hover-shadow: 0 2px 10px rgba(0, 0, 0, 0.34);
-  --dp-card-shadow: 0 2px 8px rgba(0, 0, 0, 0.34);
-  --dp-hover-bg: #363a43;
-  --dp-hover-bg: color-mix(in srgb, var(--dp-accent) 10%, #1f2229);
-  --dp-btn-bg: #343841;
-  --dp-btn-hover-bg: #3b3f49;
-  --dp-btn-hover-bg: color-mix(in srgb, var(--dp-accent) 22%, #343841);
-  --dp-divider: #3f4450;
-  --dp-tabbar-bg: rgba(255, 255, 255, 0.06);
-  --dp-tabbar-border: rgba(255, 255, 255, 0.09);
-  --dp-tab-hover-bg: rgba(255, 255, 255, 0.1);
-  --dp-text-primary: #f7f9fc;
-  --dp-text-secondary: #e8ecf4;
-  --dp-text-muted: #bcc4d4;
-  --dp-text-tertiary: #9aa4ba;
-  --dp-accent: #38a1ff;
-  --dp-accent-deep: #2b86ea;
-  --dp-tag-soft: rgba(92, 180, 255, 0.18);
-  --dp-tag-soft: color-mix(in srgb, var(--dp-accent) 15%, #1f2229);
-  --dp-danger-soft: rgba(245, 108, 108, 0.15);
-  --dp-note-input-bg: rgba(0, 0, 0, 0.2);
-  --dp-dot-border: rgba(255, 255, 255, 0.24);
-  --dp-glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  --dp-accent-button: color-mix(in srgb, var(--dp-accent) 70%, #000000);
+  /* 深色底：更深的墨蓝 + 面板底带一层蓝调，避免「全灰死板」；卡片与底拉开层次 */
+  --dp-panel-bg: #11141b;
+  --dp-panel-border: rgba(255, 255, 255, 0.1);
+  --dp-panel-shadow: 0 2px 10px rgba(0, 0, 0, 0.5), 0 12px 32px rgba(0, 0, 0, 0.35);
+  --dp-card-bg: #23262f;
+  --dp-card-border: #3a4150;
+  --dp-card-hover-border: #5b7fc0;
+  --dp-card-hover-shadow: 0 3px 14px rgba(56, 161, 255, 0.22);
+  --dp-card-shadow: 0 2px 10px rgba(0, 0, 0, 0.42);
+  --dp-hover-bg: #2c313c;
+  --dp-hover-bg: color-mix(in srgb, var(--dp-accent) 12%, #1a1d24);
+  --dp-btn-bg: #2b2f38;
+  --dp-btn-hover-bg: #32363f;
+  --dp-btn-hover-bg: color-mix(in srgb, var(--dp-accent) 24%, #2b2f38);
+  --dp-divider: #383d47;
+  --dp-tabbar-bg: rgba(255, 255, 255, 0.055);
+  --dp-tabbar-border: rgba(255, 255, 255, 0.08);
+  --dp-tab-hover-bg: rgba(255, 255, 255, 0.09);
+  --dp-text-primary: #f4f7fc;
+  --dp-text-secondary: #dbe2ee;
+  --dp-text-muted: #aab3c6;
+  --dp-text-tertiary: #8f9ab0;
+  --dp-accent: #4f9dff;
+  --dp-accent-deep: #2f7fe8;
+  --dp-tag-soft: rgba(79, 157, 255, 0.2);
+  --dp-tag-soft: color-mix(in srgb, var(--dp-accent) 18%, #1a1d24);
+  --dp-danger-soft: rgba(245, 108, 108, 0.18);
+  --dp-note-input-bg: rgba(255, 255, 255, 0.05);
+  --dp-dot-border: rgba(255, 255, 255, 0.26);
+  --dp-glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  --dp-accent-button: color-mix(in srgb, var(--dp-accent) 72%, #000000);
 
   --el-bg-color: var(--dp-card-bg);
-  --el-bg-color-overlay: #33353c;
-  --el-bg-color-page: #1c1e22;
-  --el-fill-color-blank: #2d3038;
-  --el-fill-color-light: #343841;
-  --el-fill-color: #3a3e48;
-  --el-fill-color-lighter: #31353e;
-  --el-fill-color-extra-light: #2d3038;
-  --el-border-color: #4c5466;
-  --el-border-color-light: #424857;
-  --el-border-color-lighter: #3b414e;
-  --el-border-color-extra-light: #343a46;
+  --el-bg-color-overlay: #2a2e36;
+  --el-bg-color-page: #14161c;
+  --el-fill-color-blank: #23262f;
+  --el-fill-color-light: #2b2f38;
+  --el-fill-color: #30343e;
+  --el-fill-color-lighter: #2a2e37;
+  --el-fill-color-extra-light: #23262f;
+  --el-border-color: #454d5c;
+  --el-border-color-light: #3d4350;
+  --el-border-color-lighter: #363c47;
+  --el-border-color-extra-light: #2f3440;
   --el-text-color-primary: var(--dp-text-primary);
   --el-text-color-regular: var(--dp-text-secondary);
   --el-text-color-secondary: var(--dp-text-tertiary);
-  --el-text-color-placeholder: #909bad;
-  --el-text-color-disabled: #5f6a7d;
-  --el-disabled-bg-color: #2e323a;
-  --el-disabled-border-color: #3f4450;
+  --el-text-color-placeholder: #8b96ab;
+  --el-text-color-disabled: #5c6577;
+  --el-disabled-bg-color: #282c34;
+  --el-disabled-border-color: #3a4050;
   /* EP 的 dark/css-vars.css 用 html.dark（0-1-1）重设 primary 系列，压过本文件
      :root（0-1-0）的接管；这里以同等选择器跟随用户强调色，避免出现第二种蓝。 */
   --el-color-primary: var(--dp-accent);
-  --el-color-primary-light-3: color-mix(in srgb, var(--dp-accent) 70%, #1c1e22);
-  --el-color-primary-light-5: color-mix(in srgb, var(--dp-accent) 50%, #1c1e22);
-  --el-color-primary-light-7: color-mix(in srgb, var(--dp-accent) 30%, #1c1e22);
-  --el-color-primary-light-8: color-mix(in srgb, var(--dp-accent) 20%, #1c1e22);
-  --el-color-primary-light-9: color-mix(in srgb, var(--dp-accent) 10%, #1c1e22);
+  --el-color-primary-light-3: color-mix(in srgb, var(--dp-accent) 70%, #14161c);
+  --el-color-primary-light-5: color-mix(in srgb, var(--dp-accent) 50%, #14161c);
+  --el-color-primary-light-7: color-mix(in srgb, var(--dp-accent) 30%, #14161c);
+  --el-color-primary-light-8: color-mix(in srgb, var(--dp-accent) 20%, #14161c);
+  --el-color-primary-light-9: color-mix(in srgb, var(--dp-accent) 10%, #14161c);
   --el-color-primary-dark-2: var(--dp-accent-deep);
 }
 
