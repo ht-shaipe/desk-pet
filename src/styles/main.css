@@ -232,6 +232,14 @@ body::-webkit-scrollbar,
   clip-path: inset(42px 8px 8px 8px round 16px);
 }
 
+/* 遮罩柔化：比 EP 默认 rgba(0,0,0,.5) 更淡，聚焦内容而非压暗 */
+.el-overlay {
+  background: rgba(15, 23, 42, 0.32);
+}
+html.dark .el-overlay {
+  background: rgba(0, 0, 0, 0.5);
+}
+
 /* ---------- 弹窗统一限高（溢出交给内容区的 el-scrollbar） ----------
  * EP 默认 .el-dialog 不限高，只靠 margin: 15vh auto 50px 定位：面板窗口只有 ~588px 高，
  * 表单稍长就顶出视口 —— 遮罩滚动容器 .el-overlay-dialog 冒出原生滚动条，
@@ -248,6 +256,11 @@ body::-webkit-scrollbar,
   flex-direction: column;
   max-height: calc(100vh - var(--dp-dialog-mt) - 12px);
   margin: var(--dp-dialog-mt) auto 12px;
+  /* macOS 毛玻璃弹窗：半透明卡片底 + 背景模糊 + 顶部高光 */
+  background: var(--dp-glass-bg);
+  backdrop-filter: blur(var(--dp-glass-blur)) saturate(150%);
+  border: 1px solid var(--dp-glass-stroke);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.28), var(--dp-glass-highlight);
 }
 
 .el-dialog.is-fullscreen {
@@ -393,6 +406,8 @@ a:focus-visible,
 .el-message {
   background: var(--dp-glass-bg) !important;
   border-color: var(--dp-glass-stroke) !important;
+  backdrop-filter: blur(var(--dp-glass-blur)) saturate(150%);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18), var(--dp-glass-highlight);
   backdrop-filter: blur(var(--dp-glass-blur)) saturate(180%);
   box-shadow: var(--dp-glass-highlight), var(--dp-panel-shadow);
 }
