@@ -361,6 +361,8 @@ export interface ImageItemInfo {
   /** 缩略图相对路径（image_thumbs/ 下），空 = 未生成 */
   thumb: string;
   hash: string;
+  /** 感知哈希 phash（64bit 十六进制，用于近似相似去重） */
+  phash: string;
 }
 
 export interface ImageTagInfo {

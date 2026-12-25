@@ -136,6 +136,8 @@ pub struct ImageItem {
     pub thumb: String,
     /// blake3 内容哈希（仅同尺寸文件参与计算，用于精确去重）
     pub hash: String,
+    /// 感知哈希 phash（64bit 十六进制，用于近似相似去重）
+    pub phash: String,
 }
 
 /// 图片标签

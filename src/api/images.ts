@@ -49,3 +49,8 @@ export function imgSrc(kind: "thumb" | "full", id: number, v: number | string): 
   const base = IS_WIN ? `http://img.localhost/${kind}/${id}` : `img://localhost/${kind}/${id}`;
   return `${base}?v=${v}`;
 }
+
+export const imagesPhashStart = () => invoke<void>("images_phash_start");
+
+export const imagesSimilarGroups = (threshold?: number) =>
+  invoke<ImageDupGroup[]>("images_similar_groups", { threshold: threshold ?? 8 });

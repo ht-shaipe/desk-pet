@@ -45,6 +45,8 @@ const FULL_DISK_SKIPS: &[&str] = &[
 const THUMB_EDGE: u32 = 512;
 /// 去重专用任务 key(与 dir_id 空间隔离)。
 const DEDUP_TASK_KEY: i64 = -1;
+/// 近似相似 phash 补算任务 key。
+const PHASH_TASK_KEY: i64 = -2;
 
 /// 协议响应字节类型。
 type CowBytes = std::borrow::Cow<'static, [u8]>;
@@ -860,6 +862,11 @@ pub async fn images_dedup_start(app: AppHandle) -> Result<(), String> {
                 let store = state.store.lock().unwrap();
                 let _ = store.set_image_hash(id, &hash);
             }
+            if let Ok(phash) = file_phash(Path::new(&path)) {
+                let state = app2.state::<AppState>();
+                let store = state.store.lock().unwrap();
+                let _ = store.set_image_phash(id, &phash);
+            }
             done += 1;
             if done.is_multiple_of(10) {
                 let _ = app2.emit_to(
@@ -896,6 +903,82 @@ pub async fn images_dup_groups(
         let state = app.state::<AppState>();
         let store = state.store.lock().unwrap();
         store.image_dup_groups().map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| format!("查询失败: {e}"))?
+}
+
+/// 启动近似相似 phash 补算：为尚未算过 phash 的存量条目后台计算(借鉴 lap perceptual)。
+#[tauri::command]
+pub async fn images_phash_start(app: AppHandle) -> Result<(), String> {
+    let cancel = Arc::new(AtomicBool::new(false));
+    {
+        let state = app.state::<AppState>();
+        let mut tasks = state.image_tasks.lock().unwrap();
+        if tasks.contains_key(&PHASH_TASK_KEY) {
+            return Err("phash 扫描进行中".into());
+        }
+        tasks.insert(PHASH_TASK_KEY, cancel.clone());
+    }
+    let app2 = app.clone();
+    std::thread::spawn(move || {
+        let candidates = {
+            let state = app2.state::<AppState>();
+            let store = state.store.lock().unwrap();
+            store.image_phash_candidates().unwrap_or_default()
+        };
+        let total = candidates.len() as u64;
+        let mut done = 0u64;
+        for (id, path) in candidates {
+            if cancel.load(Ordering::Relaxed) {
+                break;
+            }
+            if let Ok(phash) = file_phash(Path::new(&path)) {
+                let state = app2.state::<AppState>();
+                let store = state.store.lock().unwrap();
+                let _ = store.set_image_phash(id, &phash);
+            }
+            done += 1;
+            if done.is_multiple_of(10) {
+                let _ = app2.emit_to(
+                    "images",
+                    "images://phash-progress",
+                    DedupProgress {
+                        total,
+                        done,
+                        done_flag: false,
+                    },
+                );
+            }
+        }
+        let _ = app2.emit_to(
+            "images",
+            "images://phash-progress",
+            DedupProgress {
+                total,
+                done,
+                done_flag: true,
+            },
+        );
+        let state = app2.state::<AppState>();
+        state.image_tasks.lock().unwrap().remove(&PHASH_TASK_KEY);
+    });
+    Ok(())
+}
+
+/// 近似相似分组(phash 汉明距离阈值，默认 8 bits)。前端可传 threshold。
+#[tauri::command]
+pub async fn images_similar_groups(
+    app: AppHandle,
+    threshold: Option<u32>,
+) -> Result<Vec<deskpet_store::ImageDupGroup>, String> {
+    let threshold = threshold.unwrap_or(8);
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let store = state.store.lock().unwrap();
+        store
+            .image_similar_groups(threshold)
+            .map_err(|e| e.to_string())
     })
     .await
     .map_err(|e| format!("查询失败: {e}"))?
@@ -1059,4 +1142,60 @@ fn file_blake3(path: &Path) -> Result<String, String> {
         hasher.update(&buf[..n]);
     }
     Ok(hasher.finalize().to_hex().to_string())
+}
+
+/// 感知哈希 phash：resize 32x32 → 灰度 → DCT → 取左上 8x8 低频 → 均值阈值 → 64bit。
+/// 用于「几乎一样但文件不同」的近似相似去重（借鉴 lap 的 perceptual dedup 思路）。
+fn file_phash(path: &Path) -> Result<String, String> {
+    let bytes = fs::read(path).map_err(|e| e.to_string())?;
+    let img = deskpet_os::imaging::decode_rgba(&bytes).map_err(|e| e.to_string())?;
+    let (w, h) = img.dimensions();
+    if w < 8 || h < 8 {
+        return Ok(String::new());
+    }
+    // 缩放到 32x32（梯形/双线性均可，感知哈希对缩放不敏感）
+    let small =
+        deskpet_os::imaging::resize_rgba(&img, 32, 32, fast_image_resize::FilterType::Bilinear);
+    // 转灰度：ITU-R BT.601 luma
+    let mut gray = [0u8; 32 * 32];
+    for (i, px) in small.pixels().enumerate() {
+        let (r, g, b) = (px[0] as u32, px[1] as u32, px[2] as u32);
+        gray[i] = ((r * 66 + g * 129 + b * 26) / 256).min(255) as u8;
+    }
+    // 32x32 DCT-II（手动实现，避免引入新依赖）
+    let mut dct = [[0f64; 32]; 32];
+    for u in 0..32 {
+        for v in 0..32 {
+            let mut sum = 0f64;
+            for x in 0..32 {
+                for y in 0..32 {
+                    sum += gray[x * 32 + y] as f64
+                        * ((std::f64::consts::PI * (2 * x + 1) as f64 * u as f64) / 64.0).cos()
+                        * ((std::f64::consts::PI * (2 * y + 1) as f64 * v as f64) / 64.0).cos();
+                }
+            }
+            dct[u][v] = sum / 16.0; // 1/4 * 1/4
+        }
+    }
+    // 取左上 8x8 低频（跳过 DC），64 个系数 → 64bit 哈希
+    let mut bits = [false; 64];
+    let mut idx = 0usize;
+    let mut values = [0f64; 64];
+    for u in 1..8 {
+        for v in 0..8 {
+            values[idx] = dct[u][v];
+            idx += 1;
+        }
+    }
+    let mean = values.iter().sum::<f64>() / 64.0;
+    for (i, &val) in values.iter().enumerate() {
+        bits[i] = val > mean;
+    }
+    let mut hash = 0u64;
+    for (i, b) in bits.iter().enumerate() {
+        if *b {
+            hash |= 1 << i;
+        }
+    }
+    Ok(format!("{hash:016x}"))
 }

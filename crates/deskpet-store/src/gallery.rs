@@ -46,7 +46,7 @@ pub struct ImageDupGroup {
     pub items: Vec<ImageItem>,
 }
 
-const ITEM_COLS: &str = "id, dir_id, path, name, ext, size, mtime, width, height, taken_at, camera, is_fav, doc, thumb, hash";
+const ITEM_COLS: &str = "id, dir_id, path, name, ext, size, mtime, width, height, taken_at, camera, is_fav, doc, thumb, hash, phash";
 
 fn row_item(row: &rusqlite::Row) -> rusqlite::Result<ImageItem> {
     Ok(ImageItem {
@@ -65,6 +65,7 @@ fn row_item(row: &rusqlite::Row) -> rusqlite::Result<ImageItem> {
         doc: row.get::<_, i64>(12)? != 0,
         thumb: row.get(13)?,
         hash: row.get(14)?,
+        phash: row.get(15)?,
     })
 }
 
@@ -400,6 +401,26 @@ impl Store {
         Ok(())
     }
 
+    /* ---------------- 感知哈希（近似相似） ---------------- */
+
+    /// 回写感知哈希。
+    pub fn set_image_phash(&self, id: i64, phash: &str) -> Result<()> {
+        self.conn.execute(
+            "UPDATE image_item SET phash = ?1 WHERE id = ?2",
+            params![phash, id],
+        )?;
+        Ok(())
+    }
+
+    /// 尚未计算感知哈希的条目(id, path)（尺寸>0 且 phash 为空）。
+    pub fn image_phash_candidates(&self) -> Result<Vec<(i64, String)>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id, path FROM image_item WHERE size > 0 AND phash = '' ORDER BY id")?;
+        let rows = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?;
+        Ok(rows.filter_map(|r| r.ok()).collect())
+    }
+
     /* ---------------- 标签 ---------------- */
 
     /// 列出标签(带使用计数)。
@@ -533,6 +554,59 @@ impl Store {
                 let rows = stmt.query_map(params![hash], row_item)?;
                 let items: Vec<ImageItem> = rows.filter_map(|r| r.ok()).collect();
                 groups.push(ImageDupGroup { hash, items });
+            }
+        }
+        Ok(groups)
+    }
+
+    /* ---------------- 近似相似分组（感知哈希） ---------------- */
+
+    /// 近似相似分组：phash 汉明距离 <= threshold bits 的条目聚成组（代表 = 组内 id 最小）。
+    /// 返回每组 { phash, items }；组内成员彼此都近似（代表与成员距离 <= threshold）。
+    pub fn image_similar_groups(&self, threshold: u32) -> Result<Vec<ImageDupGroup>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, phash FROM image_item WHERE phash != '' AND size > 0 ORDER BY id",
+        )?;
+        let rows = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?;
+        let entries: Vec<(i64, String)> = rows.filter_map(|r| r.ok()).collect();
+        // O(n^2) 汉明距离配对，n = 已算 phash 的条目数；图库规模数千以内可接受
+        let mut visited = vec![false; entries.len()];
+        let mut groups: Vec<ImageDupGroup> = Vec::new();
+        for i in 0..entries.len() {
+            if visited[i] {
+                continue;
+            }
+            // 先找与代表（i）距离 <= threshold 的所有条目
+            let mut group_ids: Vec<i64> = vec![entries[i].0];
+            for j in (i + 1)..entries.len() {
+                if visited[j] {
+                    continue;
+                }
+                if hamming(&entries[i].1, &entries[j].1) <= threshold {
+                    group_ids.push(entries[j].0);
+                }
+            }
+            if group_ids.len() > 1 {
+                // 组内成员彼此也近似（以代表为基准 + 贪心加入），保证可浏览
+                for &mid in &group_ids {
+                    visited[entries.iter().position(|e| e.0 == mid).unwrap_or(i)] = true;
+                }
+                let mut stmt2 = self.conn.prepare(&format!(
+                    "SELECT {ITEM_COLS} FROM image_item WHERE id IN ({}) ORDER BY id",
+                    group_ids.iter().map(|_| "?").collect::<Vec<_>>().join(",")
+                ))?;
+                let params: Vec<&dyn rusqlite::types::ToSql> = group_ids
+                    .iter()
+                    .map(|id| id as &dyn rusqlite::types::ToSql)
+                    .collect();
+                let items: Vec<ImageItem> = stmt2
+                    .query_map(params.as_slice(), row_item)?
+                    .filter_map(|r| r.ok())
+                    .collect();
+                groups.push(ImageDupGroup {
+                    hash: entries[i].1.clone(),
+                    items,
+                });
             }
         }
         Ok(groups)
@@ -852,4 +926,40 @@ mod tests {
         assert!(s.get_image_item(id).unwrap().is_none());
         assert_eq!(s.list_image_tags().unwrap()[0].item_count, 0);
     }
+
+    #[test]
+    fn similar_groups_phash() {
+        // 两个近似 phash（汉明距离 1 bit）+ 一个不同
+        let s = open();
+        let meta = ImageItemMeta {
+            dir_id: 1,
+            path: "/x/a.jpg".into(),
+            name: "a".into(),
+            ext: "jpg".into(),
+            size: 10,
+            mtime: 1,
+            width: 100,
+            height: 100,
+            taken_at: 1,
+            camera: String::new(),
+            doc: false,
+        };
+        let id1 = s.upsert_image_item(&meta).unwrap().0;
+        let mut meta2 = meta.clone();
+        meta2.path = "/x/b.jpg".into();
+        meta2.name = "b".into();
+        let id2 = s.upsert_image_item(&meta2).unwrap().0;
+        s.set_image_phash(id1, "ffffffffffffffff").unwrap();
+        s.set_image_phash(id2, "fffffffffffffffe").unwrap(); // 与 id1 距离 1
+        let groups = s.image_similar_groups(2).unwrap();
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].items.len(), 2);
+    }
+}
+
+/// 两个 64bit 十六进制 phash 的汉明距离（bit 不同数）。
+fn hamming(a: &str, b: &str) -> u32 {
+    let pa = u64::from_str_radix(a, 16).unwrap_or(0);
+    let pb = u64::from_str_radix(b, 16).unwrap_or(0);
+    (pa ^ pb).count_ones()
 }

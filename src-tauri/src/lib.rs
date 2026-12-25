@@ -196,6 +196,8 @@ pub fn run() {
             tauri_cmds::images_cmds::images_set_item_tag,
             tauri_cmds::images_cmds::images_dedup_start,
             tauri_cmds::images_cmds::images_dup_groups,
+            tauri_cmds::images_cmds::images_phash_start,
+            tauri_cmds::images_cmds::images_similar_groups,
             tauri_cmds::images_cmds::images_delete_paths,
             tauri_cmds::monitor_cmds::monitor_sample,
             tauri_cmds::monitor_cmds::monitorbar_toggle,

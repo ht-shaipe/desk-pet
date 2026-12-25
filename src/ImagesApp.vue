@@ -48,6 +48,8 @@ import {
   imagesDetail,
   imagesDedupStart,
   imagesDupGroups,
+  imagesPhashStart,
+  imagesSimilarGroups,
   imagesListDirs,
   imagesItemTagPairs,
   imagesListTags,
@@ -105,7 +107,7 @@ function startResize(direction: ResizeDirection, event: PointerEvent) {
 /* ---------- 数据状态 ---------- */
 const dirs = ref<ImageDirInfo[]>([]);
 const tags = ref<ImageTagInfo[]>([]);
-const view = ref<"photos" | "compress" | "dups">("photos");
+const view = ref<"photos" | "compress" | "similar" | "dups">("photos");
 
 /** 照片布局：grid（裁切方格）/ masonry（原比例瀑布流，借鉴 Arke Photos 视图不裁切）。 */
 type PhotoLayout = "grid" | "masonry";
@@ -378,6 +380,16 @@ onMounted(async () => {
       if (e.payload.doneFlag) {
         dedupRunning.value = false;
         void loadDupGroups();
+      }
+    }),
+  );
+  unlisteners.push(
+    await listen<{ total: number; done: number; doneFlag: boolean }>("images://phash-progress", (e) => {
+      phashProgress.total = e.payload.total;
+      phashProgress.done = e.payload.done;
+      if (e.payload.doneFlag) {
+        phashRunning.value = false;
+        void loadSimilarGroups();
       }
     }),
   );
@@ -881,6 +893,102 @@ function toggleDupPick(hash: string, id: number) {
     list.splice(idx, 1);
   } else {
     list.push(id);
+  }
+}
+
+/* ---------- 近似相似（phash） ---------- */
+const similarGroups = ref<ImageDupGroup[]>([]);
+const similarLoaded = ref(false);
+const phashRunning = ref(false);
+const phashProgress = reactive({ done: 0, total: 0 });
+const similarThreshold = ref<number>(8);
+/** 每组勾选待删除的条目(默认保留每组第一张) */
+const similarSelection = reactive<Record<string, number[]>>({});
+
+async function startPhash() {
+  try {
+    phashRunning.value = true;
+    phashProgress.done = 0;
+    phashProgress.total = 0;
+    await imagesPhashStart();
+  } catch (e) {
+    phashRunning.value = false;
+    ElMessage.error(String(e));
+  }
+}
+
+async function loadSimilarGroups() {
+  try {
+    similarGroups.value = await imagesSimilarGroups(similarThreshold.value);
+    for (const k of Object.keys(similarSelection)) {
+      delete similarSelection[k];
+    }
+    for (const g of similarGroups.value) {
+      similarSelection[g.hash] = g.items.slice(1).map((it) => it.id);
+    }
+    similarLoaded.value = true;
+  } catch (e) {
+    ElMessage.error(String(e));
+  }
+}
+
+watch(view, (v) => {
+  if (v === "similar" && !similarLoaded.value && !phashRunning.value) {
+    void loadSimilarGroups();
+  }
+});
+
+function toggleSimilarPick(hash: string, id: number) {
+  const list = similarSelection[hash];
+  if (!list) {
+    return;
+  }
+  const idx = list.indexOf(id);
+  if (idx >= 0) {
+    list.splice(idx, 1);
+  } else {
+    list.push(id);
+  }
+}
+
+async function deleteSelectedSimilar() {
+  const paths: string[] = [];
+  const ids: number[] = [];
+  for (const g of similarGroups.value) {
+    for (const it of g.items) {
+      if (similarSelection[g.hash]?.includes(it.id)) {
+        paths.push(it.path);
+        ids.push(it.id);
+      }
+    }
+  }
+  if (!ids.length) {
+    ElMessage.warning(t("images.dupNoneSelected"));
+    return;
+  }
+  const invalid = similarGroups.value.some(
+    (g) => g.items.every((it) => similarSelection[g.hash]?.includes(it.id)),
+  );
+  if (invalid) {
+    ElMessage.warning(t("images.mustKeep"));
+    return;
+  }
+  try {
+    await ElMessageBox.confirm(
+      t("images.deleteSelectedConfirm", { n: ids.length }),
+      t("images.deleteSelected"),
+      { type: "warning" },
+    );
+  } catch {
+    return;
+  }
+  try {
+    await imagesDeletePaths(paths, ids);
+    await loadSimilarGroups();
+    await Promise.all([loadDirs(), refresh()]);
+    ElMessage.success(t("images.deleteDone"));
+  } catch (e) {
+    ElMessage.error(String(e));
   }
 }
 
@@ -1407,6 +1515,7 @@ async function deleteSelectedPhotos() {
       <el-radio-group v-model="view" size="small">
         <el-radio-button value="photos">{{ t("images.viewPhotos") }}</el-radio-button>
         <el-radio-button value="compress">{{ t("images.viewCompress") }}</el-radio-button>
+        <el-radio-button value="similar">{{ t("images.viewSimilar") }}</el-radio-button>
         <el-radio-button value="dups">{{ t("images.viewDups") }}</el-radio-button>
       </el-radio-group>
       <el-radio-group v-if="view === 'photos'" v-model="photoLayout" size="small">
@@ -2027,6 +2136,94 @@ async function deleteSelectedPhotos() {
                 :image-size="72"
               />
             </div>
+          </div>
+        </template>
+
+        <!-- 近似相似(phash) -->
+        <template v-else-if="view === 'similar'">
+          <div class="p-4">
+            <div class="flex items-center gap-3 mb-3">
+              <el-button
+                type="primary"
+                size="small"
+                :loading="phashRunning"
+                :icon="Refresh"
+                @click="startPhash"
+              >
+                {{ phashRunning
+                  ? t("images.phashRunning", { done: phashProgress.done, total: phashProgress.total })
+                  : t("images.phashStart") }}
+              </el-button>
+              <el-input-number
+                v-model="similarThreshold"
+                :min="2"
+                :max="24"
+                size="small"
+                class="!w-[90px]"
+                :title="t('images.similarThreshold')"
+              />
+              <el-button
+                v-if="similarGroups.length"
+                type="danger"
+                size="small"
+                :icon="Warning"
+                @click="deleteSelectedSimilar"
+              >
+                {{ t("images.deleteSelected") }}
+              </el-button>
+              <span class="text-[11px] text-dp-tertiary">{{ t("images.phashHint") }}</span>
+            </div>
+
+            <template v-if="similarGroups.length">
+              <div
+                v-for="g in similarGroups"
+                :key="g.hash"
+                class="mb-4 p-2.5 bg-dp-card-bg border border-dp-card-border rounded-[10px]"
+              >
+                <div class="text-[11px] text-dp-muted mb-2 flex items-center gap-2">
+                  <span>{{ t("images.similarGroup", { n: g.items.length }) }}</span>
+                  <span class="text-dp-tertiary text-[10px] font-mono truncate">{{ g.hash.slice(0, 16) }}…</span>
+                </div>
+                <div class="flex gap-2 flex-wrap">
+                  <button
+                    v-for="it in g.items"
+                    :key="it.id"
+                    class="relative w-[104px] rounded-lg overflow-hidden border-2 bg-dp-btn-bg group"
+                    :class="similarSelection[g.hash]?.includes(it.id) ? 'border-[var(--el-color-danger,#f56c6c)]' : 'border-transparent'"
+                    :title="similarSelection[g.hash]?.includes(it.id) ? t('images.markDelete') : t('images.keep')"
+                    @click="toggleSimilarPick(g.hash, it.id)"
+                  >
+                    <img
+                      :src="imgSrc('thumb', it.id, imgV(it))"
+                      loading="lazy"
+                      class="w-full aspect-square object-cover"
+                      alt=""
+                    />
+                    <span
+                      class="absolute top-1 left-1 hidden group-hover:flex w-5 h-5 rounded-full bg-black/45 items-center justify-center text-white/90 cursor-pointer"
+                      :title="`${t('images.locate')} · ${it.path}`"
+                      @click.stop="imagesRevealPath(it.path)"
+                    >
+                      <el-icon :size="11"><FolderOpened /></el-icon>
+                    </span>
+                    <div class="px-1 py-0.5 text-[10px] text-dp-tertiary truncate">{{ it.name }}</div>
+                    <div class="px-1 pb-0.5 text-[10px] text-dp-tertiary truncate" :title="it.path">{{ parentDirOf(it.path) }}</div>
+                    <el-icon
+                      v-if="similarSelection[g.hash]?.includes(it.id)"
+                      class="absolute top-1 right-1 text-[var(--el-color-danger,#f56c6c)]"
+                      :size="14"
+                    >
+                      <Warning />
+                    </el-icon>
+                  </button>
+                </div>
+              </div>
+            </template>
+            <el-empty
+              v-else-if="similarLoaded && !phashRunning"
+              :description="t('images.similarEmpty')"
+              :image-size="72"
+            />
           </div>
         </template>
 

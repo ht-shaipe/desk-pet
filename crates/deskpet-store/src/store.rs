@@ -313,7 +313,8 @@ CREATE TABLE IF NOT EXISTS image_item (
     is_fav INTEGER NOT NULL DEFAULT 0,
     doc INTEGER NOT NULL DEFAULT 0,
     thumb TEXT NOT NULL DEFAULT '',
-    hash TEXT NOT NULL DEFAULT ''
+    hash TEXT NOT NULL DEFAULT '',
+    phash TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_image_item_taken ON image_item(taken_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS idx_image_item_dir ON image_item(dir_id);
@@ -514,6 +515,11 @@ impl Store {
         // 旧 schedule_entry 表无 tags 列时补加（存量行 tags 归空数组）
         let _ = conn.execute(
             "ALTER TABLE schedule_entry ADD COLUMN tags TEXT NOT NULL DEFAULT '[]'",
+            [],
+        );
+        // 旧 image_item 表无 phash 列时补加（存量行 phash 归空串）
+        let _ = conn.execute(
+            "ALTER TABLE image_item ADD COLUMN phash TEXT NOT NULL DEFAULT ''",
             [],
         );
         migrate_json(&conn, dir)?;
@@ -1196,10 +1202,8 @@ impl Store {
 
     /// 删除日程（级联删除其子任务）。
     pub fn delete_schedule_entry(&self, id: &str) -> Result<()> {
-        self.conn.execute(
-            "DELETE FROM schedule_subtask WHERE schedule_id = ?1",
-            [id],
-        )?;
+        self.conn
+            .execute("DELETE FROM schedule_subtask WHERE schedule_id = ?1", [id])?;
         self.conn
             .execute("DELETE FROM schedule_entry WHERE id = ?1", [id])?;
         Ok(())
@@ -1305,7 +1309,12 @@ impl Store {
     }
 
     /// 更新子任务（名称 / 完成态）。
-    pub fn update_schedule_subtask(&self, id: &str, name: Option<&str>, done: Option<bool>) -> Result<()> {
+    pub fn update_schedule_subtask(
+        &self,
+        id: &str,
+        name: Option<&str>,
+        done: Option<bool>,
+    ) -> Result<()> {
         self.conn.execute(
             "UPDATE schedule_subtask SET name = COALESCE(?1, name), done = COALESCE(?2, done) WHERE id = ?3",
             rusqlite::params![name, done.map(|d| if d { 1i64 } else { 0i64 }), id],
@@ -1315,7 +1324,8 @@ impl Store {
 
     /// 删除子任务。
     pub fn delete_schedule_subtask(&self, id: &str) -> Result<()> {
-        self.conn.execute("DELETE FROM schedule_subtask WHERE id = ?1", [id])?;
+        self.conn
+            .execute("DELETE FROM schedule_subtask WHERE id = ?1", [id])?;
         Ok(())
     }
     pub fn list_password_entries(&self) -> Result<Vec<PasswordEntry>> {
@@ -2234,13 +2244,13 @@ mod tests {
             })
             .unwrap();
 
-        let st = store
-            .add_schedule_subtask("s1", "子任务A", 100)
-            .unwrap();
+        let st = store.add_schedule_subtask("s1", "子任务A", 100).unwrap();
         store.add_schedule_subtask("s1", "子任务B", 200).unwrap();
         assert_eq!(store.list_schedule_subtasks("s1").unwrap().len(), 2);
 
-        store.update_schedule_subtask(&st.id, Some("子任务A改"), Some(true)).unwrap();
+        store
+            .update_schedule_subtask(&st.id, Some("子任务A改"), Some(true))
+            .unwrap();
         let list = store.list_schedule_subtasks("s1").unwrap();
         let updated = list.iter().find(|x| x.id == st.id).unwrap();
         assert_eq!(updated.name, "子任务A改");
