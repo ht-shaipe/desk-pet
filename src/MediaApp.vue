@@ -56,7 +56,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="w-screen h-screen bg-[var(--el-bg-color)] text-dp-primary overflow-hidden select-none flex flex-col">
+  <div class="w-screen h-screen panel-bg text-dp-primary overflow-hidden select-none flex flex-col">
     <!-- 顶栏(拖拽区) -->
     <WindowHeader :title="t('media.title')" :icon="VideoCamera" @close="closeWindow" />
 

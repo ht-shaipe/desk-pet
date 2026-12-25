@@ -381,7 +381,7 @@ async function deleteRow(row: DocItemInfo) {
 </script>
 
 <template>
-  <div class="w-screen h-screen bg-[var(--el-bg-color)] text-dp-primary overflow-hidden select-none">
+  <div class="w-screen h-screen panel-bg text-dp-primary overflow-hidden select-none">
     <!-- 顶栏(拖拽区) -->
     <WindowHeader :title="t('docs.title')" :icon="Folder" @close="closeWindow">
       <template #actions>

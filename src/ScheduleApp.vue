@@ -47,7 +47,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="w-screen h-screen bg-[var(--el-bg-color)] text-dp-primary overflow-hidden select-none flex flex-col">
+  <div class="w-screen h-screen panel-bg text-dp-primary overflow-hidden select-none flex flex-col">
     <WindowHeader :title="t('schedule.title')" :icon="Calendar" @close="closeWindow" />
 
     <div class="flex-1 min-h-0">

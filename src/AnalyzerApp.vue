@@ -1083,7 +1083,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="flex h-screen min-h-0 flex-col bg-[var(--el-bg-color)] text-dp-secondary">
+  <div class="flex h-screen min-h-0 flex-col panel-bg text-dp-secondary">
     <!-- 顶栏：面包屑 + 控制 -->
     <WindowHeader :title="t('analyzer.title')" :icon="PieChart" @close="closeWindow">
       <div class="flex min-w-0 flex-1 items-center gap-0.5 overflow-hidden">
