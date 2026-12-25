@@ -335,7 +335,7 @@ void loadScheduleToday();
       </el-tooltip>
     </div>
     <!-- 导航布局编辑器（借鉴 Arke 布局编辑器）：编辑态可拖拽排序、点 ✕ 隐藏、恢复隐藏项、一键重置 -->
-    <div v-if="navEditing" class="mx-1.5 mb-1.5 px-2.5 py-2 border border-dashed border-dp-card-border rounded-[13px] bg-dp-card-bg/60">
+    <div v-if="navEditing" class="mx-1.5 mb-1.5 px-2.5 py-2 border border-dashed border-dp-card-border card-alpha">
       <div class="flex items-center gap-1.5 mb-1.5">
         <span class="text-[10px] text-dp-tertiary flex-1">{{ t("panel.editNavHint") }}</span>
         <button
@@ -416,7 +416,7 @@ void loadScheduleToday();
       </el-tooltip>
     </nav>
     <!-- 顶部常驻日程栏目：今日待办时间线 + 一键打开日程独立窗口 -->
-    <div class="mx-1.5 mb-1.5 shrink-0 rounded-[12px] border border-dp-card-border bg-dp-card-bg px-3 py-2 shadow-dp-card">
+    <div class="mx-1.5 mb-1.5 shrink-0 rounded-[12px] border border-dp-card-border card-alpha px-3 py-2 shadow-dp-card">
       <div class="flex items-center gap-2">
         <el-icon :size="16" class="shrink-0 text-dp-accent"><Calendar /></el-icon>
         <span class="text-[12px] font-semibold text-dp-primary">{{ t("dashboard.todaySchedule") }}</span>

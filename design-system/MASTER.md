@@ -56,7 +56,7 @@
 | --- | --- | --- |
 | `--dp-panel-bg` / `--dp-panel-bg-image` | `#f1f5fb` / `linear-gradient(180deg,#fff,#f1f5fb)` | 面板 / 窗口底（bg-color + bg-image） |
 | `--dp-panel-border` | `rgba(15,23,42,.1)` | 面板描边 |
-| `--dp-card-bg` | `#ffffff` | 卡片 / 弹窗底 |
+| `--dp-card-bg` / `--dp-card-alpha` | `#ffffff` / `rgba(255,255,255,.86)` | 卡片 / 弹窗底（列表卡片半透明） |
 | `--dp-card-border` | `#dbe2ec` | 卡片描边 |
 | `--dp-card-hover-border` | `#a9c9f7` | 卡片悬停描边 |
 | `--dp-hover-bg` | `color-mix(accent 8%, #fff)` | 悬停底 |
@@ -78,7 +78,7 @@
 | Token | 值 | 用途 |
 | --- | --- | --- |
 | `--dp-panel-bg` / `--dp-panel-bg-image` | `#131722` / `linear-gradient(180deg,#1b2030,#131722,#0f1219)` | 面板底（bg-color + bg-image） |
-| `--dp-card-bg` | `#23262f` | 卡片 / 弹窗底 |
+| `--dp-card-bg` / `--dp-card-alpha` | `#23262f` / `rgba(35,38,47,.82)` | 卡片 / 弹窗底（列表卡片半透明） |
 | `--dp-card-border` | `#3a4150` | 卡片描边 |
 | `--dp-card-hover-border` | `#5b7fc0` | 卡片悬停描边 |
 | `--dp-hover-bg` | `color-mix(accent 12%, #1a1d24)` | 悬停底 |

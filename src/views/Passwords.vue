@@ -539,7 +539,7 @@ onMounted(() => {
       <div
         v-for="item in richEntries"
         :key="item.entry.id"
-        class="group relative mb-1.5 cursor-pointer rounded-[10px] border border-dp-card-border bg-dp-card-bg px-2.5 py-2 transition-[border-color,box-shadow] duration-150 ease-[ease] hover:border-dp-card-hover-border hover:shadow-dp-card-hover focus-visible:border-dp-card-hover-border"
+        class="group relative mb-1.5 cursor-pointer rounded-[10px] border border-dp-card-border card-alpha px-2.5 py-2 transition-[border-color,box-shadow] duration-150 ease-[ease] hover:border-dp-card-hover-border hover:shadow-dp-card-hover focus-visible:border-dp-card-hover-border"
         tabindex="0"
         @click="openEdit(item.entry)"
         @keydown.enter.prevent="openEdit(item.entry)"

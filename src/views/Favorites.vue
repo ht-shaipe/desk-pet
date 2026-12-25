@@ -819,7 +819,7 @@ onMounted(() => {
           <div
             v-for="entry in g.entries"
             :key="entry.url"
-            class="fav-card relative bg-dp-card-bg border border-dp-card-border rounded-[10px] pt-2 pr-2.5 pb-1.5 pl-3 mb-1.5 cursor-pointer overflow-hidden transition-[border-color,box-shadow] duration-150 ease-[ease] hover:border-dp-card-hover-border hover:shadow-dp-card-hover"
+            class="fav-card relative card-alpha border border-dp-card-border rounded-[10px] pt-2 pr-2.5 pb-1.5 pl-3 mb-1.5 cursor-pointer overflow-hidden transition-[border-color,box-shadow] duration-150 ease-[ease] hover:border-dp-card-hover-border hover:shadow-dp-card-hover"
             @click="onOpen(entry)"
           >
             <div class="flex items-center gap-1.5 min-w-0">
