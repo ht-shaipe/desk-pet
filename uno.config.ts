@@ -92,7 +92,7 @@ export default defineConfig({
   shortcuts: {
     "view-root": "flex flex-col h-full min-h-0",
     "card-alpha": "bg-[var(--dp-card-alpha)]",
-    "clip-item-bg": "backdrop-blur-md bg-[var(--dp-clip-item-bg)]",
+    "clip-item-bg": "backdrop-blur-xl saturate-150% bg-[var(--dp-clip-item-bg)] border-t border-white/10",
     /* 面板底：纯色 + 靛蓝纵深渐变（background-color + background-image 分开） */
     "panel-bg": "bg-[var(--dp-panel-bg)] bg-[image:var(--dp-panel-bg-image)]",
     "view-toolbar": "flex items-center gap-2 min-h-9 shrink-0",
