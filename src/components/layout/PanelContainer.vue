@@ -274,7 +274,7 @@ void loadScheduleToday();
 
 <template>
   <div
-    class="absolute inset-x-2 bottom-2 bg-dp-panel-bg border border-dp-panel-border rounded-2xl shadow-dp-panel flex flex-col overflow-hidden animate-panel-in"
+    class="absolute inset-x-2 bottom-2 panel-bg border border-dp-panel-border rounded-2xl shadow-dp-panel flex flex-col overflow-hidden animate-panel-in"
     :style="{ top: `${clearance.top}px` }"
   >
     <!-- 界面缩放层：zoom + 宽高按 100/zoom 补偿，内容层恰好铺满外壳；外壳（圆角/阴影/定位）不缩放 -->

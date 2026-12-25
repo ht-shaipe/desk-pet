@@ -7,7 +7,8 @@
 /* ---------- 主题变量（html.dark 由主题切换驱动） ---------- */
 
 :root {
-  --dp-panel-bg: linear-gradient(180deg, #ffffff 0%, #f1f5fb 100%);
+  --dp-panel-bg: #f1f5fb;
+  --dp-panel-bg-image: linear-gradient(180deg, #ffffff 0%, #f1f5fb 100%);
   --dp-panel-border: rgba(15, 23, 42, 0.1);
   --dp-panel-shadow: 0 2px 10px rgba(31, 41, 55, 0.1), 0 12px 28px rgba(31, 41, 55, 0.07);
   --dp-card-bg: #ffffff;
@@ -104,7 +105,8 @@
 
 html.dark {
   /* 深色底：更深的墨蓝 + 面板底带一层蓝调，避免「全灰死板」；卡片与底拉开层次 */
-  --dp-panel-bg: linear-gradient(180deg, #1b2030 0%, #131722 55%, #0f1219 100%);
+  --dp-panel-bg: #131722;
+  --dp-panel-bg-image: linear-gradient(180deg, #1b2030 0%, #131722 55%, #0f1219 100%);
   --dp-panel-border: rgba(255, 255, 255, 0.1);
   --dp-panel-shadow: 0 2px 10px rgba(0, 0, 0, 0.5), 0 12px 32px rgba(0, 0, 0, 0.35);
   --dp-card-bg: #23262f;

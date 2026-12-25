@@ -91,6 +91,8 @@ export default defineConfig({
   },
   shortcuts: {
     "view-root": "flex flex-col h-full min-h-0",
+    /* 面板底：纯色 + 靛蓝纵深渐变（background-color + background-image 分开） */
+    "panel-bg": "bg-[var(--dp-panel-bg)] bg-[image:var(--dp-panel-bg-image)]",
     "view-toolbar": "flex items-center gap-2 min-h-9 shrink-0",
     "toolbar-title": "text-[13px] font-semibold text-dp-secondary mr-auto",
     "view-scroll":

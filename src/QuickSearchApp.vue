@@ -586,7 +586,7 @@ onUnmounted(() => {
 
 <template>
   <div class="w-full h-full p-2 bg-transparent select-none">
-    <div class="w-full h-full flex flex-col rounded-2xl overflow-hidden bg-dp-panel-bg border border-[color-mix(in_srgb,var(--dp-panel-border)_60%,transparent)] shadow-dp-panel">
+    <div class="w-full h-full flex flex-col rounded-2xl overflow-hidden panel-bg border border-[color-mix(in_srgb,var(--dp-panel-border)_60%,transparent)] shadow-dp-panel">
       <!-- 搜索输入 -->
       <div class="flex items-center gap-2.5 px-4 h-[52px] shrink-0 border-b border-[color-mix(in_srgb,var(--dp-divider)_55%,transparent)]">
         <el-icon :size="18" class="text-dp-tertiary shrink-0"><Search /></el-icon>
