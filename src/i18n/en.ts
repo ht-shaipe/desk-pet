@@ -930,6 +930,7 @@ export default {
     scanCancel: "Cancel scan",
     scanDone: "Scan done: {n} files, {a} added, {u} updated, {r} cleaned",
     viewPhotos: "Photos",
+    viewSimilar: "Similar",
     viewDups: "Duplicates",
     layoutGrid: "Grid",
     layoutMasonry: "Masonry",

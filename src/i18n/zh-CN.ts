@@ -929,6 +929,7 @@ export default {
     scanCancel: "取消扫描",
     scanDone: "扫描完成：共 {n} 个文件，新增 {a}，更新 {u}，清理 {r}",
     viewPhotos: "照片",
+    viewSimilar: "相似",
     viewDups: "重复",
     layoutGrid: "方格",
     layoutMasonry: "瀑布流",
