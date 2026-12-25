@@ -39,10 +39,10 @@ pub fn schedule_upsert(app: AppHandle, mut item: ScheduleEntry) -> Result<Schedu
         item.title = "Untitled".to_string();
     }
     // 结束时间不早于开始时间（前端也校验，这里兜底）
-    if let Some(end) = item.end_at {
-        if end < item.start_at {
-            item.end_at = Some(item.start_at);
-        }
+    if let Some(end) = item.end_at
+        && end < item.start_at
+    {
+        item.end_at = Some(item.start_at);
     }
     // 状态白名单
     match item.status.as_str() {
@@ -117,8 +117,8 @@ pub async fn schedule_open(app: AppHandle) -> Result<bool, String> {
             WebviewUrl::App("index.html?view=schedule".into()),
         )
         .title("日程")
-        .inner_size(460.0, 640.0)
-        .min_inner_size(460.0, 520.0)
+        .inner_size(760.0, 780.0)
+        .min_inner_size(640.0, 600.0)
         .resizable(true)
         .decorations(false)
         .transparent(true)

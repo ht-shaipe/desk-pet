@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { ElMessage, ElMessageBox } from "element-plus";
-import { ArrowDown, ArrowRight, Calendar, Check, Clock, Close, Delete, Edit, List, Plus, WarnTriangleFilled } from "@element-plus/icons-vue";
+import { ArrowDown, ArrowRight, Calendar, Check, Clock, Close, Delete, Edit, List, MagicStick, Plus, WarnTriangleFilled } from "@element-plus/icons-vue";
 import {
   addScheduleSubtask,
   deleteSchedule,
@@ -13,16 +13,67 @@ import {
   updateScheduleSubtask,
   upsertSchedule,
 } from "@/api/schedule";
+import { parseReminder } from "@/lib/reminderParse";
 import type { ScheduleEntry, ScheduleSubtask } from "@/types";
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
 
 const selectedDate = ref(new Date());
+const statusFilter = ref<"all" | "todo" | "done" | "cancelled">("all");
 const loading = ref(false);
 const items = ref<ScheduleEntry[]>([]);
 const dialogVisible = ref(false);
 const saving = ref(false);
 const editing = ref<ScheduleEntry | null>(null);
+
+/* ---------- 自然语言快速添加 ---------- */
+const quickText = ref("");
+const quickParsed = computed(() => {
+  const text = quickText.value.trim();
+  return text ? parseReminder(text, new Date()) : null;
+});
+const quickUnderstood = computed(() => {
+  const p = quickParsed.value;
+  if (!p) {
+    return "";
+  }
+  const fmt = new Intl.DateTimeFormat(locale.value === "en" ? "en-US" : "zh-CN", p.allDay
+    ? { month: "numeric", day: "numeric" }
+    : { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  return `${fmt.format(p.start)} · ${p.title}`;
+});
+
+async function quickAdd() {
+  const p = parseReminder(quickText.value, new Date());
+  if (!p) {
+    ElMessage.warning(t("schedule.quickFail"));
+    return;
+  }
+  const now = Date.now();
+  const startAt = p.start.getTime();
+  const item: ScheduleEntry = {
+    id: "",
+    title: p.title,
+    note: "",
+    tags: [],
+    start_at: startAt,
+    end_at: p.allDay ? startAt + 24 * 60 * 60 * 1000 - 1 : startAt + 60 * 60 * 1000,
+    all_day: p.allDay,
+    remind_before_min: 10,
+    reminded_at: null,
+    status: "todo",
+    created_at: now,
+    updated_at: now,
+  };
+  try {
+    await upsertSchedule(item);
+    quickText.value = "";
+    selectedDate.value = p.start;
+    await load();
+  } catch (e) {
+    ElMessage.error(String(e));
+  }
+}
 
 /* ---------- 子任务（kanri 式 Card.tasks：name + done） ---------- */
 const subtasksBySchedule = ref<Record<string, ScheduleSubtask[]>>({});
@@ -170,6 +221,18 @@ const dayLabel = computed(() => {
   const key = selectedDateStr.value === today ? "schedule.today" : "schedule.selectedDay";
   return t(key, { date: selectedDateStr.value });
 });
+
+const filteredItems = computed(() => {
+  if (statusFilter.value === "all") return sortedItems.value;
+  return sortedItems.value.filter((i) => i.status === statusFilter.value);
+});
+
+const statusOptions = computed(() => [
+  { value: "all", label: t("schedule.statusAll") },
+  { value: "todo", label: t("schedule.statusTodo") },
+  { value: "done", label: t("schedule.statusDone") },
+  { value: "cancelled", label: t("schedule.statusCancelled") },
+]);
 
 const sortedItems = computed(() => {
   return [...items.value].sort((a, b) => {
@@ -345,6 +408,15 @@ onMounted(() => {
     <div class="view-toolbar gap-2">
       <span class="toolbar-title shrink-0">{{ t("schedule.title") }}</span>
       <div class="ml-auto flex min-w-0 items-center gap-1.5">
+        <el-radio-group v-model="statusFilter" size="small">
+          <el-radio-button
+            v-for="opt in statusOptions"
+            :key="opt.value"
+            :value="opt.value"
+          >
+            {{ opt.label }}
+          </el-radio-button>
+        </el-radio-group>
         <el-button size="small" text @click="goToday">{{ t("schedule.todayBtn") }}</el-button>
         <el-date-picker
           v-model="selectedDate"
@@ -359,6 +431,24 @@ onMounted(() => {
       </div>
     </div>
 
+    <div class="px-3 pt-2">
+      <el-input
+        v-model="quickText"
+        size="small"
+        clearable
+        :placeholder="t('schedule.quickPh')"
+        class="[&_.el-input\_\_inner]:text-[12px]"
+        @keyup.enter="quickAdd"
+      >
+        <template #prefix>
+          <el-icon><MagicStick /></el-icon>
+        </template>
+      </el-input>
+      <div v-if="quickUnderstood" class="mt-1 text-[11px] text-dp-tertiary">
+        {{ t("schedule.quickUnderstood", { when: quickUnderstood }) }}
+      </div>
+    </div>
+
     <el-scrollbar class="view-scroll">
       <div class="mb-2 flex items-center gap-1.5 px-0.5 text-[11px] text-dp-tertiary">
         <el-icon :size="12"><Calendar /></el-icon>
@@ -370,13 +460,13 @@ onMounted(() => {
         {{ t("common.loading") }}
       </div>
       <el-empty
-        v-else-if="sortedItems.length === 0"
+        v-else-if="filteredItems.length === 0"
         :description="t('schedule.empty')"
         :image-size="64"
       />
       <div v-else class="flex flex-col gap-1.5 pb-1">
         <div
-          v-for="item in sortedItems"
+          v-for="item in filteredItems"
           :key="item.id"
           class="group flex items-start gap-2 rounded-[10px] border border-dp-card-border bg-dp-card-bg px-2.5 py-2 shadow-dp-card transition-[color,background-color,border-color,box-shadow] duration-150 hover:border-dp-card-hover-border hover:shadow-dp-card-hover"
           :class="item.status === 'done' ? 'opacity-60' : ''"
