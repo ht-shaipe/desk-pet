@@ -622,14 +622,14 @@ const lastSyncText = computed(() => {
                 alt=""
               />
             </div>
-            <div v-else class="flex items-start gap-[5px] text-xs text-dp-secondary leading-[1.5]">
+            <div v-else class="flex items-start gap-[5px] text-[13px] text-dp-secondary leading-[1.5]">
               <el-icon v-if="isUrl(entry.text)" class="shrink-0 mt-0.5 text-dp-accent"><Link /></el-icon>
               <span
                 class="whitespace-pre-wrap break-all line-clamp-2"
                 :class="isUrl(entry.text) ? 'text-dp-accent' : ''"
               >{{ entry.text }}</span>
             </div>
-            <div class="flex items-center justify-between mt-[5px] text-[11px] text-dp-tertiary">
+            <div class="flex items-center justify-between mt-[5px] text-[12px] text-dp-tertiary">
               <span class="inline-flex items-center gap-[5px] min-w-0">
                 <span v-if="isImage(entry)" class="shrink-0 text-[10px] leading-none py-0.5 px-[5px] rounded-[4px] text-dp-accent bg-dp-tag-soft">IMG</span>
                 <span v-else-if="isUrl(entry.text)" class="shrink-0 text-[10px] leading-none py-0.5 px-[5px] rounded-[4px] text-dp-accent bg-dp-tag-soft">URL</span>

@@ -283,7 +283,7 @@ void loadScheduleToday();
       :style="{ zoom: uiZoom, width: `${100 / uiZoom}%`, height: `${100 / uiZoom}%` }"
     >
     <div
-      class="flex items-center pt-3 pr-3.5 pb-2.5 shrink-0 border-b border-dp-divider/70"
+      class="flex items-center pt-3 pr-3.5 pb-2.5 shrink-0"
       :style="{ paddingLeft: `${clearance.headerPl / uiZoom}px` }"
       @pointerdown="onHeaderPointerdown"
       @pointermove="onHeaderPointermove"
