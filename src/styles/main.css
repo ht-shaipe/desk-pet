@@ -358,11 +358,11 @@ a:focus-visible,
   outline-offset: 1px;
 }
 /* Element Plus 表单控件(input/select/textarea)自带 inset focus 环
-   (box-shadow)，全局 outline 再叠一层会成「双层边框」——排除它们，
-   只保留 EP 自带的 focus 边框。 */
-.el-input__wrapper:focus-within,
-.el-select__wrapper:focus-within,
-.el-textarea__inner:focus {
+   (box-shadow)；全局 [tabindex]:focus-visible 的 outline 叠在其上成「双层边框」。
+   EP 内部原生控件带 tabindex 命中全局规则——排除它们，只保留 EP 自带 focus 边框。 */
+.el-input__wrapper:focus-within :focus-visible,
+.el-select__wrapper:focus-within :focus-visible,
+.el-textarea__inner:focus-visible {
   outline: none;
 }
 
