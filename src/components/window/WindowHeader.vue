@@ -15,7 +15,7 @@ defineEmits<{ close: [] }>();
 
 <template>
   <div
-    class="flex h-12 shrink-0 items-center gap-2 border-b border-dp-divider bg-dp-card-bg px-3"
+    class="flex h-12 shrink-0 items-center gap-2 border-b border-dp-divider bg-[color-mix(in_srgb,var(--dp-panel-bg)_72%,transparent)] backdrop-blur-md px-3"
     data-tauri-drag-region
   >
     <el-icon :size="16" class="shrink-0 text-dp-accent">
