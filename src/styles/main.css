@@ -115,8 +115,8 @@ html.dark {
     linear-gradient(180deg, color-mix(in srgb, var(--dp-accent) 5%, #171b26) 0%, #131722 55%, #0f1219 100%);
   --dp-panel-border: rgba(255, 255, 255, 0.1);
   --dp-panel-shadow: 0 2px 10px rgba(0, 0, 0, 0.5), 0 12px 32px rgba(0, 0, 0, 0.35);
-  /* 卡片底与 hover/tag 同基座（#1a1d24）：从强调色混 6%，自定义强调色下不再是突兀的中性灰 */
-  --dp-card-bg: color-mix(in srgb, var(--dp-accent) 6%, #1a1d24);
+  /* 卡片底保持中性，强调色留给边框/悬停/标签，避免卡片整体偏色 */
+  --dp-card-bg: #23262f;
   --dp-card-alpha: color-mix(in srgb, var(--dp-card-bg) 82%, transparent);
   --dp-card-border: #3a4150;
   --dp-card-hover-border: color-mix(in srgb, var(--dp-accent) 55%, #23262f);
@@ -125,7 +125,6 @@ html.dark {
   --dp-hover-bg: #2c313c;
   --dp-hover-bg: color-mix(in srgb, var(--dp-accent) 12%, #1a1d24);
   --dp-btn-bg: #2b2f38;
-  --dp-btn-hover-bg: #32363f;
   --dp-btn-hover-bg: color-mix(in srgb, var(--dp-accent) 24%, #2b2f38);
   --dp-divider: #383d47;
   --dp-tabbar-bg: rgba(255, 255, 255, 0.055);
@@ -137,6 +136,8 @@ html.dark {
   --dp-text-tertiary: #8f9ab0;
   --dp-accent: #6366f1;
   --dp-accent-deep: #4f46e5;
+  /* 深色强调色上文字用白（浅色 #0b1220 不应继承到深色） */
+  --dp-on-accent: #ffffff;
   --dp-tag-soft: rgba(99, 102, 241, 0.22);
   --dp-tag-soft: color-mix(in srgb, var(--dp-accent) 18%, #1a1d24);
   --dp-danger-soft: rgba(245, 108, 108, 0.18);
