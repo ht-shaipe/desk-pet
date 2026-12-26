@@ -78,9 +78,9 @@
 | Token | 值 | 用途 |
 | --- | --- | --- |
 | `--dp-panel-bg` / `--dp-panel-bg-image` | `#131722` / `linear-gradient(180deg,#1b2030,#131722,#0f1219)` | 面板底（bg-color + bg-image） |
-| `--dp-card-bg` / `--dp-card-alpha` | `color-mix(accent 6%, #1a1d24)` / 卡片色 82% | 卡片 / 弹窗底（列表卡片半透明；跟随强调色，自定义色下不发灰） |
+| `--dp-card-bg` / `--dp-card-alpha` | `#23262f`（保持中性，强调色留给边框/悬停/标签） / 卡片色 82% | 卡片 / 弹窗底（列表卡片半透明） |
 | `--dp-card-border` | `#3a4150` | 卡片描边 |
-| `--dp-card-hover-border` | `#5b7fc0` | 卡片悬停描边 |
+| `--dp-card-hover-border` | `color-mix(accent 55%, #23262f)` | 卡片悬停描边（跟随强调色） |
 | `--dp-hover-bg` | `color-mix(accent 12%, #1a1d24)` | 悬停底 |
 | `--dp-btn-bg` | `#2b2f38` | 次级按钮 / 输入底 |
 | `--dp-divider` | `#383d47` | 分割线 |

@@ -1,6 +1,6 @@
 import type { Component } from "vue";
 import { defineAsyncComponent } from "vue";
-import { Crop, Connection, Cpu, Delete, Document, Key, Link, MagicStick, Postcard, Stamp, Switch, FolderOpened, VideoCamera } from "@element-plus/icons-vue";
+import { Crop, Connection, Cpu, Delete, Document, Files, Key, Link, MagicStick, Postcard, Stamp, Switch, FolderOpened, Timer, VideoCamera } from "@element-plus/icons-vue";
 
 /** 工具箱内一个工具的注册信息。 */
 export interface ToolboxTool {
@@ -113,5 +113,19 @@ export const TOOLBOX_TOOLS: ToolboxTool[] = [
     descKey: "toolbox.tools.devkit.desc",
     icon: Stamp,
     component: defineAsyncComponent(() => import("./tools/DevkitTool.vue")),
+  },
+  {
+    id: "shelf",
+    titleKey: "toolbox.tools.shelf.title",
+    descKey: "toolbox.tools.shelf.desc",
+    icon: Files,
+    component: defineAsyncComponent(() => import("./tools/ShelfTool.vue")),
+  },
+  {
+    id: "screentime",
+    titleKey: "toolbox.tools.screentime.title",
+    descKey: "toolbox.tools.screentime.desc",
+    icon: Timer,
+    component: defineAsyncComponent(() => import("./tools/ScreenTimeTool.vue")),
   },
 ];

@@ -160,10 +160,10 @@
 │ SQLite / 设置  │ │ 系统能力 / 文件 │ │ 扫描 / 删除护栏  │
 │ 迁移 / 保险箱  │ │ 图片 / 监控     │ │ 分类 / treemap   │
 └────────────────┘ └─────────────────┘ └──────────────────┘
-        ┌───────────────┐ ┌────────────────────┐
-        │ deskpet-embed │ │ channel-client     │
-        │ 语义搜索 / 向量│ │ gRPC 双向流客户端  │
-        └───────────────┘ └────────────────────┘
+        ┌───────────────┐ ┌────────────────────┐ ┌─────────────────────────┐
+        │ deskpet-embed │ │ channel-client     │ │ deskpet-integrations    │
+        │ 语义搜索 / 向量│ │ gRPC 双向流客户端  │ │ 飞书任务 / 外部服务 API │
+        └───────────────┘ └────────────────────┘ └─────────────────────────┘
 ```
 
 关键设计：
@@ -246,6 +246,7 @@ desk-pet/
     ├── deskpet-os/             # 应用启动、快捷操作、剪贴板、文件、哈希、图片、监控、菜单栏、网络、低电量、窗口圆角
     ├── deskpet-disk/           # 磁盘扫描、计量、分类、删除护栏、treemap、insights、通用目录分析
     ├── deskpet-embed/          # 语义搜索：分词、本地模型推理、模型下载与向量化管线
+    ├── deskpet-integrations/   # 外部服务 API 适配器（当前为中国大陆飞书任务 v2）
     └── channel-client/         # gRPC 双向流客户端（proto 副本 + 已生成代码）
 ```
 
@@ -331,6 +332,7 @@ make check                  # 前端构建 + cargo check --workspace
 | 账户 / 收藏 / 剪贴板 / 发布 | `https://hub.htui.cc` |
 | 更新清单 | `https://hub.htui.cc/apps/desk-pet/latest.json`、GitHub Releases |
 | gRPC 实时通道 | `https://hub.htui.cc`（`channel.v1.ChannelService/Open`） |
+| 飞书任务 API | `https://open.feishu.cn/open-apis/task/v2`（crate 已就绪；UI / OAuth / 同步暂未接入） |
 | AI 模型 / embeddings | 用户自定义 OpenAI 兼容地址 |
 | 语音转文字模型下载 | `huggingface.co`（可选 `hf-mirror.com` 镜像） |
 | 微软 Edge TTS | `speech.platform.bing.com`（仅在用户点击试听 / 保存时连接） |

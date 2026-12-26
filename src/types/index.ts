@@ -145,6 +145,8 @@ export interface AppSettings {
   app_name?: string | null;
   /** 是否在 Dock 中显示（仅 macOS），缺省 true */
   show_dock?: boolean | null;
+  /** 是否有其他 App 全屏时自动隐藏桌宠，缺省关闭 */
+  hide_on_fullscreen?: boolean | null;
   ai_models?: AiModel[];
   ai_active?: string | null;
   /** 收藏云同步开关（token 复用 auth_token） */
@@ -244,6 +246,22 @@ export interface ClipEntry {
   copy_count: number;
   /** 图片内容签名（文本条目为空串） */
   sig?: string;
+  /** 置顶（不参与条数/体积淘汰） */
+  pinned?: boolean;
+}
+
+/** 文件暂存架条目（只记录路径，原文件不动） */
+export interface ShelfItem {
+  id: number;
+  path: string;
+  name: string;
+  added_at: number;
+}
+
+/** 屏幕使用时间采样（每条约 30 秒，前端按本地日期聚合） */
+export interface ScreenSample {
+  app: string;
+  at: number;
 }
 
 export interface ImagePayload {
@@ -356,6 +374,14 @@ export interface ImageItemInfo {
   /** EXIF 拍摄时间（Unix 秒），无 EXIF 时为 mtime */
   taken_at: number;
   camera: string;
+  /** 镜头型号（EXIF LensModel） */
+  lens: string;
+  /** GPS 纬度（十进制度），无则为 null */
+  gps_lat: number | null;
+  /** GPS 经度（十进制度），无则为 null */
+  gps_lon: number | null;
+  /** EXIF Orientation 原始值（1-8），0 = 未知 */
+  orientation: number;
   is_fav: boolean;
   doc: boolean;
   /** 缩略图相对路径（image_thumbs/ 下），空 = 未生成 */
@@ -369,7 +395,19 @@ export interface ImageTagInfo {
   id: number;
   name: string;
   color: string;
+  /** 父标签 id，0 = 根 */
+  parent_id: number;
   item_count: number;
+}
+
+/** 保存的过滤视图（Smart Album） */
+export interface ImageSavedView {
+  id: number;
+  name: string;
+  /** 过滤条件 JSON 串（dirId/favOnly/tagId/search 等） */
+  query: string;
+  sort_order: number;
+  created_at: number;
 }
 
 export interface ImageQueryDto {
@@ -378,6 +416,8 @@ export interface ImageQueryDto {
   docOnly?: boolean;
   tagId?: number;
   search?: string;
+  /** 隐藏小图：长边小于该值即过滤；0/缺省 = 不过滤 */
+  minEdge?: number;
   limit?: number;
   offset?: number;
 }
@@ -583,12 +623,23 @@ export interface ScheduleEntry {
   end_at: number | null;
   all_day: boolean;
   remind_before_min: number | null;
+  /** 开始提醒已触发时间 */
   reminded_at: number | null;
+  /** 按当前提前提醒间隔触发的结束提醒时间 */
+  end_reminded_at: number | null;
+  /** 列表查询聚合的子任务数量（非数据库列） */
+  subtask_count: number;
+  /** 列表查询聚合的已完成子任务数量（非数据库列） */
+  subtask_done_count: number;
   status: "todo" | "done" | "cancelled";
   /** 标签（kanri 式 Card.tags）：名称数组 */
   tags: string[];
   created_at: number;
   updated_at: number;
+}
+
+export interface DueScheduleReminder extends ScheduleEntry {
+  reminder_kind: "start" | "end";
 }
 
 export interface ScheduleSubtask {

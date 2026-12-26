@@ -58,6 +58,11 @@ pub fn capture_own_windows(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
     capture::capture_own_windows(dir)
 }
 
+/// 是否有其他 App 的全屏窗口铺满主屏（用于全屏自动隐藏桌宠）。
+pub fn frontmost_fullscreen() -> bool {
+    capture::frontmost_fullscreen()
+}
+
 mod capture {
     use core_graphics::geometry::CGRect;
     use std::ffi::c_void;
@@ -89,6 +94,7 @@ mod capture {
         static kCGWindowNumber: CFStringRef;
         static kCGWindowOwnerPID: CFStringRef;
         static kCGWindowBounds: CFStringRef;
+        static kCGWindowLayer: CFStringRef;
         fn CGWindowListCopyWindowInfo(option: u32, relative_to_window: u32) -> CFArrayRef;
         fn CGRectMakeWithDictionaryRepresentation(dict: CFDictionaryRef, rect: *mut CGRect)
         -> bool;
@@ -216,6 +222,59 @@ mod capture {
         }
     }
 
+    /// 是否有其他 App 的普通窗口（layer 0）完全铺满主显示器，用于全屏自动隐藏。
+    pub fn frontmost_fullscreen() -> bool {
+        let display = core_graphics::display::CGDisplay::main().bounds();
+        let pid = std::process::id() as i32;
+        // SAFETY: 所有 CF 对象按位释放；窗口信息只读，不涉及截屏内容（免屏幕录制权限）。
+        unsafe {
+            let array = CGWindowListCopyWindowInfo(OPTION_ON_SCREEN_ONLY, 0);
+            if array.is_null() {
+                return false;
+            }
+            let count = CFArrayGetCount(array);
+            let mut full = false;
+            for i in 0..count {
+                let dict = CFArrayGetValueAtIndex(array, i) as CFDictionaryRef;
+                if dict.is_null() {
+                    continue;
+                }
+                // 跳过自己的窗口（桌宠/面板）
+                if let Some(wpid) = dict_i32(dict, kCGWindowOwnerPID)
+                    && wpid == pid
+                {
+                    continue;
+                }
+                // 只认普通应用窗口层（排除菜单栏/Dock/浮层）
+                if let Some(layer) = dict_i32(dict, kCGWindowLayer)
+                    && layer != 0
+                {
+                    continue;
+                }
+                let bounds_val = CFDictionaryGetValue(dict, kCGWindowBounds);
+                if bounds_val.is_null() {
+                    continue;
+                }
+                let mut rect: CGRect = std::mem::zeroed();
+                if !CGRectMakeWithDictionaryRepresentation(bounds_val as CFDictionaryRef, &mut rect)
+                {
+                    continue;
+                }
+                // 全屏窗口 bounds 与主显示器 bounds 一致（2pt 容差）
+                if (rect.origin.x - display.origin.x).abs() <= 2.0
+                    && (rect.origin.y - display.origin.y).abs() <= 2.0
+                    && (rect.size.width - display.size.width).abs() <= 2.0
+                    && (rect.size.height - display.size.height).abs() <= 2.0
+                {
+                    full = true;
+                    break;
+                }
+            }
+            CFRelease(array as CFTypeRef);
+            full
+        }
+    }
+
     pub fn capture_own_windows(dir: &Path) -> Vec<PathBuf> {
         let pid = std::process::id() as i32;
         let mut saved = Vec::new();
@@ -258,5 +317,14 @@ mod capture {
             CFRelease(list);
         }
         saved
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn fullscreen_detect_does_not_panic() {
+        // 真正调用 CGWindowList：只需验证 FFI 不崩溃（是否有全屏窗口取决于当前桌面）
+        let _ = super::frontmost_fullscreen();
     }
 }

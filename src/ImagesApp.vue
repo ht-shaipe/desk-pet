@@ -9,13 +9,14 @@ import {
   Check,
   Close,
   CopyDocument,
-  Download,
+  Delete,
   FolderAdd,
   FolderOpened,
   InfoFilled,
   Loading,
   Picture,
   Plus,
+  PriceTag,
   Refresh,
   Search,
   Star,
@@ -23,11 +24,15 @@ import {
   TopRight,
   Warning,
 } from "@element-plus/icons-vue";
+import { convertFileSrc } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 import { setAppLocale } from "@/i18n";
 import { getSettings } from "@/api/settings";
+import { previewPath } from "@/api/shelf";
+import { dragOut } from "@/lib/dragOut";
+import { copyToClipboard } from "@/api/clipboard";
 import { applyAccentColor, applyTheme } from "@/lib/theme";
 import WindowHeader from "@/components/window/WindowHeader.vue";
 import { startWindowResize, type ResizeDirection } from "@/lib/windowCtl";
@@ -37,13 +42,16 @@ import {
   getClipboardImage,
   listImageFiles,
   saveImage,
+  saveCompressedImage,
   setClipboardImage,
 } from "@/api/toolbox";
 import {
   imagesAddDir,
   imagesAddTag,
+  imagesAddSavedView,
   imagesDeleteItem,
   imagesDeletePaths,
+  imagesDeleteSavedView,
   imagesDeleteTag,
   imagesDetail,
   imagesDedupStart,
@@ -52,6 +60,7 @@ import {
   imagesSimilarGroups,
   imagesListDirs,
   imagesItemTagPairs,
+  imagesListSavedViews,
   imagesListTags,
   imagesOpenPath,
   imagesQuery,
@@ -69,6 +78,7 @@ import type {
   ImageDirInfo,
   ImageDupGroup,
   ImageItemInfo,
+  ImageSavedView,
   ImageScanProgress,
   ImageTagInfo,
 } from "@/types";
@@ -115,6 +125,14 @@ const photoLayout = ref<PhotoLayout>(
   localStorage.getItem("images.photoLayout") === "masonry" ? "masonry" : "grid",
 );
 watch(photoLayout, (v) => localStorage.setItem("images.photoLayout", v));
+
+/** 是否按拍摄月份分组展示(关闭则平铺一个网格)。 */
+const groupByDate = ref(localStorage.getItem("images.groupByDate") !== "0");
+watch(groupByDate, (v) => localStorage.setItem("images.groupByDate", v ? "1" : "0"));
+
+/** 小图过滤阈值:长边小于该值的图隐藏;0 = 全部显示。 */
+const minEdge = ref<number>(Number(localStorage.getItem("images.minEdge") ?? 0) || 0);
+watch(minEdge, (v) => localStorage.setItem("images.minEdge", String(v)));
 // 门户按钮定位:URL &tab=compress 直落压缩视图
 if (new URLSearchParams(location.search).get("tab") === "compress") {
   view.value = "compress";
@@ -135,6 +153,8 @@ const loading = ref(false);
 const scanState = reactive<
   Record<number, { scanned: number; added: number; updated: number; thumbsDone: number; thumbsTotal: number }>
 >({});
+/** 手动触发的扫描：完成后即使无变化也给出提示 */
+const manualScanIds = new Set<number>();
 /** 缩略图生成完成计数:对应网格图刷新缓存版本 */
 const thumbTick = reactive<Record<number, number>>({});
 const scanning = computed<Record<number, boolean>>(() => {
@@ -188,6 +208,7 @@ function currentQuery() {
     docOnly: false, // 文档视图已移除,仅图片
     tagId: tagFilter.value ?? undefined,
     search: search.value,
+    minEdge: minEdge.value,
     limit: PAGE_SIZE,
     offset: items.value.length,
   };
@@ -225,6 +246,142 @@ async function loadTags() {
   } catch (e) {
     ElMessage.error(String(e));
   }
+}
+
+/* ---------- 保存视图（Smart Album） ---------- */
+const savedViews = ref<ImageSavedView[]>([]);
+
+async function loadSavedViews() {
+  try {
+    savedViews.value = await imagesListSavedViews();
+  } catch {
+    // 增强能力，失败不影响主流程
+  }
+}
+
+function currentFilterJson(): string {
+  return JSON.stringify({
+    dirId: dirFilter.value ?? null,
+    favOnly: favOnly.value,
+    tagId: tagFilter.value ?? null,
+    search: searchInput.value.trim(),
+    minEdge: minEdge.value,
+  });
+}
+
+async function saveCurrentView() {
+  let name = "";
+  try {
+    const r = await ElMessageBox.prompt(t("images.saveViewPrompt"), t("images.saveView"), {
+      confirmButtonText: t("images.saveView"),
+      inputPattern: /\S+/,
+      inputErrorMessage: t("images.viewNameRequired"),
+    });
+    name = r.value.trim();
+  } catch {
+    return;
+  }
+  if (!name) {
+    return;
+  }
+  try {
+    await imagesAddSavedView(name, currentFilterJson());
+    await loadSavedViews();
+  } catch (e) {
+    ElMessage.error(String(e));
+  }
+}
+
+function applySavedView(v: ImageSavedView) {
+  try {
+    const q = JSON.parse(v.query) as {
+      dirId?: number | null;
+      favOnly?: boolean;
+      tagId?: number | null;
+      search?: string;
+      minEdge?: number;
+    };
+    dirFilter.value = q.dirId ?? null;
+    favOnly.value = !!q.favOnly;
+    tagFilter.value = q.tagId ?? null;
+    searchInput.value = q.search ?? "";
+    search.value = q.search ?? "";
+    minEdge.value = q.minEdge ?? 0;
+    view.value = "photos";
+  } catch {
+    ElMessage.error(t("images.savedViewInvalid"));
+  }
+}
+
+async function removeSavedView(v: ImageSavedView) {
+  try {
+    await imagesDeleteSavedView(v.id);
+    await loadSavedViews();
+  } catch (e) {
+    ElMessage.error(String(e));
+  }
+}
+
+/* ---------- 标签层级 ---------- */
+/** 新建标签的父级（0 = 根）；点标签行上的“+”切换。 */
+const newTagParent = ref(0);
+const newTagParentName = computed(
+  () => tags.value.find((t) => t.id === newTagParent.value)?.name ?? "",
+);
+
+/** 扁平标签 → 树序（带缩进深度），父级缺失的孤儿兜底按根展示。 */
+const tagTree = computed<{ tag: ImageTagInfo; depth: number }[]>(() => {
+  const byParent = new Map<number, ImageTagInfo[]>();
+  for (const t of tags.value) {
+    const arr = byParent.get(t.parent_id) ?? [];
+    arr.push(t);
+    byParent.set(t.parent_id, arr);
+  }
+  const out: { tag: ImageTagInfo; depth: number }[] = [];
+  const seen = new Set<number>();
+  const walk = (pid: number, depth: number) => {
+    for (const t of byParent.get(pid) ?? []) {
+      if (seen.has(t.id)) {
+        continue;
+      }
+      seen.add(t.id);
+      out.push({ tag: t, depth });
+      walk(t.id, depth + 1);
+    }
+  };
+  walk(0, 0);
+  for (const t of tags.value) {
+    if (!seen.has(t.id)) {
+      out.push({ tag: t, depth: 0 });
+    }
+  }
+  return out;
+});
+
+function toggleNewTagParent(tg: ImageTagInfo) {
+  newTagParent.value = newTagParent.value === tg.id ? 0 : tg.id;
+}
+
+/** 某标签的全部后代 id（防止把父级改成自己的后代形成环）。 */
+function collectDescendants(rootId: number): Set<number> {
+  const kids = new Map<number, number[]>();
+  for (const t of tags.value) {
+    const arr = kids.get(t.parent_id) ?? [];
+    arr.push(t.id);
+    kids.set(t.parent_id, arr);
+  }
+  const out = new Set<number>();
+  const stack = [rootId];
+  while (stack.length) {
+    const cur = stack.pop() as number;
+    for (const k of kids.get(cur) ?? []) {
+      if (!out.has(k)) {
+        out.add(k);
+        stack.push(k);
+      }
+    }
+  }
+  return out;
 }
 
 /** 照片卡上的标签颜色(最多 3 个) */
@@ -280,11 +437,34 @@ function onMainScroll(e: Event) {
   }
 }
 
-watch([view, dirFilter, favOnly, tagFilter, search], () => {
+watch([view, dirFilter, favOnly, tagFilter, search, minEdge], () => {
   if (view.value !== "dups") {
     void refresh();
   }
 });
+
+/** 回到「全部照片」:清空左侧的目录/收藏/标签筛选(保留搜索与小图过滤)。 */
+function showAllPhotos() {
+  dirFilter.value = null;
+  favOnly.value = false;
+  tagFilter.value = null;
+}
+
+/** 选中目录;再次点击当前已生效的目录则取消,回到全部。 */
+function selectDir(id: number) {
+  const already = dirFilter.value === id && !favOnly.value && tagFilter.value === null;
+  dirFilter.value = already ? null : id;
+  favOnly.value = false;
+  tagFilter.value = null;
+}
+
+/** 选中标签;再次点击当前已生效的标签则取消,回到全部。 */
+function selectTag(id: number) {
+  const already = tagFilter.value === id && !favOnly.value && dirFilter.value === null;
+  tagFilter.value = already ? null : id;
+  favOnly.value = false;
+  dirFilter.value = null;
+}
 
 /* ---------- 图库目录管理 ---------- */
 async function pickDir() {
@@ -325,9 +505,16 @@ async function removeDir(dir: ImageDirInfo) {
 }
 
 async function rescan(dirId: number) {
+  if (scanning.value[dirId]) {
+    return;
+  }
+  manualScanIds.add(dirId);
+  scanState[dirId] = { scanned: 0, added: 0, updated: 0, thumbsDone: 0, thumbsTotal: 0 };
   try {
     await imagesScanStart(dirId);
   } catch (e) {
+    manualScanIds.delete(dirId);
+    delete scanState[dirId];
     ElMessage.error(String(e));
   }
 }
@@ -341,23 +528,26 @@ let unlisteners: UnlistenFn[] = [];
 
 onMounted(async () => {
   await syncAppearance();
-  await Promise.all([loadDirs(), loadTags(), refresh()]);
+  await Promise.all([loadDirs(), loadTags(), loadSavedViews(), refresh()]);
 
   unlisteners.push(
     await listen<ImageScanProgress>("images://scan-progress", (e) => {
       const p = e.payload;
       if (p.done) {
         delete scanState[p.dirId];
+        const manual = manualScanIds.delete(p.dirId);
         // 新增/清理都刷新网格:否则扫描出的新照片不出现(计数更新但列表不变)
         if (p.removed > 0 || p.added > 0) {
           void refresh();
         }
         void loadDirs();
-        // 无新增且无清理时不提示,避免进入页面自动重扫每次都弹结果
-        if (p.added > 0 || p.removed > 0) {
+        // 无新增且无清理时不提示,避免进入页面自动重扫每次都弹结果；手动刷新始终给反馈
+        if (p.added > 0 || p.removed > 0 || p.updated > 0) {
           ElMessage.success(
             t("images.scanDone", { n: p.scanned, a: p.added, u: p.updated, r: p.removed }),
           );
+        } else if (manual) {
+          ElMessage.success(t("images.scanNoChange", { n: p.scanned }));
         }
       } else {
         scanState[p.dirId] = {
@@ -418,6 +608,12 @@ const monthFormatter = computed(
 );
 
 const grouped = computed(() => {
+  // 关闭日期分组:所有照片平铺进一个无标题分组
+  if (!groupByDate.value) {
+    return items.value.length
+      ? [{ key: "all", label: "", items: items.value }]
+      : [];
+  }
   const groups: { key: string; label: string; items: ImageItemInfo[] }[] = [];
   let current: { key: string; label: string; items: ImageItemInfo[] } | null = null;
   for (const it of items.value) {
@@ -571,6 +767,15 @@ function onPhotoHover(item: ImageItemInfo) {
   hoveredPhoto = item;
 }
 
+/** 把照片拖出到 Finder（复制）。多选模式下禁用，避免与选择冲突。 */
+function onDragCard(it: ImageItemInfo, e: DragEvent) {
+  if (selectMode.value) {
+    e.preventDefault();
+    return;
+  }
+  void dragOut([it.path], "copy");
+}
+
 function onPanStart(e: PointerEvent) {
   if (viewer.scale <= 1) {
     return;
@@ -631,6 +836,56 @@ function fmtDate(ts: number): string {
   }).format(new Date(ts * 1000));
 }
 
+async function toggleFavItem(it: ImageItemInfo) {
+  const next = !it.is_fav;
+  try {
+    await imagesSetFav(it.id, next);
+    it.is_fav = next;
+    const idx = items.value.findIndex((i) => i.id === it.id);
+    if (idx >= 0) {
+      items.value[idx].is_fav = next;
+    }
+    if (viewer.item?.id === it.id) {
+      viewer.item.is_fav = next;
+    }
+  } catch (e) {
+    ElMessage.error(String(e));
+  }
+}
+
+async function copyImagePath(it: ImageItemInfo) {
+  try {
+    await copyToClipboard(it.path);
+    ElMessage.success(t("images.pathCopied"));
+  } catch (e) {
+    ElMessage.error(String(e));
+  }
+}
+
+async function deletePhotoItem(it: ImageItemInfo) {
+  try {
+    await ElMessageBox.confirm(
+      t("images.deleteOneConfirm", { name: it.name }),
+      t("common.confirm"),
+      { type: "warning", confirmButtonText: t("common.delete"), cancelButtonText: t("common.cancel") },
+    );
+  } catch {
+    return;
+  }
+  try {
+    await imagesDeleteItem(it.id);
+    items.value = items.value.filter((x) => x.id !== it.id);
+    selectedIds.value.delete(it.id);
+    total.value = Math.max(0, total.value - 1);
+    if (viewer.item?.id === it.id) {
+      closeViewer();
+    }
+    ElMessage.success(t("images.deleted"));
+  } catch (e) {
+    ElMessage.error(String(e));
+  }
+}
+
 /* ---------- 查看器操作 ---------- */
 async function toggleFav() {
   if (!viewer.item) {
@@ -681,27 +936,23 @@ async function copyImage() {
   }
 }
 
-/** 查看器内直接压缩:沿用图片压缩引擎,输出到原图所在目录的 compressed/ 子目录 */
-async function compressItem() {
-  if (!viewer.item) {
+/** 查看器内压缩也先转入结果预览；用户确认后再写入文件。 */
+function compressItem() {
+  const item = viewer.item;
+  if (!item) {
     return;
   }
-  const parent = viewer.item.path.slice(0, viewer.item.path.lastIndexOf("/")) || "/";
-  try {
-    const r = await compressImageFile(
-      viewer.item.path,
-      { quality: 82, maxDim: 0, format: "auto", targetKb: 0 },
-      parent,
-      false,
-    );
-    ElMessage.success(
-      r.outPath
-        ? t("images.compressedDone", { p: r.outPath })
-        : t("images.keptOriginal"),
-    );
-  } catch (e) {
-    ElMessage.error(String(e));
-  }
+  compJobs.value = [{
+    key: `f:${item.path}`,
+    kind: "file",
+    path: item.path,
+    name: item.name,
+    size: item.size,
+  }];
+  compRows.value = [];
+  view.value = "compress";
+  closeViewer();
+  void compRun();
 }
 
 async function removeCurrent() {
@@ -742,7 +993,7 @@ async function addTag() {
     return;
   }
   try {
-    await imagesAddTag(name, tagColor.value);
+    await imagesAddTag(name, tagColor.value, newTagParent.value);
     newTagName.value = "";
     await loadTags();
   } catch (e) {
@@ -755,6 +1006,9 @@ async function removeTag(tag: ImageTagInfo) {
     await imagesDeleteTag(tag.id);
     if (tagFilter.value === tag.id) {
       tagFilter.value = null;
+    }
+    if (newTagParent.value === tag.id) {
+      newTagParent.value = 0;
     }
     await loadTags();
     await refresh();
@@ -778,13 +1032,21 @@ async function toggleItemTag(tag: ImageTagInfo) {
   }
 }
 
-/* ---------- 标签编辑(改名/换色) ---------- */
-const tagEdit = reactive({ visible: false, id: 0, name: "", color: "#409eff" });
+/* ---------- 标签编辑(改名/换色/改父级) ---------- */
+const tagEdit = reactive({ visible: false, id: 0, name: "", color: "#409eff", parentId: 0 });
+
+/** 父级候选：排除自身与全部后代，避免形成环。 */
+const tagEditParentOptions = computed(() => {
+  const blocked = collectDescendants(tagEdit.id);
+  blocked.add(tagEdit.id);
+  return tags.value.filter((t) => !blocked.has(t.id));
+});
 
 function openTagEdit(tg: ImageTagInfo) {
   tagEdit.id = tg.id;
   tagEdit.name = tg.name;
   tagEdit.color = tg.color || "#409eff";
+  tagEdit.parentId = tg.parent_id;
   tagEdit.visible = true;
 }
 
@@ -795,7 +1057,7 @@ async function saveTagEdit() {
     return;
   }
   try {
-    await imagesRenameTag(tagEdit.id, name, tagEdit.color);
+    await imagesRenameTag(tagEdit.id, name, tagEdit.color, tagEdit.parentId);
     tagEdit.visible = false;
     await loadTags();
   } catch (e) {
@@ -839,6 +1101,44 @@ async function createAndApplyTag() {
     tagDialogName.value = "";
     await loadTags();
     await applyTagToSelected(tag);
+  } catch (e) {
+    ElMessage.error(String(e));
+  }
+}
+
+/* ---------- 单图标签快捷设置（hover 弹出直接点选） ---------- */
+const pickerTags = reactive<Record<number, number[]>>({});
+const pickerLoading = reactive<Record<number, boolean>>({});
+
+async function loadPickerTags(it: ImageItemInfo) {
+  pickerLoading[it.id] = true;
+  try {
+    const detail = await imagesDetail(it.id);
+    pickerTags[it.id] = (detail?.tags ?? []).map((t) => t.id);
+  } catch {
+    pickerTags[it.id] = pickerTags[it.id] ?? [];
+  } finally {
+    pickerLoading[it.id] = false;
+  }
+}
+
+function pickerHasTag(itemId: number, tagId: number): boolean {
+  return (pickerTags[itemId] ?? []).includes(tagId);
+}
+
+async function togglePickerTag(it: ImageItemInfo, tag: ImageTagInfo) {
+  const on = !pickerHasTag(it.id, tag.id);
+  try {
+    await imagesSetItemTag(it.id, tag.id, on);
+    const ids = new Set(pickerTags[it.id] ?? []);
+    if (on) ids.add(tag.id);
+    else ids.delete(tag.id);
+    pickerTags[it.id] = [...ids];
+    // 同步卡片色点
+    const map = new Map(itemTagsMap.value);
+    map.set(it.id, [...ids]);
+    itemTagsMap.value = map;
+    await loadTags();
   } catch (e) {
     ElMessage.error(String(e));
   }
@@ -1059,12 +1359,19 @@ interface CompRow {
   key: string;
   name: string;
   kind: "file" | "clipboard";
+  path?: string;
   srcBytes: number;
   outBytes: number;
+  width: number;
+  height: number;
+  format: string;
   percent: number;
   kept: boolean;
+  processing: boolean;
+  saving: boolean;
   saved: boolean;
   failed: boolean;
+  saveError: string;
   error: string;
   outPath: string;
   dataUrl: string;
@@ -1072,15 +1379,8 @@ interface CompRow {
 
 const compJobs = ref<CompJob[]>([]);
 const compRunning = ref(false);
-const compSingle = ref<{
-  name: string;
-  dataUrl: string;
-  size: number;
-  width: number;
-  height: number;
-  format: string;
-  kept: boolean;
-} | null>(null);
+const compSaving = ref(false);
+const compPreview = ref<{ visible: boolean; row: CompRow | null }>({ visible: false, row: null });
 const compRows = ref<CompRow[]>([]);
 const compOutDirs = ref<string[]>([]);
 const compWmFileInputRef = ref<HTMLInputElement | null>(null);
@@ -1088,7 +1388,7 @@ const compWmFileInputRef = ref<HTMLInputElement | null>(null);
 const compPreset = ref<keyof typeof PRESET_QUALITY | "custom">("balanced");
 const compQuality = ref(82);
 const compMaxDim = ref(0);
-const compFormat = ref("auto");
+const compFormat = ref("keep");
 const compTargetKb = ref(0);
 const compWmKind = ref<"none" | "text" | "image" | "blind">("none");
 const compWmText = ref("");
@@ -1135,20 +1435,22 @@ const compParams = computed<CompressImageParams>(() => {
 });
 
 function parentDirOf(p: string): string {
-  return p.slice(0, p.lastIndexOf("/")) || "/";
+  const normalized = p.replace(/\\/g, "/");
+  return normalized.slice(0, normalized.lastIndexOf("/")) || "/";
 }
 
-function pushFileJob(path: string) {
+function pushFileJob(path: string, size = 0) {
   if (compJobs.value.some((j) => j.path === path)) {
     return;
   }
+  compRows.value = [];
   const name = path.slice(path.lastIndexOf("/") + 1);
   compJobs.value.push({
     key: `f:${path}`,
     kind: "file",
     path,
     name,
-    size: 0,
+    size,
   });
 }
 
@@ -1181,7 +1483,7 @@ async function compAddDir() {
     for (const f of files) {
       const ext = f.name.slice(f.name.lastIndexOf(".") + 1).toLowerCase();
       if (COMP_EXTS.includes(ext)) {
-        pushFileJob(`${picked}/${f.name}`);
+        pushFileJob(`${picked}/${f.name}`, f.size);
         n += 1;
       }
     }
@@ -1212,12 +1514,13 @@ async function compPaste() {
     ctx.putImageData(new ImageData(new Uint8ClampedArray(img.rgba), img.width, img.height), 0, 0);
     const dataUrl = canvas.toDataURL("image/png");
     const key = `c:${Date.now()}`;
-    compJobs.value.push({
+    compRows.value = [];
+      compJobs.value.push({
       key,
       kind: "clipboard",
       dataUrl,
       name: t("images.compClipboardName"),
-      size: Math.round(dataUrl.length * 0.75),
+      size: 0,
     });
     compAutoRun();
   } catch (e) {
@@ -1227,13 +1530,19 @@ async function compPaste() {
 
 function compRemoveJob(key: string) {
   compJobs.value = compJobs.value.filter((j) => j.key !== key);
+  compRows.value = compRows.value.filter((row) => row.key !== key);
+  if (compPreview.value.row?.key === key) {
+    compPreview.value.visible = false;
+    compPreview.value.row = null;
+  }
 }
 
 function compClear() {
   compJobs.value = [];
-  compSingle.value = null;
   compRows.value = [];
   compOutDirs.value = [];
+  compPreview.value.visible = false;
+  compPreview.value.row = null;
 }
 
 function compAutoRun() {
@@ -1242,99 +1551,99 @@ function compAutoRun() {
   }
 }
 
+function compJobSource(job: CompJob): string {
+  return job.dataUrl || (job.path ? convertFileSrc(job.path) : "");
+}
+
+const compRowMap = computed(() => new Map(compRows.value.map((row) => [row.key, row])));
+
+function compRowFor(key: string): CompRow | undefined {
+  return compRowMap.value.get(key);
+}
+
 async function compRun() {
   if (!compJobs.value.length || compRunning.value) {
     return;
   }
+  clearTimeout(compTimer);
+  const jobs = [...compJobs.value];
+  const params = compParams.value;
   compRunning.value = true;
-  compSingle.value = null;
-  compRows.value = [];
-  compOutDirs.value = [];
+  compRows.value = jobs.map((job) => ({
+    key: job.key,
+    name: job.name,
+    kind: job.kind,
+    path: job.path,
+    srcBytes: job.size,
+    outBytes: 0,
+    width: 0,
+    height: 0,
+    format: "",
+    percent: 0,
+    kept: false,
+    processing: false,
+    saving: false,
+    saved: false,
+    failed: false,
+    saveError: "",
+    error: "",
+    outPath: "",
+    dataUrl: "",
+  }));
   try {
-    if (compJobs.value.length === 1) {
-      const j = compJobs.value[0];
-      const r =
-        j.kind === "clipboard"
-          ? await compressImageData(j.dataUrl!, compParams.value)
-          : await compressImageFile(j.path!, compParams.value, null, true);
-      compSingle.value = {
-        name: j.name,
-        dataUrl: r.dataUrl ?? "",
-        size: r.size,
-        width: r.width,
-        height: r.height,
-        format: r.format,
-        kept: r.kept,
-      };
-    } else {
-      for (const j of compJobs.value) {
-        compRows.value.push({
-          key: j.key,
-          name: j.name,
-          kind: j.kind,
-          srcBytes: j.size,
-          outBytes: 0,
-          percent: 0,
-          kept: false,
-          saved: false,
-          failed: false,
-          error: "",
-          outPath: "",
-          dataUrl: "",
-        });
-        // 取响应式代理再修改,原始对象赋值不会触发更新
-        const row = compRows.value[compRows.value.length - 1];
-        try {
-          if (j.kind === "file") {
-            const out = parentDirOf(j.path!);
-            if (!compOutDirs.value.includes(out)) {
-              compOutDirs.value.push(out);
-            }
-            const r = await compressImageFile(j.path!, compParams.value, out, false);
-            row.outBytes = r.kept ? j.size : r.size;
-            row.kept = r.kept;
-            row.saved = true;
-            row.outPath = r.outPath ?? "";
-          } else {
-            const r = await compressImageData(j.dataUrl!, compParams.value);
-            row.outBytes = r.kept ? j.size : r.size;
-            row.kept = r.kept;
-            row.saved = true;
-            row.dataUrl = r.dataUrl ?? "";
-          }
-          row.percent =
-            !row.kept && j.size > 0 && row.outBytes > 0
-              ? Math.round((1 - row.outBytes / j.size) * 100)
-              : 0;
-        } catch (e) {
-          row.failed = true;
-          row.error = String(e);
-        }
+    for (const row of compRows.value) {
+      const job = jobs.find((item) => item.key === row.key);
+      if (!job) {
+        continue;
+      }
+      row.processing = true;
+      try {
+        const result =
+          job.kind === "file"
+            ? await compressImageFile(job.path!, params, null, true)
+            : await compressImageData(job.dataUrl!, params);
+        row.srcBytes = result.originalSize;
+        const queued = compJobs.value.find((item) => item.key === job.key);
+        if (queued) queued.size = result.originalSize;
+        row.outBytes = result.size;
+        row.width = result.width;
+        row.height = result.height;
+        row.format = result.format;
+        row.kept = result.kept;
+        row.dataUrl = result.dataUrl ?? "";
+        row.percent =
+          !row.kept && row.srcBytes > 0 && row.outBytes > 0
+            ? Math.round((1 - row.outBytes / row.srcBytes) * 100)
+            : 0;
+      } catch (e) {
+        row.failed = true;
+        row.error = String(e);
+      } finally {
+        row.processing = false;
       }
     }
   } finally {
     compRunning.value = false;
+    if (compParamsChangedWhileRunning) {
+      compParamsChangedWhileRunning = false;
+      if (compJobs.value.length === 1) {
+        clearTimeout(compTimer);
+        compTimer = setTimeout(() => void compRun(), 300);
+      } else {
+        compRows.value = [];
+        compPreview.value.visible = false;
+        compPreview.value.row = null;
+      }
+    }
   }
 }
 
-async function compSaveSingle() {
-  if (!compSingle.value?.dataUrl) {
+async function compCopyRow(row: CompRow) {
+  if (!row.dataUrl) {
     return;
   }
   try {
-    await saveImage(compSingle.value.dataUrl);
-    ElMessage.success(t("toolbox.tools.imgcompress.savedDone"));
-  } catch (e) {
-    ElMessage.error(String(e));
-  }
-}
-
-async function compCopySingle() {
-  if (!compSingle.value?.dataUrl) {
-    return;
-  }
-  try {
-    const img = await decodeImage(compSingle.value.dataUrl);
+    const img = await decodeImage(row.dataUrl);
     const canvas = document.createElement("canvas");
     canvas.width = img.naturalWidth;
     canvas.height = img.naturalHeight;
@@ -1355,15 +1664,76 @@ async function compCopySingle() {
   }
 }
 
+function openCompPreview(row: CompRow) {
+  if (row.dataUrl) {
+    compPreview.value.row = row;
+    compPreview.value.visible = true;
+  }
+}
+
 async function compSaveRow(row: CompRow) {
-  if (!row.dataUrl) {
+  if (!row.dataUrl || row.saved || row.saving) {
+    return;
+  }
+  row.saving = true;
+  row.saveError = "";
+  try {
+    if (row.kind === "file" && row.path) {
+      row.outPath = await saveCompressedImage(row.path, row.dataUrl);
+      const dir = parentDirOf(row.path);
+      if (!compOutDirs.value.includes(dir)) compOutDirs.value.push(dir);
+    } else {
+      row.outPath = await saveImage(row.dataUrl);
+    }
+    row.saved = true;
+    ElMessage.success(t("images.compSavedOne"));
+  } catch (e) {
+    row.saveError = String(e);
+    ElMessage.error(String(e));
+  } finally {
+    row.saving = false;
+  }
+}
+
+async function compSaveReviewed() {
+  const pending = compRows.value.filter(
+    (row) => row.kind === "file" && row.dataUrl && !row.failed && !row.saved,
+  );
+  if (!pending.length || compSaving.value) {
     return;
   }
   try {
-    await saveImage(row.dataUrl);
-    ElMessage.success(t("toolbox.tools.imgcompress.savedDone"));
-  } catch (e) {
-    ElMessage.error(String(e));
+    await ElMessageBox.confirm(
+      t("images.compSaveConfirm", { n: pending.length }),
+      t("images.compSaveTitle"),
+      { type: "info" },
+    );
+  } catch {
+    return;
+  }
+  compSaving.value = true;
+  let saved = 0;
+  for (const row of pending) {
+    row.saving = true;
+    row.saveError = "";
+    try {
+      row.outPath = await saveCompressedImage(row.path!, row.dataUrl);
+      row.saved = true;
+      saved += 1;
+      const dir = parentDirOf(row.path!);
+      if (!compOutDirs.value.includes(dir)) compOutDirs.value.push(dir);
+    } catch (e) {
+      row.saveError = String(e);
+    } finally {
+      row.saving = false;
+    }
+  }
+  compSaving.value = false;
+  const failed = pending.length - saved;
+  if (failed) {
+    ElMessage.warning(t("images.compSavePartial", { ok: saved, failed }));
+  } else {
+    ElMessage.success(t("images.compSavedCount", { n: saved }));
   }
 }
 
@@ -1374,9 +1744,12 @@ const compSummary = computed(() => {
   }
   const srcBytes = ready.reduce((s, r) => s + r.srcBytes, 0);
   const outBytes = ready.reduce((s, r) => s + r.outBytes, 0);
-  const savedPct = srcBytes > 0 && outBytes < srcBytes ? Math.round((1 - outBytes / srcBytes) * 100) : 0;
-  return { n: ready.length, src: srcBytes, out: outBytes, savedPct };
+  return { n: ready.length, src: srcBytes, out: outBytes };
 });
+
+const compSaveCount = computed(
+  () => compRows.value.filter((row) => row.kind === "file" && row.dataUrl && !row.failed && !row.saved).length,
+);
 
 function compOpenOut() {
   if (compOutDirs.value.length) {
@@ -1402,10 +1775,27 @@ function onWmFileChangeComp(event: Event) {
 
 // 单任务时参数变化自动重跑(防抖)
 let compTimer: ReturnType<typeof setTimeout> | undefined;
+let compParamsChangedWhileRunning = false;
 watch(compParams, () => {
-  if (view.value === "compress" && compJobs.value.length === 1 && !compRunning.value) {
+  if (view.value !== "compress") {
+    return;
+  }
+  if (compRunning.value) {
+    compParamsChangedWhileRunning = true;
+    return;
+  }
+  if (compJobs.value.length === 1) {
+    // 参数一变就使旧预览失效，避免用户在防抖等待期间保存旧结果。
+    compRows.value = [];
+    compPreview.value.visible = false;
+    compPreview.value.row = null;
     clearTimeout(compTimer);
     compTimer = setTimeout(() => void compRun(), 300);
+  } else if (compJobs.value.length > 1 && compRows.value.length) {
+    // 多图预览必须与当前参数一致，避免把旧预览当成新参数的结果写出。
+    compRows.value = [];
+    compPreview.value.visible = false;
+    compPreview.value.row = null;
   }
 });
 
@@ -1509,7 +1899,7 @@ async function deleteSelectedPhotos() {
 </script>
 
 <template>
-  <div class="w-screen h-screen bg-[var(--el-bg-color)] text-dp-primary overflow-hidden select-none">
+  <div class="w-screen h-screen panel-bg text-dp-primary overflow-hidden select-none">
     <!-- 顶栏(拖拽区) -->
     <WindowHeader :title="t('images.title')" :icon="Picture" @close="closeWindow">
       <el-radio-group v-model="view" size="small">
@@ -1522,6 +1912,18 @@ async function deleteSelectedPhotos() {
         <el-radio-button value="grid">{{ t("images.layoutGrid") }}</el-radio-button>
         <el-radio-button value="masonry">{{ t("images.layoutMasonry") }}</el-radio-button>
       </el-radio-group>
+      <el-checkbox v-if="view === 'photos'" v-model="groupByDate" size="small">
+        {{ t("images.groupByDate") }}
+      </el-checkbox>
+      <span v-if="view === 'photos'" class="text-[11px] text-dp-tertiary">
+        {{ t("images.filterSmall") }}
+      </span>
+      <el-select v-if="view === 'photos'" v-model="minEdge" size="small" class="w-[96px]">
+        <el-option :label="t('images.minEdgeAll')" :value="0" />
+        <el-option :label="t('images.minEdgeOption', { n: 160 })" :value="160" />
+        <el-option :label="t('images.minEdgeOption', { n: 320 })" :value="320" />
+        <el-option :label="t('images.minEdgeOption', { n: 640 })" :value="640" />
+      </el-select>
       <template #actions>
         <el-input
           v-model="searchInput"
@@ -1587,11 +1989,19 @@ async function deleteSelectedPhotos() {
             </el-tooltip>
           </div>
           <div
+            class="flex items-center gap-1 px-1.5 py-1 rounded-md cursor-pointer text-[11px] leading-[1.6]"
+            :class="dirFilter === null && !favOnly && !tagFilter ? 'bg-[var(--el-color-primary-light-9,#ecf5ff)] text-dp-accent' : 'text-dp-muted hover:bg-dp-btn-bg'"
+            @click="showAllPhotos"
+          >
+            <el-icon class="shrink-0" :size="11"><Picture /></el-icon>
+            <span class="truncate flex-1 min-w-0">{{ t("images.allPhotos") }}</span>
+          </div>
+          <div
             v-for="d in dirs"
             :key="d.id"
             class="group flex items-center gap-1 px-1.5 py-1 rounded-md cursor-pointer text-[11px] leading-[1.6]"
             :class="dirFilter === d.id && !favOnly && !tagFilter ? 'bg-[var(--el-color-primary-light-9,#ecf5ff)] text-dp-accent' : 'text-dp-muted hover:bg-dp-btn-bg'"
-            @click="dirFilter = d.id; favOnly = false; tagFilter = null"
+            @click="selectDir(d.id)"
           >
             <el-icon
               v-if="scanning[d.id]"
@@ -1630,6 +2040,34 @@ async function deleteSelectedPhotos() {
           </button>
         </div>
 
+        <div class="p-2.5 border-t border-dp-divider">
+          <div class="flex items-center gap-1.5 mb-1">
+            <span class="text-[11px] font-medium text-dp-muted flex-1">{{ t("images.savedViews") }}</span>
+            <el-tooltip :content="t('images.saveView')">
+              <el-button size="small" :icon="Plus" circle text @click="saveCurrentView" />
+            </el-tooltip>
+          </div>
+          <div
+            v-for="sv in savedViews"
+            :key="sv.id"
+            class="group flex items-center gap-1 px-1.5 py-1 rounded-md cursor-pointer text-[11px] text-dp-muted hover:bg-dp-btn-bg"
+            @click="applySavedView(sv)"
+          >
+            <el-icon :size="11"><Star /></el-icon>
+            <span class="truncate flex-1 min-w-0">{{ sv.name }}</span>
+            <el-icon
+              class="hidden group-hover:block shrink-0 hover:text-[var(--el-color-danger,#f56c6c)]"
+              :size="11"
+              @click.stop="removeSavedView(sv)"
+            >
+              <Close />
+            </el-icon>
+          </div>
+          <div v-if="!savedViews.length" class="text-[11px] text-dp-tertiary px-1.5">
+            {{ t("images.noSavedViews") }}
+          </div>
+        </div>
+
         <div class="p-2.5 border-t border-dp-divider flex-1">
           <div class="flex items-center gap-1.5 mb-1">
             <span class="text-[11px] font-medium text-dp-muted flex-1">{{ t("images.tags") }}</span>
@@ -1649,24 +2087,44 @@ async function deleteSelectedPhotos() {
             <el-button size="small" :icon="Plus" circle text @click="addTag" />
           </div>
           <div
-            v-for="tg in tags"
-            :key="tg.id"
-            class="group flex items-center gap-1 px-1.5 py-1 rounded-md cursor-pointer text-[11px]"
-            :class="tagFilter === tg.id ? 'bg-[var(--el-color-primary-light-9,#ecf5ff)] text-dp-accent' : 'text-dp-muted hover:bg-dp-btn-bg'"
-            @click="tagFilter = tg.id; favOnly = false; dirFilter = null"
+            v-if="newTagParent"
+            class="flex items-center gap-1 mb-1.5 px-1.5 text-[10px] text-dp-accent"
+          >
+            <span class="truncate flex-1 min-w-0">
+              {{ t("images.newTagUnder", { name: newTagParentName }) }}
+            </span>
+            <el-icon class="shrink-0 cursor-pointer" :size="10" @click="newTagParent = 0">
+              <Close />
+            </el-icon>
+          </div>
+          <div
+            v-for="row in tagTree"
+            :key="row.tag.id"
+            class="group flex items-center gap-1 py-1 pr-1.5 rounded-md cursor-pointer text-[11px]"
+            :style="{ paddingLeft: `${6 + row.depth * 12}px` }"
+            :class="tagFilter === row.tag.id ? 'bg-[var(--el-color-primary-light-9,#ecf5ff)] text-dp-accent' : 'text-dp-muted hover:bg-dp-btn-bg'"
+            @click="selectTag(row.tag.id)"
           >
             <span
               class="w-2.5 h-2.5 rounded-full shrink-0 cursor-pointer border border-white/40 hover:scale-125 transition-transform"
-              :style="{ background: tg.color || '#409eff' }"
+              :style="{ background: row.tag.color || '#409eff' }"
               :title="t('images.tagDotTip')"
-              @click.stop="openTagEdit(tg)"
+              @click.stop="openTagEdit(row.tag)"
             />
-            <span class="truncate flex-1 min-w-0">{{ tg.name }}</span>
-            <span class="shrink-0 text-[10px] text-dp-tertiary">{{ tg.item_count }}</span>
+            <span class="truncate flex-1 min-w-0">{{ row.tag.name }}</span>
+            <span class="shrink-0 text-[10px] text-dp-tertiary">{{ row.tag.item_count }}</span>
+            <el-icon
+              class="hidden group-hover:block shrink-0 hover:text-dp-accent"
+              :size="11"
+              :title="t('images.childTag')"
+              @click.stop="toggleNewTagParent(row.tag)"
+            >
+              <Plus />
+            </el-icon>
             <el-icon
               class="hidden group-hover:block shrink-0 hover:text-[var(--el-color-danger,#f56c6c)]"
               :size="11"
-              @click.stop="removeTag(tg)"
+              @click.stop="removeTag(row.tag)"
             >
               <Close />
             </el-icon>
@@ -1683,7 +2141,10 @@ async function deleteSelectedPhotos() {
         <template v-if="view === 'photos'">
           <template v-if="photoItems.length">
             <section v-for="g in grouped" :key="g.key">
-              <div class="sticky top-0 z-10 px-4 py-1.5 bg-dp-panel-bg/90 backdrop-blur text-xs font-medium text-dp-muted border-b border-dp-divider/60">
+              <div
+                v-if="g.label"
+                class="sticky top-0 z-10 px-4 py-1.5 bg-dp-panel-bg/90 backdrop-blur text-xs font-medium text-dp-muted border-b border-dp-divider/60"
+              >
                 {{ g.label }}
                 <span class="text-dp-tertiary text-[11px] ml-1">{{ g.items.length }}</span>
               </div>
@@ -1692,20 +2153,26 @@ async function deleteSelectedPhotos() {
                   ? 'p-3 grid gap-1.5 grid-cols-[repeat(auto-fill,minmax(118px,1fr))]'
                   : 'p-3 columns-2 sm:columns-3 lg:columns-4 xl:columns-5 gap-1.5'"
               >
-                <button
+                <div
                   v-for="it in g.items"
                   :key="it.id"
-                  class="relative rounded-lg overflow-hidden bg-dp-btn-bg group border"
+                  role="button"
+                  tabindex="0"
+                  class="relative rounded-lg overflow-hidden bg-dp-btn-bg group border cursor-pointer"
                   :class="[
                     selectMode && selectedIds.has(it.id) ? 'border-dp-accent' : 'border-dp-card-border',
                     photoLayout === 'grid' ? 'aspect-square' : 'mb-1.5 w-full break-inside-avoid',
                   ]"
+                  draggable="true"
+                  @dragstart="onDragCard(it, $event)"
                   @mouseenter="onPhotoHover(it)"
                   @click="selectMode ? toggleSelect(it) : openViewer(it)"
+                  @keydown.enter.prevent="selectMode ? toggleSelect(it) : openViewer(it)"
                 >
                   <img
                     :src="imgSrc('thumb', it.id, imgV(it))"
                     loading="lazy"
+                    draggable="false"
                     class="w-full object-cover transition-transform group-hover:scale-[1.03]"
                     :class="[
                       photoLayout === 'grid' ? 'h-full' : '',
@@ -1718,18 +2185,92 @@ async function deleteSelectedPhotos() {
                   />
                   <span
                     v-if="selectMode && selectedIds.has(it.id)"
-                    class="absolute top-1 left-1 w-4 h-4 rounded-full bg-dp-accent text-white flex items-center justify-center"
+                    class="absolute top-1 left-1 z-[2] flex size-5 items-center justify-center rounded-full bg-dp-accent text-white"
                   >
                     <el-icon :size="10"><Check /></el-icon>
                   </span>
                   <span
-                    v-else
-                    class="absolute top-1 left-1 hidden group-hover:flex w-5 h-5 rounded-full bg-black/45 items-center justify-center text-white/90 cursor-pointer"
-                    :title="`${t('images.locate')} · ${parentDirOf(it.path)}`"
-                    @click.stop="imagesRevealPath(it.path)"
+                    v-else-if="selectMode"
+                    class="absolute top-1 left-1 z-[2] flex size-5 items-center justify-center rounded-full border border-white/80 bg-black/20 text-white/0 transition-colors duration-150 group-hover:text-white/90"
                   >
-                    <el-icon :size="11"><FolderOpened /></el-icon>
+                    <el-icon :size="10"><Check /></el-icon>
                   </span>
+                  <div
+                    v-else
+                    class="absolute inset-x-0 top-0 hidden items-center justify-end gap-1 p-1 group-hover:flex"
+                  >
+                    <span class="pointer-events-none absolute inset-x-0 top-0 h-8 bg-[linear-gradient(to_bottom,rgba(0,0,0,0.42),transparent)]"></span>
+                    <button
+                      type="button"
+                      class="relative z-[1] inline-flex size-6 items-center justify-center rounded-full bg-black/35 text-white/90 transition-colors duration-150 hover:bg-black/55"
+                      :title="it.is_fav ? t('images.unfavorite') : t('images.favorite')"
+                      @click.stop="toggleFavItem(it)"
+                    >
+                      <el-icon :size="12"><component :is="it.is_fav ? StarFilled : Star" /></el-icon>
+                    </button>
+                    <el-popover
+                      trigger="hover"
+                      placement="bottom-end"
+                      :width="220"
+                      :show-after="80"
+                      :hide-after="120"
+                      popper-class="!p-2"
+                      @before-enter="loadPickerTags(it)"
+                    >
+                      <template #reference>
+                        <button
+                          type="button"
+                          class="relative z-[1] inline-flex size-6 items-center justify-center rounded-full bg-black/35 text-white/90 transition-colors duration-150 hover:bg-black/55"
+                          :title="t('images.setTags')"
+                          @click.stop
+                        >
+                          <el-icon :size="12"><PriceTag /></el-icon>
+                        </button>
+                      </template>
+                      <div class="flex max-h-[220px] flex-col gap-0.5 overflow-y-auto">
+                        <div class="mb-1 px-1 text-[10px] text-dp-tertiary">{{ t("images.pickTagHint") }}</div>
+                        <button
+                          v-for="tg in tags"
+                          :key="tg.id"
+                          type="button"
+                          class="flex w-full items-center gap-1.5 rounded-[6px] px-1.5 py-1 text-left text-[11px] transition-colors hover:bg-dp-hover-bg"
+                          :class="pickerHasTag(it.id, tg.id) ? 'text-dp-primary' : 'text-dp-muted'"
+                          @click="togglePickerTag(it, tg)"
+                        >
+                          <span class="inline-block h-2 w-2 shrink-0 rounded-full" :style="{ background: tg.color || '#409eff' }" />
+                          <span class="min-w-0 flex-1 truncate">{{ tg.name }}</span>
+                          <el-icon v-if="pickerHasTag(it.id, tg.id)" :size="12" class="shrink-0 text-dp-accent"><Check /></el-icon>
+                        </button>
+                        <div v-if="!tags.length" class="px-1 py-2 text-center text-[11px] text-dp-tertiary">
+                          {{ t("images.noTags") }}
+                        </div>
+                      </div>
+                    </el-popover>
+                    <button
+                      type="button"
+                      class="relative z-[1] inline-flex size-6 items-center justify-center rounded-full bg-black/35 text-white/90 transition-colors duration-150 hover:bg-black/55"
+                      :title="t('images.copyPath')"
+                      @click.stop="copyImagePath(it)"
+                    >
+                      <el-icon :size="12"><CopyDocument /></el-icon>
+                    </button>
+                    <button
+                      type="button"
+                      class="relative z-[1] inline-flex size-6 items-center justify-center rounded-full bg-black/35 text-white/90 transition-colors duration-150 hover:bg-black/55"
+                      :title="`${t('images.locate')} · ${parentDirOf(it.path)}`"
+                      @click.stop="imagesRevealPath(it.path)"
+                    >
+                      <el-icon :size="12"><FolderOpened /></el-icon>
+                    </button>
+                    <button
+                      type="button"
+                      class="relative z-[1] inline-flex size-6 items-center justify-center rounded-full bg-black/35 text-white/90 transition-colors duration-150 hover:bg-red-500/80"
+                      :title="t('common.delete')"
+                      @click.stop="deletePhotoItem(it)"
+                    >
+                      <el-icon :size="12"><Delete /></el-icon>
+                    </button>
+                  </div>
                   <span
                     v-if="itemTagColors(it).length"
                     class="absolute bottom-1 left-1 flex gap-0.5"
@@ -1743,12 +2284,13 @@ async function deleteSelectedPhotos() {
                   </span>
                   <el-icon
                     v-if="it.is_fav"
-                    class="absolute top-1 right-1 text-[#f7ba2a] drop-shadow"
+                    class="absolute right-1 top-1 text-[#f7ba2a] drop-shadow"
+                    :class="selectMode ? '' : 'group-hover:hidden'"
                     :size="13"
                   >
                     <StarFilled />
                   </el-icon>
-                </button>
+                </div>
               </div>
             </section>
             <div v-if="loading" class="py-6 flex justify-center text-dp-tertiary">
@@ -1784,20 +2326,20 @@ async function deleteSelectedPhotos() {
 
         <!-- 高级压缩:顶部选项 + 全宽结果 -->
         <template v-else-if="view === 'compress'">
-          <div class="p-3 flex flex-col gap-2.5">
-            <div class="p-2.5 bg-dp-card-bg border border-dp-card-border rounded-[10px] flex flex-col gap-2.5">
+          <div class="flex h-full min-h-0 flex-col gap-2.5 p-3">
+            <div class="shrink-0 rounded-[10px] border border-dp-card-border bg-dp-card-bg p-2.5 flex flex-col gap-2.5">
               <!-- 导入 + 开始压缩 -->
               <div class="flex items-center gap-2">
-                <el-button size="small" type="primary" @click="compAddFiles">
+                <el-button size="small" type="primary" :disabled="compRunning || compSaving" @click="compAddFiles">
                   {{ t("images.compImportFiles") }}
                 </el-button>
-                <el-button size="small" @click="compAddDir">
+                <el-button size="small" :disabled="compRunning || compSaving" @click="compAddDir">
                   {{ t("images.compImportDir") }}
                 </el-button>
-                <el-button size="small" :icon="Picture" @click="compPaste">
+                <el-button size="small" :icon="Picture" :disabled="compRunning || compSaving" @click="compPaste">
                   {{ t("images.compPaste") }}
                 </el-button>
-                <el-button size="small" :disabled="!compJobs.length" @click="compClear">
+                <el-button size="small" :disabled="!compJobs.length || compRunning || compSaving" @click="compClear">
                   {{ t("images.compClear") }}
                 </el-button>
                 <span
@@ -1810,7 +2352,7 @@ async function deleteSelectedPhotos() {
                   size="small"
                   type="primary"
                   :loading="compRunning"
-                  :disabled="!compJobs.length"
+                  :disabled="!compJobs.length || compSaving"
                   class="ml-auto shrink-0"
                   @click="compRun"
                 >
@@ -1818,26 +2360,6 @@ async function deleteSelectedPhotos() {
                     ? t("toolbox.tools.imgcompress.batchRunning")
                     : t("images.compStart", { n: compJobs.length }) }}
                 </el-button>
-              </div>
-
-              <!-- 队列 -->
-              <div v-if="compJobs.length" class="flex flex-wrap gap-1.5 max-h-[52px] overflow-y-auto">
-                <span
-                  v-for="j in compJobs"
-                  :key="j.key"
-                  class="group inline-flex items-center gap-1 pl-1.5 pr-1 py-1 rounded-md bg-dp-btn-bg shrink-0"
-                  :title="j.path || j.name"
-                >
-                  <span class="truncate text-[11px] text-dp-muted max-w-[150px]">{{ j.name }}</span>
-                  <span class="shrink-0 text-[10px] text-dp-tertiary">{{ kb(j.size) }}</span>
-                  <el-icon
-                    class="shrink-0 text-dp-tertiary hover:text-[var(--el-color-danger,#f56c6c)] cursor-pointer"
-                    :size="11"
-                    @click="compRemoveJob(j.key)"
-                  >
-                    <Close />
-                  </el-icon>
-                </span>
               </div>
 
               <!-- 参数(横排) -->
@@ -1868,8 +2390,8 @@ async function deleteSelectedPhotos() {
                 <div class="flex items-center gap-2">
                   <span class="text-xs text-dp-muted shrink-0">{{ t("toolbox.tools.imgcompress.format") }}</span>
                   <el-select v-model="compFormat" size="small" class="w-[104px]">
-                    <el-option :label="t('toolbox.tools.imgcompress.fmtAuto')" value="auto" />
                     <el-option :label="t('toolbox.tools.imgcompress.fmtOriginal')" value="keep" />
+                    <el-option :label="t('toolbox.tools.imgcompress.fmtAuto')" value="auto" />
                     <el-option label="JPEG" value="image/jpeg" />
                     <el-option label="PNG" value="image/png" />
                     <el-option label="WebP" value="image/webp" />
@@ -2020,122 +2542,147 @@ async function deleteSelectedPhotos() {
               </div>
             </div>
 
-            <!-- 结果区 -->
-            <div class="flex-1 min-w-0 flex flex-col gap-2.5">
-              <template v-if="compSingle">
-                <div
-                  class="rounded-[10px] border border-dp-card-border bg-dp-card-bg bg-[repeating-conic-gradient(var(--dp-divider)_0%_25%,transparent_0%_50%)] bg-[length:16px_16px] bg-center bg-no-repeat p-4 flex items-center justify-center min-h-[240px]"
+            <!-- 队列与压缩结果合并：每张图在同一行内预览并操作。 -->
+            <div
+              v-if="compJobs.length"
+              class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[10px] border border-dp-card-border bg-dp-card-bg"
+            >
+              <div class="flex shrink-0 items-center gap-2 border-b border-dp-divider px-3 py-2 text-xs">
+                <span class="font-medium text-dp-muted">{{ t("images.compQueue", { n: compJobs.length }) }}</span>
+                <span v-if="!compRunning && compSummary" class="min-w-0 flex-1 truncate text-dp-tertiary">
+                  {{ t("images.compBatchSummary", {
+                    n: compSummary.n,
+                    s: kb(compSummary.src),
+                    d: kb(compSummary.out),
+                  }) }}
+                </span>
+                <span
+                  v-if="!compRunning && compSummary && compSummary.out > compSummary.src"
+                  class="shrink-0 text-[10px] text-[var(--el-color-warning,#e6a23c)]"
                 >
-                  <img
-                    :src="compSingle.dataUrl"
-                    class="max-w-full max-h-[420px] rounded-md shadow-[0_4px_16px_rgba(31,41,55,0.18)]"
-                    alt="compressed"
-                  />
-                </div>
-                <div class="px-3 py-2.5 bg-dp-card-bg border border-dp-card-border rounded-[10px]">
-                  <div class="flex items-center gap-2 mb-1">
-                    <span class="text-xs text-dp-primary font-medium truncate flex-1 min-w-0">{{ compSingle.name }}</span>
-                    <span
-                      v-if="!compSingle.kept"
-                      class="px-2 py-0.5 rounded-full bg-[var(--el-color-success-light-9,#f0f9eb)] text-[var(--el-color-success,#67c23a)] text-[11px] font-medium shrink-0"
-                    >
-                      {{ t("images.compDoneBadge") }}
-                    </span>
-                  </div>
-                  <div class="flex justify-between text-xs leading-[1.8]">
-                    <span class="text-dp-tertiary">{{ t("toolbox.tools.imgcompress.compressed") }}</span>
-                    <span class="text-dp-accent font-medium">
-                      {{ compSingle.width }}×{{ compSingle.height }} · {{ kb(compSingle.size) }} ·
-                      {{ compSingle.format }}
-                    </span>
-                  </div>
-                  <div
-                    v-if="compSingle.kept"
-                    class="mt-1 text-[11px] text-dp-tertiary"
+                  {{ t("toolbox.tools.imgcompress.outputLarger") }}
+                </span>
+                <el-button
+                  v-if="compSaveCount"
+                  size="small"
+                  text
+                  type="primary"
+                  :loading="compSaving"
+                  @click="compSaveReviewed"
+                >
+                  {{ t("images.compSaveReviewed", { n: compSaveCount }) }}
+                </el-button>
+                <el-button v-if="compOutDirs.length" size="small" text type="primary" @click="compOpenOut">
+                  {{ t("images.compOpenOut") }}
+                </el-button>
+              </div>
+              <div class="min-h-0 flex-1 overflow-y-auto divide-y divide-dp-divider">
+                <div
+                  v-for="job in compJobs"
+                  :key="job.key"
+                  class="flex min-w-0 items-center gap-2 px-3 py-2"
+                  :title="job.path || job.name"
+                >
+                  <button
+                    type="button"
+                    class="group relative flex h-[52px] w-[64px] shrink-0 items-center justify-center overflow-hidden rounded border border-dp-card-border bg-dp-panel-bg"
+                    :class="compRowFor(job.key)?.dataUrl ? 'cursor-pointer' : 'cursor-default'"
+                    :title="compRowFor(job.key)?.dataUrl ? t('images.compPreview') : job.name"
+                    :disabled="!compRowFor(job.key)?.dataUrl"
+                    @click="compRowFor(job.key)?.dataUrl && openCompPreview(compRowFor(job.key)!)"
                   >
-                    {{ t("toolbox.tools.imgcompress.keptOriginal") }}
+                    <img
+                      v-if="compRowFor(job.key)?.dataUrl || compJobSource(job)"
+                      :src="compRowFor(job.key)?.dataUrl || compJobSource(job)"
+                      loading="lazy"
+                      class="h-full w-full object-contain"
+                      alt=""
+                    />
+                    <el-icon v-else-if="compRowFor(job.key)?.processing" class="is-loading text-dp-tertiary" :size="18"><Loading /></el-icon>
+                    <el-icon v-else class="text-dp-tertiary" :size="18"><Picture /></el-icon>
+                    <span
+                      v-if="compRowFor(job.key)?.dataUrl"
+                      class="absolute inset-0 flex items-center justify-center bg-black/35 text-[10px] text-white opacity-0 transition-opacity group-hover:opacity-100"
+                    >
+                      {{ t("images.compPreview") }}
+                    </span>
+                  </button>
+                  <div class="min-w-0 flex-1">
+                    <div class="truncate text-xs font-medium text-dp-primary">{{ job.name }}</div>
+                    <div v-if="compRowFor(job.key)?.dataUrl" class="mt-1 flex flex-wrap items-center gap-x-1 text-[10px] text-dp-tertiary">
+                      <span>{{ kb(compRowFor(job.key)!.srcBytes) }}</span>
+                      <span>→</span>
+                      <span class="font-medium text-dp-accent">{{ kb(compRowFor(job.key)!.outBytes) }}</span>
+                      <span>· {{ compRowFor(job.key)!.width }}×{{ compRowFor(job.key)!.height }} · {{ compRowFor(job.key)!.format }}</span>
+                      <span v-if="compRowFor(job.key)!.kept">· {{ t("toolbox.tools.imgcompress.batchKept") }}</span>
+                      <span v-else-if="compRowFor(job.key)!.outBytes > compRowFor(job.key)!.srcBytes" class="text-[var(--el-color-warning,#e6a23c)]">
+                        · {{ t("toolbox.tools.imgcompress.outputLarger") }}
+                      </span>
+                      <span v-else-if="compRowFor(job.key)!.percent > 0" class="text-[var(--el-color-success,#67c23a)]">
+                        · -{{ compRowFor(job.key)!.percent }}%
+                      </span>
+                    </div>
+                    <div v-else-if="compRowFor(job.key)?.failed" class="mt-1 truncate text-[10px] text-[var(--el-color-danger,#f56c6c)]" :title="compRowFor(job.key)?.error">
+                      {{ t("toolbox.tools.imgcompress.batchFail") }} · {{ compRowFor(job.key)?.error }}
+                    </div>
+                    <div v-else-if="compRowFor(job.key)?.processing" class="mt-1 text-[10px] text-dp-accent">
+                      {{ t("toolbox.tools.imgcompress.batchRunning") }}
+                    </div>
+                    <div v-else-if="job.size > 0" class="mt-1 text-[10px] text-dp-tertiary">{{ kb(job.size) }}</div>
+                  </div>
+                  <div class="flex shrink-0 items-center gap-1">
+                    <el-button
+                      size="small"
+                      text
+                      type="primary"
+                      :disabled="!compRowFor(job.key)?.dataUrl"
+                      @click="compRowFor(job.key) && openCompPreview(compRowFor(job.key)!)"
+                    >
+                      {{ t("images.compPreview") }}
+                    </el-button>
+                    <el-button
+                      v-if="compRowFor(job.key)?.dataUrl && !compRowFor(job.key)?.saved"
+                      size="small"
+                      text
+                      type="primary"
+                      :loading="compRowFor(job.key)?.saving"
+                      @click="compRowFor(job.key) && compSaveRow(compRowFor(job.key)!)"
+                    >
+                      {{ t("images.compSaveOne") }}
+                    </el-button>
+                    <span v-else-if="compRowFor(job.key)?.saved" class="text-[10px] text-dp-tertiary" :title="compRowFor(job.key)?.outPath">
+                      {{ t("images.compSavedLabel") }}
+                    </span>
+                    <el-button
+                      v-if="compRowFor(job.key)?.dataUrl && job.kind === 'clipboard'"
+                      size="small"
+                      text
+                      :icon="CopyDocument"
+                      :title="t('toolbox.tools.imgcompress.copyImage')"
+                      @click="compCopyRow(compRowFor(job.key)!)"
+                    />
+                    <el-button
+                      v-if="job.path && compRowFor(job.key)?.saved"
+                      size="small"
+                      text
+                      type="primary"
+                      @click="imagesRevealPath(parentDirOf(compRowFor(job.key)!.outPath))"
+                    >
+                      {{ t("images.compOpenOut") }}
+                    </el-button>
+                    <el-button
+                      size="small"
+                      text
+                      :icon="Close"
+                      :disabled="compRunning || compSaving"
+                      :title="t('common.delete')"
+                      @click="compRemoveJob(job.key)"
+                    />
                   </div>
                 </div>
-                <div class="flex gap-2">
-                  <el-button size="small" class="flex-1" :icon="CopyDocument" @click="compCopySingle">
-                    {{ t("toolbox.tools.imgcompress.copyImage") }}
-                  </el-button>
-                  <el-button size="small" class="flex-1" type="primary" plain :icon="Download" @click="compSaveSingle">
-                    {{ t("toolbox.tools.imgcompress.saveImage") }}
-                  </el-button>
-                </div>
-              </template>
-
-              <template v-else-if="compRows.length">
-                <div
-                  v-if="compSummary"
-                  class="px-3 py-2 bg-dp-card-bg border border-dp-card-border rounded-[10px] flex items-center gap-2 text-xs"
-                >
-                  <span class="text-dp-muted flex-1 min-w-0 truncate">
-                    {{ t("images.compBatchSummary", {
-                      n: compSummary.n,
-                      s: kb(compSummary.src),
-                      d: kb(compSummary.out),
-                      p: compSummary.savedPct,
-                    }) }}
-                  </span>
-                  <el-button size="small" text type="primary" @click="compOpenOut">
-                    {{ t("images.compOpenOut") }}
-                  </el-button>
-                </div>
-                <div
-                  v-for="row in compRows"
-                  :key="row.key"
-                  class="px-3 py-2 bg-dp-card-bg border border-dp-card-border rounded-[10px] flex items-center gap-2 text-xs min-w-0"
-                >
-                  <el-icon v-if="row.saved && !row.kept" class="shrink-0 text-[var(--el-color-success,#67c23a)]" :size="13">
-                    <Check />
-                  </el-icon>
-                  <el-icon v-else-if="row.failed" class="shrink-0 text-[var(--el-color-danger,#f56c6c)]" :size="13">
-                    <Close />
-                  </el-icon>
-                  <span v-else class="w-[13px] shrink-0" />
-                  <span class="text-dp-primary truncate flex-1 min-w-0" :title="row.name">{{ row.name }}</span>
-                  <template v-if="row.failed">
-                    <span class="text-[var(--el-color-danger,#f56c6c)] truncate max-w-[40%]" :title="row.error">
-                      {{ t("toolbox.tools.imgcompress.batchFail") }}
-                    </span>
-                  </template>
-                  <template v-else-if="row.kept">
-                    <span class="text-dp-tertiary shrink-0">{{ kb(row.srcBytes) }}</span>
-                    <span class="text-dp-tertiary text-[10px] shrink-0">
-                      {{ t("toolbox.tools.imgcompress.batchKept") }}
-                    </span>
-                  </template>
-                  <template v-else>
-                    <span class="text-dp-tertiary shrink-0">{{ kb(row.srcBytes) }}</span>
-                    <span class="text-dp-tertiary shrink-0">→</span>
-                    <span class="text-dp-accent font-medium shrink-0">{{ kb(row.outBytes) }}</span>
-                    <span
-                      v-if="row.percent > 0"
-                      class="text-[var(--el-color-success,#67c23a)] shrink-0"
-                    >
-                      -{{ row.percent }}%
-                    </span>
-                  </template>
-                  <el-button
-                    v-if="row.kind === 'clipboard' && row.dataUrl"
-                    size="small"
-                    text
-                    type="primary"
-                    @click="compSaveRow(row)"
-                  >
-                    {{ t("toolbox.tools.imgcompress.saveImage") }}
-                  </el-button>
-                </div>
-              </template>
-
-              <el-empty
-                v-else-if="!compRunning"
-                :description="t('images.compEmpty')"
-                :image-size="72"
-              />
+              </div>
             </div>
+            <el-empty v-else :description="t('images.compEmpty')" :image-size="72" />
           </div>
         </template>
 
@@ -2344,7 +2891,7 @@ async function deleteSelectedPhotos() {
           <el-icon :size="20"><ArrowRight /></el-icon>
         </button>
         <img
-          :src="imgSrc('full', viewer.item.id, viewer.item.mtime)"
+          :src="imgSrc('preview', viewer.item.id, viewer.item.mtime)"
           class="max-w-full max-h-full object-contain transition-transform"
           :style="viewerStyle"
           draggable="false"
@@ -2369,6 +2916,7 @@ async function deleteSelectedPhotos() {
             <el-icon :size="15"><CopyDocument /></el-icon>
           </button>
           <button class="w-7 h-7 inline-flex items-center justify-center rounded-lg text-[14px] leading-none text-white/90 hover:bg-white/15" :title="t('images.compress')" @click="compressItem">⤓</button>
+          <button class="w-7 h-7 inline-flex items-center justify-center rounded-lg text-[14px] leading-none text-white/90 hover:bg-white/15" :title="t('images.spacePreview')" @click="previewPath(viewer.item.path)">␣</button>
           <button class="w-7 h-7 inline-flex items-center justify-center rounded-lg text-white/90 hover:bg-white/15" :title="t('images.locate')" @click="imagesRevealPath(viewer.item.path)">
             <el-icon :size="15"><FolderOpened /></el-icon>
           </button>
@@ -2411,6 +2959,19 @@ async function deleteSelectedPhotos() {
           <div v-if="viewer.item.camera" class="flex justify-between gap-2">
             <span class="text-dp-tertiary">{{ t("images.camera") }}</span>
             <span class="text-dp-muted truncate">{{ viewer.item.camera }}</span>
+          </div>
+          <div v-if="viewer.item.lens" class="flex justify-between gap-2">
+            <span class="text-dp-tertiary">{{ t("images.lens") }}</span>
+            <span class="text-dp-muted truncate">{{ viewer.item.lens }}</span>
+          </div>
+          <div
+            v-if="viewer.item.gps_lat != null && viewer.item.gps_lon != null"
+            class="flex justify-between gap-2"
+          >
+            <span class="text-dp-tertiary">{{ t("images.location") }}</span>
+            <span class="text-dp-muted tabular-nums">
+              {{ viewer.item.gps_lat.toFixed(5) }}, {{ viewer.item.gps_lon.toFixed(5) }}
+            </span>
           </div>
           <div class="flex justify-between gap-2">
             <span class="text-dp-tertiary shrink-0">{{ t("images.dirOf") }}</span>
@@ -2462,12 +3023,61 @@ async function deleteSelectedPhotos() {
       </aside>
     </div>
 
+    <!-- 批量压缩结果预览：确认后才写入 compressed/ -->
+    <el-dialog
+      v-model="compPreview.visible"
+      :title="compPreview.row?.name ?? t('images.compPreview')"
+      width="min(90vw, 960px)"
+    >
+      <template v-if="compPreview.row" >
+        <div class="min-h-[220px] max-h-[70vh] rounded-lg border border-dp-card-border bg-dp-panel-bg flex items-center justify-center p-3 overflow-auto">
+          <img :src="compPreview.row.dataUrl" class="max-w-full max-h-[66vh] object-contain" alt="" />
+        </div>
+        <div class="mt-2 text-xs text-dp-muted">
+          {{ kb(compPreview.row.srcBytes) }} → {{ kb(compPreview.row.outBytes) }} ·
+          {{ compPreview.row.width }}×{{ compPreview.row.height }} · {{ compPreview.row.format }}
+        </div>
+        <div
+          v-if="compPreview.row.outBytes > compPreview.row.srcBytes"
+          class="mt-1 text-xs text-[var(--el-color-warning,#e6a23c)]"
+        >
+          {{ t('toolbox.tools.imgcompress.outputLarger') }}
+        </div>
+      </template>
+      <template #footer>
+        <el-button size="small" @click="compPreview.visible = false">
+          {{ t('common.close') }}
+        </el-button>
+        <el-button
+          v-if="compPreview.row?.dataUrl && !compPreview.row.saved"
+          size="small"
+          type="primary"
+          :loading="compPreview.row.saving"
+          @click="compSaveRow(compPreview.row)"
+        >
+          {{ t('images.compSaveOne') }}
+        </el-button>
+      </template>
+    </el-dialog>
+
     <!-- 编辑标签:改名/换色 -->
     <el-dialog v-model="tagEdit.visible" :title="t('images.tagEditTitle')" width="320px">
       <div class="flex items-center gap-2">
         <span class="text-xs text-dp-muted shrink-0">{{ t("toolbox.tools.imgcompress.wmContent") }}</span>
         <el-input v-model="tagEdit.name" size="small" class="flex-1 min-w-0" @keyup.enter="saveTagEdit" />
         <el-color-picker v-model="tagEdit.color" size="small" />
+      </div>
+      <div class="flex items-center gap-2 mt-2">
+        <span class="text-xs text-dp-muted shrink-0">{{ t("images.parentTag") }}</span>
+        <el-select v-model="tagEdit.parentId" size="small" class="flex-1 min-w-0">
+          <el-option :label="t('images.tagParentRoot')" :value="0" />
+          <el-option
+            v-for="pt in tagEditParentOptions"
+            :key="pt.id"
+            :label="pt.name"
+            :value="pt.id"
+          />
+        </el-select>
       </div>
       <template #footer>
         <el-button size="small" @click="tagEdit.visible = false">

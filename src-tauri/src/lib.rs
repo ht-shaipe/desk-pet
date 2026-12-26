@@ -19,6 +19,7 @@ pub fn run() {
             None,
         ))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_drag::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .invoke_handler(tauri::generate_handler![
@@ -39,12 +40,25 @@ pub fn run() {
             tauri_cmds::chat_cmds::clear_chat_messages,
             tauri_cmds::clipboard_cmds::get_clipboard_history,
             tauri_cmds::clipboard_cmds::clear_clipboard_history,
+            tauri_cmds::clipboard_cmds::set_clipboard_pinned,
             tauri_cmds::clipboard_cmds::delete_clipboard_entry,
             tauri_cmds::clipboard_cmds::delete_clipboard_entries,
             tauri_cmds::clipboard_cmds::merge_clipboard_entries,
             tauri_cmds::clipboard_cmds::copy_to_clipboard,
             tauri_cmds::clipboard_cmds::copy_image_to_clipboard,
             tauri_cmds::clipboard_cmds::get_clip_image_dir,
+            tauri_cmds::shelf_cmds::shelf_list,
+            tauri_cmds::shelf_cmds::shelf_add,
+            tauri_cmds::shelf_cmds::shelf_remove,
+            tauri_cmds::shelf_cmds::shelf_clear,
+            tauri_cmds::shelf_cmds::shelf_open,
+            tauri_cmds::shelf_cmds::preview_path,
+            tauri_cmds::shelf_cmds::copy_file_to_clipboard,
+            tauri_cmds::backup_cmds::backup_export,
+            tauri_cmds::backup_cmds::backup_import,
+            tauri_cmds::screentime_cmds::screen_time_samples,
+            tauri_cmds::screentime_cmds::screen_time_clear,
+            tauri_cmds::fullscreen_cmds::set_fullscreen_hide,
             tauri_cmds::favorite_cmds::get_favorites,
             tauri_cmds::favorite_cmds::upsert_favorites,
             tauri_cmds::favorite_cmds::delete_favorites,
@@ -59,6 +73,7 @@ pub fn run() {
             tauri_cmds::schedule_cmds::schedule_mark_reminded,
             tauri_cmds::schedule_cmds::schedule_open,
             tauri_cmds::schedule_cmds::schedule_list_subtasks,
+            tauri_cmds::schedule_cmds::schedule_list_all_subtasks,
             tauri_cmds::schedule_cmds::schedule_add_subtask,
             tauri_cmds::schedule_cmds::schedule_update_subtask,
             tauri_cmds::schedule_cmds::schedule_delete_subtask,
@@ -77,6 +92,7 @@ pub fn run() {
             tauri_cmds::toolbox_cmds::list_image_files,
             tauri_cmds::toolbox_cmds::compress_image_data,
             tauri_cmds::toolbox_cmds::compress_image_file,
+            tauri_cmds::toolbox_cmds::save_compressed_image,
             tauri_cmds::toolbox_cmds::reveal_path,
             tauri_cmds::toolbox_cmds::http_request,
             tauri_cmds::toolbox_cmds::document_convert,
@@ -194,6 +210,9 @@ pub fn run() {
             tauri_cmds::images_cmds::images_rename_tag,
             tauri_cmds::images_cmds::images_delete_tag,
             tauri_cmds::images_cmds::images_set_item_tag,
+            tauri_cmds::images_cmds::images_list_saved_views,
+            tauri_cmds::images_cmds::images_add_saved_view,
+            tauri_cmds::images_cmds::images_delete_saved_view,
             tauri_cmds::images_cmds::images_dedup_start,
             tauri_cmds::images_cmds::images_dup_groups,
             tauri_cmds::images_cmds::images_phash_start,
@@ -252,9 +271,8 @@ pub fn run() {
         // 异步注册:协议回调在主线程触发,解码/读盘必须丢到阻塞线程池,否则卡死整个界面
         .register_asynchronous_uri_scheme_protocol("img", |ctx, request, responder| {
             let app = ctx.app_handle().clone();
-            let uri = request.uri().to_string();
             tauri::async_runtime::spawn_blocking(move || {
-                let response = tauri_cmds::images_cmds::handle_img_protocol(&app, &uri);
+                let response = tauri_cmds::images_cmds::handle_img_protocol(&app, &request);
                 responder.respond(response);
             });
         })
@@ -265,6 +283,14 @@ pub fn run() {
             let dir = paths::data_dir(handle)?;
             let store = deskpet_store::Store::open(&dir)?;
             handle.manage(state::AppState::new(store));
+
+            // 全屏自动隐藏：从设置初始化开关并启动检测线程
+            let settings = deskpet_store::settings::load(&dir);
+            if settings.hide_on_fullscreen == Some(true) {
+                tauri_cmds::fullscreen_cmds::HIDE_ON_FULLSCREEN
+                    .store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+            tauri_cmds::fullscreen_cmds::start_watcher(handle.clone());
 
             // 预热计量网络监听：让更新下载前的流量守卫查询时缓存已就绪
             deskpet_os::network::start_path_monitor();
@@ -343,6 +369,7 @@ pub fn run() {
             }
             tray::create_tray(handle, &locale, &app_name)?;
             tauri_cmds::clipboard_cmds::start_poll(handle.clone());
+            tauri_cmds::screentime_cmds::start_sampler(handle.clone());
             // 废纸篓轮询：检测新移入的 .app 并弹出卸载残留提示
             tauri_cmds::uninstall_cmds::start_trash_watcher(handle.clone());
             // MCP：静默连接启用的外部服务器（失败只记日志）

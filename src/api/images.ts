@@ -5,6 +5,7 @@ import type {
   ImageDupGroup,
   ImagePage,
   ImageQueryDto,
+  ImageSavedView,
   ImageTagInfo,
 } from "@/types";
 
@@ -28,13 +29,19 @@ export const imagesRevealPath = (path: string) => invoke<void>("reveal_path", { 
 export const imagesListTags = () => invoke<ImageTagInfo[]>("images_list_tags");
 export const imagesItemTagPairs = () =>
   invoke<{ itemId: number; tagId: number }[]>("images_item_tag_pairs");
-export const imagesAddTag = (name: string, color: string) =>
-  invoke<ImageTagInfo>("images_add_tag", { name, color });
-export const imagesRenameTag = (id: number, name: string, color: string) =>
-  invoke<void>("images_rename_tag", { id, name, color });
+export const imagesAddTag = (name: string, color: string, parentId = 0) =>
+  invoke<ImageTagInfo>("images_add_tag", { name, color, parentId });
+export const imagesRenameTag = (id: number, name: string, color: string, parentId = 0) =>
+  invoke<void>("images_rename_tag", { id, name, color, parentId });
 export const imagesDeleteTag = (id: number) => invoke<void>("images_delete_tag", { id });
 export const imagesSetItemTag = (itemId: number, tagId: number, on: boolean) =>
   invoke<void>("images_set_item_tag", { itemId, tagId, on });
+
+export const imagesListSavedViews = () => invoke<ImageSavedView[]>("images_list_saved_views");
+export const imagesAddSavedView = (name: string, query: string) =>
+  invoke<ImageSavedView>("images_add_saved_view", { name, query });
+export const imagesDeleteSavedView = (id: number) =>
+  invoke<void>("images_delete_saved_view", { id });
 
 export const imagesDedupStart = () => invoke<void>("images_dedup_start");
 export const imagesDupGroups = () => invoke<ImageDupGroup[]>("images_dup_groups");
@@ -44,8 +51,8 @@ export const imagesDeletePaths = (paths: string[], ids: number[]) =>
 const IS_WIN = navigator.userAgent.includes("Windows");
 
 /** img:// 自定义协议地址(Windows 经 http://img.localhost 代理,其余平台直接 scheme)。
- *  v 参数取文件 mtime,内容变化即破缓存。 */
-export function imgSrc(kind: "thumb" | "full", id: number, v: number | string): string {
+ *  thumb=网格缩略图, preview=查看器预览, full=原图；v 参数取文件 mtime/缓存版本。 */
+export function imgSrc(kind: "thumb" | "preview" | "full", id: number, v: number | string): string {
   const base = IS_WIN ? `http://img.localhost/${kind}/${id}` : `img://localhost/${kind}/${id}`;
   return `${base}?v=${v}`;
 }

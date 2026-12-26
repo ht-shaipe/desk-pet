@@ -2,7 +2,7 @@ import { acceptHMRUpdate, defineStore } from "pinia";
 import { ref, watch } from "vue";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { emit, emitTo, listen } from "@tauri-apps/api/event";
-import { getPlatform, setShowDock as invokeSetShowDock } from "@/api/system";
+import { getPlatform, setShowDock as invokeSetShowDock, setFullscreenHide } from "@/api/system";
 import { getSettings, saveSettings, setPetAvatar, resetPetAvatar } from "@/api/settings";
 import {
   monitorbarToggle,
@@ -220,6 +220,17 @@ export const useConfigStore = defineStore("config", () => {
     settings.value.always_on_top = value;
     await win.setAlwaysOnTop(value);
     schedulePersist();
+  }
+
+  /** 全屏时自动隐藏桌宠：更新后台检测线程开关并持久化设置。 */
+  async function setHideOnFullscreen(value: boolean) {
+    settings.value.hide_on_fullscreen = value;
+    schedulePersist();
+    try {
+      await setFullscreenHide(value);
+    } catch {
+      // 后台线程开关失败不阻断设置保存
+    }
   }
 
   /** 切换界面语言：更新 i18n、持久化并通知 Rust 重建托盘菜单。 */
@@ -611,7 +622,8 @@ export const useConfigStore = defineStore("config", () => {
       s.pet_x !== null && s.pet_y !== null,
       s.pet_x,
       s.pet_y,
-      settings.value.sprite_size
+      settings.value.sprite_size,
+      settings.value.pet_clock === true
     );
     await win.setAlwaysOnTop(settings.value.always_on_top);
     // 悬浮监控条状态广播（工具页/托盘/悬浮条自身关闭都走同一事件）
@@ -648,6 +660,7 @@ export const useConfigStore = defineStore("config", () => {
     init,
     onWindowMoved,
     setAlwaysOnTop,
+    setHideOnFullscreen,
     setLocale,
     setTheme,
     setSpriteSize,

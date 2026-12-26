@@ -282,6 +282,32 @@ pub async fn compress_image_file(
     .map_err(|e| format!("压缩任务失败: {e}"))?
 }
 
+/// 将已预览的压缩 dataURL 写到源文件旁的 compressed/ 目录，不重新压缩源图。
+#[tauri::command]
+pub async fn save_compressed_image(
+    source_path: String,
+    data_url: String,
+) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let (ext, bytes) =
+            deskpet_os::files::decode_data_url(&data_url).map_err(|e| e.to_string())?;
+        let source = Path::new(&source_path);
+        let name = source
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .ok_or_else(|| "无效的源文件名".to_string())?;
+        let dir = source
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        let path = deskpet_os::files::write_compressed(dir, &name, ext, &bytes)
+            .map_err(|e| e.to_string())?;
+        Ok(path.to_string_lossy().to_string())
+    })
+    .await
+    .map_err(|e| format!("保存压缩结果失败: {e}"))?
+}
+
 /// 在文件管理器中打开目录或定位文件。
 #[tauri::command]
 pub fn reveal_path(path: String) -> Result<(), String> {

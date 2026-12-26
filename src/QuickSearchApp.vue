@@ -2,7 +2,8 @@
 /**
  * 全局快捷搜索窗（Spotlight / uTools 式）：
  * 聚合启动项、系统应用、收藏、剪贴板历史、工具箱工具，拼音/首字母/子序列模糊匹配；
- * 另接入文档管理与图库的 SQLite 索引（防抖异步查询，图片行直接展示缩略图）。
+ * 另接入文档管理与图库的 SQLite 索引（防抖异步查询，图片行直接展示缩略图），
+ * 以及全部日程（标题 / 备注 / 标签模糊匹配，回车打开日程窗口并定位到该日）。
  * ↑↓ 选择、Enter 执行、Esc / 失焦隐藏。窗口由 Rust 侧 quicksearch_toggle 创建定位。
  */
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
@@ -20,10 +21,12 @@ import { copyImageToClipboard, copyToClipboard } from "@/api/clipboard";
 import { docsQuery } from "@/api/docs";
 import { embedSearch } from "@/api/embed";
 import { imagesOpenPath, imagesQuery, imgSrc } from "@/api/images";
+import { listAllScheduleSubtasks, listSchedules, scheduleOpen } from "@/api/schedule";
 import { TOOLBOX_TOOLS } from "@/components/toolbox/registry";
 import { setAppLocale } from "@/i18n";
 import { applyAccentColor, applyTheme, normalizeTheme } from "@/lib/theme";
 import { matchScore } from "@/lib/search";
+import { dayKeyOfTs, fmtClock } from "@/lib/schedule";
 import { parseInlineAnswer } from "@/lib/inlineAnswer";
 import type { InlineAnswer, InlineAnswerKind } from "@/lib/inlineAnswer";
 import type {
@@ -33,6 +36,8 @@ import type {
   Favorite,
   ImageItemInfo,
   LauncherItem,
+  ScheduleEntry,
+  ScheduleSubtask,
   SemanticHit,
 } from "@/types";
 
@@ -66,10 +71,12 @@ async function ensureApps() {
   }
 }
 
-/* ---------- 已索引文档 / 图库图片（SQLite 索引，防抖异步查询） ---------- */
+/* ---------- 已索引文档 / 图库图片 / 日程（防抖异步查询） ---------- */
 
 const docResults = ref<DocItemInfo[]>([]);
 const imageResults = ref<ImageItemInfo[]>([]);
+const scheduleResults = ref<ScheduleEntry[]>([]);
+const subtaskResults = ref<ScheduleSubtask[]>([]);
 const semanticResults = ref<SemanticHit[]>([]);
 let indexSearchToken = 0;
 let indexSearchTimer: number | undefined;
@@ -89,36 +96,34 @@ async function runSemanticSearch(token: number, q: string) {
   }
 }
 
-/** 输入变化后防抖查询文档管理与图库索引（后端 name LIKE 模糊），结果并入 rows。
- *  token 递增丢弃过期响应；查询失败静默（仅影响该来源）。 */
+/** 输入变化后防抖查询文档管理、图库索引（后端 name LIKE 模糊）与全部日程，
+ *  结果并入 rows。token 递增丢弃过期响应；单个来源失败只清空自身。 */
 function scheduleIndexSearch(q: string) {
   window.clearTimeout(indexSearchTimer);
   const token = ++indexSearchToken;
   if (!q) {
     docResults.value = [];
     imageResults.value = [];
+    scheduleResults.value = [];
+    subtaskResults.value = [];
     semanticResults.value = [];
     return;
   }
   indexSearchTimer = window.setTimeout(async () => {
     void runSemanticSearch(token, q);
-    try {
-      const [docPage, imagePage] = await Promise.all([
-        docsQuery({ search: q, limit: 6 }),
-        imagesQuery({ search: q, limit: 6 }),
-      ]);
-      if (token !== indexSearchToken) {
-        return;
-      }
-      docResults.value = docPage.items;
-      imageResults.value = imagePage.items;
-    } catch {
-      if (token !== indexSearchToken) {
-        return;
-      }
-      docResults.value = [];
-      imageResults.value = [];
+    const [docRes, imageRes, scheduleRes, subtaskRes] = await Promise.allSettled([
+      docsQuery({ search: q, limit: 6 }),
+      imagesQuery({ search: q, limit: 6 }),
+      listSchedules(),
+      listAllScheduleSubtasks(),
+    ]);
+    if (token !== indexSearchToken) {
+      return;
     }
+    docResults.value = docRes.status === "fulfilled" ? docRes.value.items : [];
+    imageResults.value = imageRes.status === "fulfilled" ? imageRes.value.items : [];
+    scheduleResults.value = scheduleRes.status === "fulfilled" ? scheduleRes.value : [];
+    subtaskResults.value = subtaskRes.status === "fulfilled" ? subtaskRes.value : [];
   }, 180);
 }
 
@@ -128,7 +133,16 @@ watch(query, () => {
 
 /* ---------- 结果行模型 ---------- */
 
-type ResultKind = "answer" | "launcher" | "app" | "tool" | "favorite" | "clipboard" | "doc" | "image";
+type ResultKind =
+  | "answer"
+  | "launcher"
+  | "app"
+  | "tool"
+  | "favorite"
+  | "clipboard"
+  | "doc"
+  | "image"
+  | "schedule";
 
 interface ResultRow {
   key: string;
@@ -151,6 +165,8 @@ interface ResultRow {
   clip?: ClipEntry;
   /** 文档/图片条目的磁盘路径（回车用系统默认应用打开） */
   filePath?: string;
+  /** 日程条目（回车打开日程窗口并定位到开始日期） */
+  schedule?: ScheduleEntry;
   /** 内联答案（回车复制 value） */
   answer?: InlineAnswer;
 }
@@ -195,11 +211,131 @@ const KIND_LABELS: Record<ResultKind, (row: ResultRow) => string> = {
   clipboard: (_row) => t("quicksearch.kindClipboard"),
   doc: (_row) => t("quicksearch.kindDoc"),
   image: (_row) => t("quicksearch.kindImage"),
+  schedule: (_row) => t("quicksearch.kindSchedule"),
 };
 
 /** 空查询默认列表：置顶/最近启动项 + 剪贴板最新 + 常用工具。 */
+/* ---------- 最近打开（空查询时展示，最多 10 条） ---------- */
+const RECENT_KEY = "quicksearch.recent";
+
+interface RecentItem {
+  kind: "file" | "url" | "app" | "tool" | "clip";
+  title: string;
+  subtitle: string;
+  value: string;
+  image?: boolean;
+}
+
+function loadRecent(): RecentItem[] {
+  try {
+    const raw = localStorage.getItem(RECENT_KEY);
+    const arr = raw ? (JSON.parse(raw) as unknown) : [];
+    if (!Array.isArray(arr)) {
+      return [];
+    }
+    return arr
+      .filter((x): x is RecentItem => {
+        const r = x as Partial<RecentItem>;
+        return (
+          !!r &&
+          typeof r.kind === "string" &&
+          typeof r.title === "string" &&
+          typeof r.value === "string"
+        );
+      })
+      .slice(0, 10);
+  } catch {
+    return [];
+  }
+}
+
+/** 记录一次打开（按 kind+value 去重，最近在前）。 */
+function remember(row: ResultRow) {
+  let r: RecentItem | null = null;
+  if ((row.kind === "doc" || row.kind === "image") && row.filePath) {
+    r = { kind: "file", title: row.title, subtitle: row.subtitle, value: row.filePath };
+  } else if (row.kind === "launcher" && row.launcherItem) {
+    const it = row.launcherItem;
+    if (it.item_type === "url") {
+      r = { kind: "url", title: row.title, subtitle: row.subtitle, value: it.value };
+    } else if (it.item_type === "app") {
+      r = { kind: "app", title: row.title, subtitle: row.subtitle, value: it.value };
+    }
+  } else if (row.kind === "app" && row.appValue) {
+    r = { kind: "app", title: row.title, subtitle: row.subtitle, value: row.appValue };
+  } else if (row.kind === "favorite" && row.favorite && /^https?:\/\//i.test(row.favorite.url)) {
+    r = { kind: "url", title: row.title, subtitle: row.subtitle, value: row.favorite.url };
+  } else if (row.kind === "tool" && row.toolId) {
+    r = { kind: "tool", title: row.title, subtitle: row.subtitle, value: row.toolId };
+  } else if (row.kind === "clipboard" && row.clip) {
+    r = {
+      kind: "clip",
+      title: row.title,
+      subtitle: row.subtitle,
+      value: row.clip.text,
+      image: row.clip.kind === "image",
+    };
+  }
+  if (!r) {
+    return;
+  }
+  const item = r;
+  const next = [
+    item,
+    ...loadRecent().filter((x) => !(x.kind === item.kind && x.value === item.value)),
+  ].slice(0, 10);
+  localStorage.setItem(RECENT_KEY, JSON.stringify(next));
+}
+
+function recentRow(r: RecentItem, i: number): ResultRow {
+  const base: ResultRow = {
+    key: `recent:${r.kind}:${r.value}`,
+    kind: "doc",
+    title: r.title,
+    subtitle: r.subtitle,
+    badge: r.title.slice(0, 1).toUpperCase() || "•",
+    color: "#409eff",
+    rank: 100_000 - i,
+  };
+  if (r.kind === "url") {
+    return {
+      ...base,
+      kind: "launcher",
+      launcherItem: {
+        id: "recent-url",
+        name: r.title,
+        icon: "",
+        item_type: "url",
+        value: r.value,
+        color: "",
+      },
+    };
+  }
+  if (r.kind === "app") {
+    return { ...base, kind: "app", appValue: r.value };
+  }
+  if (r.kind === "tool") {
+    return { ...base, kind: "tool", toolId: r.value };
+  }
+  if (r.kind === "clip") {
+    return {
+      ...base,
+      kind: "clipboard",
+      clip: {
+        id: `recent-${i}`,
+        text: r.value,
+        kind: r.image ? "image" : "text",
+        updated_at: 0,
+        copy_count: 1,
+        pinned: false,
+      },
+    };
+  }
+  return { ...base, kind: "doc", filePath: r.value };
+}
+
 function defaultRows(): ResultRow[] {
-  const rows: ResultRow[] = [];
+  const rows: ResultRow[] = loadRecent().map((r, i) => recentRow(r, i));
   for (const item of launcher.orderedItems.slice(0, 6)) {
     rows.push(launcherRow(item));
   }
@@ -279,6 +415,29 @@ function imageRow(item: ImageItemInfo): ResultRow {
     rank: 0,
     thumb: item.thumb ? imgSrc("thumb", item.id, item.mtime) : undefined,
     filePath: item.path,
+  };
+}
+
+/** 日程行（标题 / 备注 / 标签 / 子任务模糊匹配，回车打开日程窗口并定位到该日）。 */
+function scheduleRow(item: ScheduleEntry, matchedSubtasks: string[] = []): ResultRow {
+  const day = dayKeyOfTs(item.start_at);
+  const time = item.all_day
+    ? t("schedule.allDay")
+    : item.end_at != null
+      ? `${fmtClock(item.start_at)}–${fmtClock(item.end_at)}`
+      : fmtClock(item.start_at);
+  const extra = matchedSubtasks.length
+    ? t("quicksearch.subtaskHit", { name: matchedSubtasks.join(" / ") })
+    : [...(item.tags ?? []), item.note].filter((x) => !!x).join(" · ");
+  return {
+    key: `sch:${item.id}`,
+    kind: "schedule",
+    title: item.title,
+    subtitle: extra ? `${day} ${time} · ${extra}` : `${day} ${time}`,
+    badge: item.title.slice(0, 1).toUpperCase() || "S",
+    color: "#13c2c2",
+    rank: 0,
+    schedule: item,
   };
 }
 
@@ -391,6 +550,48 @@ const rows = computed<ResultRow[]>(() => {
       out.push(row);
     }
   }
+  // 日程（全部条目与子任务异步拉取后前端模糊匹配标题 / 备注 / 标签 / 子任务名称，最多并入 6 条）
+  const subtasksBySchedule = new Map<string, ScheduleSubtask[]>();
+  for (const st of subtaskResults.value) {
+    const list = subtasksBySchedule.get(st.schedule_id);
+    if (list) {
+      list.push(st);
+    } else {
+      subtasksBySchedule.set(st.schedule_id, [st]);
+    }
+  }
+  const scheduleMatches: {
+    item: ScheduleEntry;
+    score: number;
+    titleHit: boolean;
+    matchedSubtasks: string[];
+  }[] = [];
+  for (const item of scheduleResults.value) {
+    const titleScore = matchScore(item.title, q);
+    const metaScore = Math.max(
+      matchScore(item.note ?? "", q),
+      matchScore((item.tags ?? []).join(" "), q),
+    );
+    let subtaskScore = -1;
+    const matchedSubtasks: string[] = [];
+    for (const st of subtasksBySchedule.get(item.id) ?? []) {
+      const s = matchScore(st.name, q);
+      if (s >= 0) {
+        matchedSubtasks.push(st.name);
+        subtaskScore = Math.max(subtaskScore, s);
+      }
+    }
+    const score = Math.max(titleScore, metaScore, subtaskScore);
+    if (score >= 0) {
+      scheduleMatches.push({ item, score, titleHit: titleScore >= 0, matchedSubtasks });
+    }
+  }
+  scheduleMatches.sort((a, b) => b.score - a.score);
+  for (const m of scheduleMatches.slice(0, 6)) {
+    const row = scheduleRow(m.item, m.matchedSubtasks);
+    row.rank = m.score * 100 + (m.titleHit ? 12 : 8);
+    out.push(row);
+  }
   // 语义命中（向量检索异步并入；与 LIKE 行按条目去重，保留分高者，缩略图沿用）
   for (const hit of semanticResults.value) {
     const row = semanticRow(hit);
@@ -426,6 +627,7 @@ async function hide() {
 }
 
 async function execute(row: ResultRow) {
+  remember(row);
   try {
     if (row.kind === "answer" && row.answer) {
       await copyToClipboard(row.answer.value);
@@ -468,6 +670,8 @@ async function execute(row: ResultRow) {
       }
     } else if ((row.kind === "doc" || row.kind === "image") && row.filePath) {
       await imagesOpenPath(row.filePath);
+    } else if (row.kind === "schedule" && row.schedule) {
+      await scheduleOpen(dayKeyOfTs(row.schedule.start_at));
     }
   } finally {
     await hide();

@@ -79,6 +79,7 @@ tree-sitter-java = "0.23.5"
 tree-sitter-c = "0.24.2"
 tree-sitter-cpp = "0.23.4"
 tree-sitter-yaml = "0.7.2"
+tauri-plugin-drag = "2.2.0"
 
 [dev-dependencies]
 tempfile = { workspace = true }

@@ -43,6 +43,7 @@
     "autostart:allow-is-enabled",
     "updater:default",
     "process:allow-restart",
+    "drag:default",
     {
       "identifier": "http:default",
       "allow": [

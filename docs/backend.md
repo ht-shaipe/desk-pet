@@ -12,6 +12,7 @@ crates/
   deskpet-os/              # 应用启动、快捷操作、剪贴板、文件、图片、监控、菜单栏、窗口圆角、计量网络、QoS
   deskpet-disk/            # 磁盘扫描、大小计量、分类、删除护栏、treemap、insights、通用分析
   deskpet-embed/           # 语义搜索：分词、本地模型推理、下载与向量化管线
+  deskpet-integrations/    # 外部服务 API 适配器（当前飞书任务 v2），不依赖 Tauri / SQLite
   channel-client/          # gRPC 双向流客户端（proto 副本 + 已提交生成代码）
 src-tauri/
   src/lib.rs               # Builder、插件、命令注册、启动时序
@@ -31,10 +32,13 @@ src-tauri/
 | `deskpet-os` | `apps.rs`、`launch.rs`、`actions.rs`、`clipboard.rs`、`files.rs`、`icons.rs`、`imaging.rs`、`watermark.rs`、`hash.rs`、`monitor.rs`、`menubar.rs`、`window.rs`、`pointer.rs`、`device.rs`、`http.rs`、`template.rs`、`proc.rs`、`lsof.rs`、`portscan.rs`、`smc.rs`、`disk.rs`、`animation.rs`、`network.rs`、`power.rs`、`thread_qos.rs` | 系统集成与可独立测试的文件 / 图片 / 哈希 / 采样 / HTTP（共享 Cookie jar、SSE）逻辑 |
 | `deskpet-disk` | `scan.rs`、`size.rs`、`classify.rs`、`tree.rs`、`removal.rs`、`treemap.rs`、`insights.rs`、`space.rs`、`pool.rs`、`uninstall.rs`、`analysis.rs` | 扫描、硬链接去重、分类、风险与删除护栏、treemap 布局、应用卸载残留扫描 / 清理、通用目录分析（单遍遍历 / 结果上限 / 取消回调） |
 | `deskpet-embed` | `tokenizer.rs`、`model.rs`、`api.rs`、`download.rs`、`pipeline.rs` | 语义搜索：WordPiece 分词、candle CPU 推理（bge-small-zh-v1.5）、OpenAI 兼容 `/embeddings`、模型按需下载、向量缓存与对账 / 余弦检索 |
+| `deskpet-integrations` | `feishu/auth.rs`、`feishu/client.rs`、`feishu/models.rs` | 外部服务协议边界；当前为中国大陆飞书开放平台任务 v2 客户端，凭据仅在进程内使用，不含同步存储与 UI |
 | `channel-client` | `client.rs`、`channel.v1.rs`、`proto/channel.proto` | tonic 客户端：Hello、心跳、重连、任务确认 / 进度、用户资料上报 |
 
 `deskpet-*` 不依赖 Tauri，是补充单元测试的首选位置。协议契约以 `crates/channel-client/proto/channel.proto`
 为准；`src/channel.v1.rs` 是已提交的生成代码，构建不依赖 `protoc`。
+
+外部服务继续按**服务端归属拆分**：`deskpet-integrations` 只放飞书等第三方 API 客户端与协议模型；用户自有服务端的认证、请求/响应契约后续按独立 provider 模块扩展，不能把其业务 API 混入飞书 adapter。Tauri 命令层作为编排边界，负责从本地 `ScheduleEntry` 映射远端任务、处理冲突与调用 `deskpet-store` 保存远端 ID / 同步游标。当前只建立飞书网络客户端，还未添加 UI、OAuth 流程、设置持久化、同步映射表或后台自动同步；这些依赖产品授权方式和自有服务端 API 契约，不能预设。
 
 ### 1.2 release profile
 
@@ -744,10 +748,17 @@ Tauri 事件清单。定向事件用 `emit_to("<label>")`，其余为广播；�
 | MCP | `src-tauri/src/mcp.rs` | `rmcp` 0.8：stdio 子进程 / Streamable HTTP |
 | 自动更新 | `tauri.conf.json` + `src/composables/useUpdater.ts` | `tauri-plugin-updater`，minisign 签名校验 |
 | 发布上传 | `.github/workflows/hub-upload.yml` | `POST /api/core/release/upload`，multipart |
+| 飞书任务 v2 | `crates/deskpet-integrations/src/feishu/` | 中国大陆飞书开放平台 `https://open.feishu.cn/open-apis/task/v2`；支持 tenant token / 外部注入 user token、任务 CRUD 与「我负责的」分页列表（列表必须使用用户身份） |
 | 仓库数据刷新 | `useStashCloud.ts` | GitHub / Gitee 公开 API 更新 stars、forks、languages |
 | 本地 SSE | `src-tauri/src/tauri_cmds/cleanup_cmds.rs`、`disk_analysis_cmds.rs` | `127.0.0.1:<random>/cleanup/events/<job>` 与 `/analysis/events/<job>` |
 | whisper 模型下载 | `src-tauri/src/tauri_cmds/media_stt_cmds.rs` | `huggingface.co` 直链，`mirror=true` 改走 `hf-mirror.com` |
 | 微软 Edge TTS | `src-tauri/src/tauri_cmds/media_tts_edge_cmds.rs` | 仅用户点击试听 / 保存时连接 `speech.platform.bing.com` 的 WSS 语音合成端点（免费、无 API key） |
+
+飞书 adapter 的当前 API 面：`FeishuClient::{create_task,get_task,list_tasks,update_task,delete_task}`。自建应用凭据获取的 `tenant_access_token` 只缓存在客户端内存；`user_access_token` 由调用方注入。任务列表接口只支持以用户身份列取「我负责的」任务，因此应用身份会在本地直接拒绝该操作。任务时间使用毫秒时间戳字符串传输；更新请求显式生成 `update_fields`，双层 Option 区分不修改与清空。飞书应用仍需在开放平台启用对应任务权限并发布；该 crate 当前不负责 OAuth、凭据落盘或同步。
+
+**凭据安全：** App Secret 不应写入或随最终用户桌面安装包分发。个人任务访问应优先接用户 OAuth；确需以应用身份调用的操作，建议由自有服务端保管 App Secret 并代理请求。当前 `FeishuAuth::app` 仅是客户端构造能力，不代表桌面端可以安全保密 App Secret。
+
+自有后端尚无确定的 API 契约，未来应按其认证、路径、分页与错误格式独立实现 adapter；不要把 `hub.htui.cc` 现有接口默认为未来服务端协议，也不要在此 crate 内预先硬编码臆测的端点。
 
 安全约定：
 

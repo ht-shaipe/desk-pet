@@ -30,6 +30,10 @@ pub mod smc;
 pub mod template;
 // 线程 QoS 降档：后台重活（索引/扫描/缩略图）不与交互线程抢资源
 pub mod thread_qos;
+// 缩略图磁盘缓存治理：两级路径、容量预算与 LRU 淘汰
+pub mod thumbcache;
+// 前台应用探测（屏幕使用时间采样）
+pub mod screentime;
 pub mod watermark;
 #[cfg(target_os = "macos")]
 pub mod window;

@@ -4,8 +4,9 @@ use std::path::Path;
 use crate::Result;
 use crate::migrate::migrate_json;
 use crate::models::{
-    ChatEntry, ClipEntry, Favorite, HttpEnv, HttpHistory, HttpRespRecord, HttpSaved,
-    LauncherConfig, LauncherItem, Note, PasswordEntry, ScheduleEntry, ScheduleSubtask,
+    ChatEntry, ClipEntry, DueScheduleReminder, Favorite, HttpEnv, HttpHistory, HttpRespRecord,
+    HttpSaved, LauncherConfig, LauncherItem, Note, PasswordEntry, ScheduleEntry, ScheduleSubtask,
+    ShelfItem,
 };
 
 const DB_FILE: &str = "deskpet.db";
@@ -257,8 +258,21 @@ CREATE TABLE IF NOT EXISTS clipboard (
     kind TEXT NOT NULL DEFAULT 'text',
     copy_count INTEGER NOT NULL DEFAULT 1,
     sig TEXT NOT NULL DEFAULT '',
+    pinned INTEGER NOT NULL DEFAULT 0,
     updated_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS shelf_item (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    path TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL DEFAULT '',
+    added_at INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS screen_time_sample (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    app TEXT NOT NULL,
+    at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_screen_time_at ON screen_time_sample(at);
 CREATE TABLE IF NOT EXISTS launcher (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
@@ -310,6 +324,10 @@ CREATE TABLE IF NOT EXISTS image_item (
     height INTEGER NOT NULL DEFAULT 0,
     taken_at INTEGER NOT NULL DEFAULT 0,
     camera TEXT NOT NULL DEFAULT '',
+    lens TEXT NOT NULL DEFAULT '',
+    gps_lat REAL,
+    gps_lon REAL,
+    orientation INTEGER NOT NULL DEFAULT 0,
     is_fav INTEGER NOT NULL DEFAULT 0,
     doc INTEGER NOT NULL DEFAULT 0,
     thumb TEXT NOT NULL DEFAULT '',
@@ -322,12 +340,20 @@ CREATE INDEX IF NOT EXISTS idx_image_item_hash ON image_item(hash);
 CREATE TABLE IF NOT EXISTS image_tag (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL UNIQUE,
-    color TEXT NOT NULL DEFAULT ''
+    color TEXT NOT NULL DEFAULT '',
+    parent_id INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS image_item_tag (
     item_id INTEGER NOT NULL,
     tag_id INTEGER NOT NULL,
     PRIMARY KEY (item_id, tag_id)
+);
+CREATE TABLE IF NOT EXISTS image_saved_view (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    query TEXT NOT NULL DEFAULT '{}',
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS doc_dir (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -434,6 +460,7 @@ CREATE TABLE IF NOT EXISTS schedule_entry (
     all_day INTEGER NOT NULL DEFAULT 0,
     remind_before_min INTEGER,
     reminded_at INTEGER,
+    end_reminded_at INTEGER,
     status TEXT NOT NULL DEFAULT 'todo',
     created_at INTEGER NOT NULL DEFAULT 0,
     updated_at INTEGER NOT NULL DEFAULT 0
@@ -478,6 +505,11 @@ impl Store {
             "ALTER TABLE clipboard ADD COLUMN sig TEXT NOT NULL DEFAULT ''",
             [],
         );
+        // 旧表无 pinned 列时补加（同上，幂等；剪贴板置顶）
+        let _ = conn.execute(
+            "ALTER TABLE clipboard ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0",
+            [],
+        );
         // 旧 chat_message 表无工具调用列时补加（同上，幂等；AI 工具调用持久化）
         let _ = conn.execute("ALTER TABLE chat_message ADD COLUMN tool_calls TEXT", []);
         let _ = conn.execute("ALTER TABLE chat_message ADD COLUMN tool_call_id TEXT", []);
@@ -517,9 +549,30 @@ impl Store {
             "ALTER TABLE schedule_entry ADD COLUMN tags TEXT NOT NULL DEFAULT '[]'",
             [],
         );
+        // 旧日程表无结束提醒状态时补加；存量日程尚未发送结束提醒
+        let _ = conn.execute(
+            "ALTER TABLE schedule_entry ADD COLUMN end_reminded_at INTEGER",
+            [],
+        );
         // 旧 image_item 表无 phash 列时补加（存量行 phash 归空串）
         let _ = conn.execute(
             "ALTER TABLE image_item ADD COLUMN phash TEXT NOT NULL DEFAULT ''",
+            [],
+        );
+        // 旧 image_item 表无镜头/GPS/方向列时补加（库存量归空/NULL/0）
+        let _ = conn.execute(
+            "ALTER TABLE image_item ADD COLUMN lens TEXT NOT NULL DEFAULT ''",
+            [],
+        );
+        let _ = conn.execute("ALTER TABLE image_item ADD COLUMN gps_lat REAL", []);
+        let _ = conn.execute("ALTER TABLE image_item ADD COLUMN gps_lon REAL", []);
+        let _ = conn.execute(
+            "ALTER TABLE image_item ADD COLUMN orientation INTEGER NOT NULL DEFAULT 0",
+            [],
+        );
+        // 旧 image_tag 表无 parent_id 列时补加（存量标签归根，parent_id = 0）
+        let _ = conn.execute(
+            "ALTER TABLE image_tag ADD COLUMN parent_id INTEGER NOT NULL DEFAULT 0",
             [],
         );
         migrate_json(&conn, dir)?;
@@ -582,11 +635,12 @@ impl Store {
         Ok(migrated)
     }
 
-    /// 剪贴板历史（按更新时间倒序）。
+    /// 剪贴板历史（置顶在前，其余按更新时间倒序）。
     pub fn get_clipboard(&self) -> Result<Vec<ClipEntry>> {
-        let mut stmt = self
-            .conn
-            .prepare("SELECT id, text, kind, copy_count, sig, updated_at FROM clipboard ORDER BY updated_at DESC")?;
+        let mut stmt = self.conn.prepare(
+            "SELECT id, text, kind, copy_count, sig, pinned, updated_at FROM clipboard
+             ORDER BY pinned DESC, updated_at DESC",
+        )?;
         let rows = stmt.query_map([], |row| {
             Ok(ClipEntry {
                 id: row.get(0)?,
@@ -594,7 +648,8 @@ impl Store {
                 kind: row.get(2)?,
                 copy_count: row.get::<_, i64>(3)? as u32,
                 sig: row.get(4)?,
-                updated_at: row.get::<_, i64>(5)? as u64,
+                pinned: row.get::<_, i64>(5)? != 0,
+                updated_at: row.get::<_, i64>(6)? as u64,
             })
         })?;
         Ok(rows.filter_map(|r| r.ok()).collect())
@@ -606,7 +661,8 @@ impl Store {
         tx.execute("DELETE FROM clipboard", [])?;
         {
             let mut stmt = tx.prepare(
-                "INSERT OR REPLACE INTO clipboard (id, text, kind, copy_count, sig, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                "INSERT OR REPLACE INTO clipboard (id, text, kind, copy_count, sig, pinned, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             )?;
             for e in entries {
                 stmt.execute(rusqlite::params![
@@ -615,11 +671,88 @@ impl Store {
                     e.kind,
                     e.copy_count,
                     e.sig,
+                    e.pinned as i64,
                     e.updated_at as i64
                 ])?;
             }
         }
         tx.commit()?;
+        Ok(())
+    }
+
+    /* ---------------- 文件暂存架 ---------------- */
+
+    /// 暂存架条目（新 → 旧）。
+    pub fn list_shelf(&self) -> Result<Vec<ShelfItem>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, path, name, added_at FROM shelf_item ORDER BY added_at DESC, id DESC",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok(ShelfItem {
+                id: row.get(0)?,
+                path: row.get(1)?,
+                name: row.get(2)?,
+                added_at: row.get::<_, i64>(3)?.max(0) as u64,
+            })
+        })?;
+        Ok(rows.filter_map(|r| r.ok()).collect())
+    }
+
+    /// 加入暂存架（同路径幂等，不移动原文件）。
+    pub fn add_shelf_item(&self, path: &str, name: &str) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR IGNORE INTO shelf_item (path, name, added_at) VALUES (?1, ?2, ?3)",
+            rusqlite::params![path, name, now_ms() as i64],
+        )?;
+        Ok(())
+    }
+
+    pub fn remove_shelf_item(&self, id: i64) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM shelf_item WHERE id = ?1",
+            rusqlite::params![id],
+        )?;
+        Ok(())
+    }
+
+    pub fn clear_shelf(&self) -> Result<()> {
+        self.conn.execute("DELETE FROM shelf_item", [])?;
+        Ok(())
+    }
+
+    /* ---------------- 屏幕使用时间（前台应用采样） ---------------- */
+
+    /// 记录一次前台应用采样（at 为 Unix 秒，每条代表一个采样间隔）。
+    pub fn add_screen_time_sample(&self, app: &str, at_secs: i64) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO screen_time_sample (app, at) VALUES (?1, ?2)",
+            rusqlite::params![app, at_secs],
+        )?;
+        Ok(())
+    }
+
+    /// 指定时间之后的采样（app, at 秒），按时间升序。
+    pub fn list_screen_time_samples(&self, since_secs: i64) -> Result<Vec<(String, i64)>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT app, at FROM screen_time_sample WHERE at >= ?1 ORDER BY at")?;
+        let rows = stmt.query_map([since_secs], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
+        })?;
+        Ok(rows.filter_map(|r| r.ok()).collect())
+    }
+
+    /// 清理早于 before_secs 的采样。
+    pub fn prune_screen_time(&self, before_secs: i64) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM screen_time_sample WHERE at < ?1",
+            [before_secs],
+        )?;
+        Ok(())
+    }
+
+    pub fn clear_screen_time(&self) -> Result<()> {
+        self.conn.execute("DELETE FROM screen_time_sample", [])?;
         Ok(())
     }
 
@@ -1113,8 +1246,7 @@ impl Store {
 
     /* ---------- 密码保险箱（store 层只读写密文，不感知密钥） ---------- */
 
-    /// 全部密码条目（收藏在前，其余按更新时间新 → 旧）。
-
+    // 全部密码条目（收藏在前，其余按更新时间新 → 旧）。
     // ── 日程 ─────────────────────────────────────────────────────
 
     /// 列出日程（可按时间范围过滤；范围按 start_at 命中 [range_start, range_end)）。
@@ -1125,22 +1257,30 @@ impl Store {
     ) -> Result<Vec<ScheduleEntry>> {
         let (sql, params): (&str, Vec<rusqlite::types::Value>) = match (range_start, range_end) {
             (Some(s), Some(e)) => (
-                "SELECT id, title, note, tags, start_at, end_at, all_day, remind_before_min, reminded_at, status, created_at, updated_at
+                "SELECT id, title, note, tags, start_at, end_at, all_day, remind_before_min, reminded_at, end_reminded_at, status, created_at, updated_at,
+                       (SELECT COUNT(*) FROM schedule_subtask WHERE schedule_id = schedule_entry.id),
+                       (SELECT COALESCE(SUM(done), 0) FROM schedule_subtask WHERE schedule_id = schedule_entry.id)
                  FROM schedule_entry WHERE start_at >= ?1 AND start_at < ?2 ORDER BY start_at ASC, created_at ASC",
                 vec![s.into(), e.into()],
             ),
             (Some(s), None) => (
-                "SELECT id, title, note, tags, start_at, end_at, all_day, remind_before_min, reminded_at, status, created_at, updated_at
+                "SELECT id, title, note, tags, start_at, end_at, all_day, remind_before_min, reminded_at, end_reminded_at, status, created_at, updated_at,
+                       (SELECT COUNT(*) FROM schedule_subtask WHERE schedule_id = schedule_entry.id),
+                       (SELECT COALESCE(SUM(done), 0) FROM schedule_subtask WHERE schedule_id = schedule_entry.id)
                  FROM schedule_entry WHERE start_at >= ?1 ORDER BY start_at ASC, created_at ASC",
                 vec![s.into()],
             ),
             (None, Some(e)) => (
-                "SELECT id, title, note, tags, start_at, end_at, all_day, remind_before_min, reminded_at, status, created_at, updated_at
+                "SELECT id, title, note, tags, start_at, end_at, all_day, remind_before_min, reminded_at, end_reminded_at, status, created_at, updated_at,
+                       (SELECT COUNT(*) FROM schedule_subtask WHERE schedule_id = schedule_entry.id),
+                       (SELECT COALESCE(SUM(done), 0) FROM schedule_subtask WHERE schedule_id = schedule_entry.id)
                  FROM schedule_entry WHERE start_at < ?1 ORDER BY start_at ASC, created_at ASC",
                 vec![e.into()],
             ),
             (None, None) => (
-                "SELECT id, title, note, tags, start_at, end_at, all_day, remind_before_min, reminded_at, status, created_at, updated_at
+                "SELECT id, title, note, tags, start_at, end_at, all_day, remind_before_min, reminded_at, end_reminded_at, status, created_at, updated_at,
+                       (SELECT COUNT(*) FROM schedule_subtask WHERE schedule_id = schedule_entry.id),
+                       (SELECT COALESCE(SUM(done), 0) FROM schedule_subtask WHERE schedule_id = schedule_entry.id)
                  FROM schedule_entry ORDER BY start_at ASC, created_at ASC",
                 vec![],
             ),
@@ -1157,9 +1297,12 @@ impl Store {
                 all_day: row.get::<_, i64>(6)? != 0,
                 remind_before_min: row.get(7)?,
                 reminded_at: row.get(8)?,
-                status: row.get(9)?,
-                created_at: row.get(10)?,
-                updated_at: row.get(11)?,
+                end_reminded_at: row.get(9)?,
+                status: row.get(10)?,
+                created_at: row.get(11)?,
+                updated_at: row.get(12)?,
+                subtask_count: row.get(13)?,
+                subtask_done_count: row.get(14)?,
             })
         })?;
         Ok(rows.filter_map(|r| r.ok()).collect())
@@ -1169,8 +1312,8 @@ impl Store {
     pub fn upsert_schedule_entry(&self, item: &ScheduleEntry) -> Result<()> {
         self.conn.execute(
             "INSERT INTO schedule_entry
-             (id, title, note, tags, start_at, end_at, all_day, remind_before_min, reminded_at, status, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+             (id, title, note, tags, start_at, end_at, all_day, remind_before_min, reminded_at, end_reminded_at, status, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
              ON CONFLICT(id) DO UPDATE SET
                title=excluded.title,
                note=excluded.note,
@@ -1180,6 +1323,7 @@ impl Store {
                all_day=excluded.all_day,
                remind_before_min=excluded.remind_before_min,
                reminded_at=excluded.reminded_at,
+               end_reminded_at=excluded.end_reminded_at,
                status=excluded.status,
                updated_at=excluded.updated_at",
             rusqlite::params![
@@ -1192,6 +1336,7 @@ impl Store {
                 if item.all_day { 1i64 } else { 0i64 },
                 item.remind_before_min,
                 item.reminded_at,
+                item.end_reminded_at,
                 item.status,
                 item.created_at,
                 item.updated_at,
@@ -1218,42 +1363,77 @@ impl Store {
         Ok(())
     }
 
-    /// 查询到期且未提醒的待办日程（remind_at <= now_ms）。
-    pub fn list_due_schedule_reminders(&self, now_ms: i64) -> Result<Vec<ScheduleEntry>> {
+    /// 查询到期且未提醒的待办日程；开始与结束提醒使用同一个提前时间，状态彼此独立。
+    pub fn list_due_schedule_reminders(&self, now_ms: i64) -> Result<Vec<DueScheduleReminder>> {
         let mut stmt = self.conn.prepare(
-            "SELECT id, title, note, tags, start_at, end_at, all_day, remind_before_min, reminded_at, status, created_at, updated_at
+            "SELECT id, title, note, tags, start_at, end_at, all_day, remind_before_min, reminded_at, end_reminded_at, status, created_at, updated_at,
+                       (SELECT COUNT(*) FROM schedule_subtask WHERE schedule_id = schedule_entry.id),
+                       (SELECT COALESCE(SUM(done), 0) FROM schedule_subtask WHERE schedule_id = schedule_entry.id),
+                       (remind_before_min IS NOT NULL AND reminded_at IS NULL AND (start_at - remind_before_min * 60000) <= ?1),
+                       (all_day = 0 AND end_at IS NOT NULL AND remind_before_min IS NOT NULL AND end_reminded_at IS NULL AND end_at > ?1 AND (end_at - remind_before_min * 60000) <= ?1)
              FROM schedule_entry
              WHERE status = 'todo'
-               AND remind_before_min IS NOT NULL
-               AND reminded_at IS NULL
-               AND (start_at - remind_before_min * 60000) <= ?1
+               AND ((remind_before_min IS NOT NULL AND reminded_at IS NULL AND (start_at - remind_before_min * 60000) <= ?1)
+                    OR (all_day = 0 AND end_at IS NOT NULL AND remind_before_min IS NOT NULL AND end_reminded_at IS NULL AND end_at > ?1 AND (end_at - remind_before_min * 60000) <= ?1))
              ORDER BY start_at ASC",
         )?;
         let rows = stmt.query_map([now_ms], |row| {
-            Ok(ScheduleEntry {
-                id: row.get(0)?,
-                title: row.get(1)?,
-                note: row.get(2)?,
-                tags: serde_json::from_str(&row.get::<_, String>(3)?).unwrap_or_default(),
-                start_at: row.get(4)?,
-                end_at: row.get(5)?,
-                all_day: row.get::<_, i64>(6)? != 0,
-                remind_before_min: row.get(7)?,
-                reminded_at: row.get(8)?,
-                status: row.get(9)?,
-                created_at: row.get(10)?,
-                updated_at: row.get(11)?,
-            })
+            Ok((
+                ScheduleEntry {
+                    id: row.get(0)?,
+                    title: row.get(1)?,
+                    note: row.get(2)?,
+                    tags: serde_json::from_str(&row.get::<_, String>(3)?).unwrap_or_default(),
+                    start_at: row.get(4)?,
+                    end_at: row.get(5)?,
+                    all_day: row.get::<_, i64>(6)? != 0,
+                    remind_before_min: row.get(7)?,
+                    reminded_at: row.get(8)?,
+                    end_reminded_at: row.get(9)?,
+                    status: row.get(10)?,
+                    created_at: row.get(11)?,
+                    updated_at: row.get(12)?,
+                    subtask_count: row.get(13)?,
+                    subtask_done_count: row.get(14)?,
+                },
+                row.get::<_, bool>(15)?,
+                row.get::<_, bool>(16)?,
+            ))
         })?;
-        Ok(rows.filter_map(|r| r.ok()).collect())
+        let mut due = Vec::new();
+        for row in rows {
+            let (schedule, start_due, end_due) = row?;
+            if start_due {
+                due.push(DueScheduleReminder {
+                    schedule: schedule.clone(),
+                    reminder_kind: "start".into(),
+                });
+            }
+            if end_due {
+                due.push(DueScheduleReminder {
+                    schedule,
+                    reminder_kind: "end".into(),
+                });
+            }
+        }
+        Ok(due)
     }
 
-    /// 标记日程已提醒。
-    pub fn mark_schedule_reminded(&self, id: &str, reminded_at: i64) -> Result<()> {
-        self.conn.execute(
-            "UPDATE schedule_entry SET reminded_at = ?1, updated_at = ?1 WHERE id = ?2",
-            rusqlite::params![reminded_at, id],
-        )?;
+    /// 按提醒类型独立标记，避免开始提醒抑制结束前提醒。
+    pub fn mark_schedule_reminded(
+        &self,
+        id: &str,
+        reminder_kind: &str,
+        reminded_at: i64,
+    ) -> Result<()> {
+        let column = match reminder_kind {
+            "start" => "reminded_at",
+            "end" => "end_reminded_at",
+            _ => return Err(crate::StoreError::Other("invalid reminder kind".into())),
+        };
+        let sql = format!("UPDATE schedule_entry SET {column} = ?1, updated_at = ?1 WHERE id = ?2");
+        self.conn
+            .execute(&sql, rusqlite::params![reminded_at, id])?;
         Ok(())
     }
     /* ---------- 日程子任务（kanri 式 Card.tasks） ---------- */
@@ -1265,6 +1445,25 @@ impl Store {
              FROM schedule_subtask WHERE schedule_id = ?1 ORDER BY sort_order ASC, created_at ASC",
         )?;
         let rows = stmt.query_map([schedule_id], |row| {
+            Ok(ScheduleSubtask {
+                id: row.get(0)?,
+                schedule_id: row.get(1)?,
+                name: row.get(2)?,
+                done: row.get::<_, i64>(3)? != 0,
+                sort_order: row.get(4)?,
+                created_at: row.get(5)?,
+            })
+        })?;
+        Ok(rows.filter_map(|r| r.ok()).collect())
+    }
+
+    /// 列出全部日程的子任务（跨日程场景，如快速搜索按子任务名称匹配）。
+    pub fn list_all_schedule_subtasks(&self) -> Result<Vec<ScheduleSubtask>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, schedule_id, name, done, sort_order, created_at
+             FROM schedule_subtask ORDER BY schedule_id ASC, sort_order ASC, created_at ASC",
+        )?;
+        let rows = stmt.query_map([], |row| {
             Ok(ScheduleSubtask {
                 id: row.get(0)?,
                 schedule_id: row.get(1)?,
@@ -1322,12 +1521,31 @@ impl Store {
         Ok(())
     }
 
+    /// 备份恢复用：按原样写回子任务（含完成态与顺序）。
+    pub fn upsert_schedule_subtask(&self, item: &ScheduleSubtask) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO schedule_subtask
+             (id, schedule_id, name, done, sort_order, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            rusqlite::params![
+                item.id,
+                item.schedule_id,
+                item.name,
+                item.done as i64,
+                item.sort_order,
+                item.created_at
+            ],
+        )?;
+        Ok(())
+    }
+
     /// 删除子任务。
     pub fn delete_schedule_subtask(&self, id: &str) -> Result<()> {
         self.conn
             .execute("DELETE FROM schedule_subtask WHERE id = ?1", [id])?;
         Ok(())
     }
+
     pub fn list_password_entries(&self) -> Result<Vec<PasswordEntry>> {
         let mut stmt = self.conn.prepare(
             "SELECT id, kind, category, title, username, password_enc, url, notes, extra,
@@ -1639,6 +1857,7 @@ mod tests {
                 updated_at: 1000,
                 copy_count: 3,
                 sig: String::new(),
+                pinned: false,
             },
             ClipEntry {
                 id: "c2".into(),
@@ -1647,6 +1866,7 @@ mod tests {
                 updated_at: 2000,
                 copy_count: 1,
                 sig: String::new(),
+                pinned: false,
             },
         ];
         store.save_clipboard(&entries).unwrap();
@@ -1655,6 +1875,53 @@ mod tests {
         assert_eq!(loaded[0].id, "c2");
         assert_eq!(loaded[1].id, "c1");
         assert_eq!(loaded[1].copy_count, 3);
+    }
+
+    #[test]
+    fn clipboard_pinned_sorted_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path()).unwrap();
+        let entries = vec![
+            ClipEntry {
+                id: "old".into(),
+                text: "old".into(),
+                kind: "text".into(),
+                updated_at: 1000,
+                copy_count: 1,
+                sig: String::new(),
+                pinned: true,
+            },
+            ClipEntry {
+                id: "new".into(),
+                text: "new".into(),
+                kind: "text".into(),
+                updated_at: 2000,
+                copy_count: 1,
+                sig: String::new(),
+                pinned: false,
+            },
+        ];
+        store.save_clipboard(&entries).unwrap();
+        let loaded = store.get_clipboard().unwrap();
+        assert_eq!(loaded[0].id, "old", "置顶条目排最前");
+        assert_eq!(loaded[1].id, "new");
+    }
+
+    #[test]
+    fn shelf_crud_dedups_and_clears() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path()).unwrap();
+        store.add_shelf_item("/tmp/a.txt", "a.txt").unwrap();
+        store.add_shelf_item("/tmp/b.txt", "b.txt").unwrap();
+        store.add_shelf_item("/tmp/a.txt", "a.txt").unwrap(); // 同路径幂等
+        let items = store.list_shelf().unwrap();
+        assert_eq!(items.len(), 2);
+
+        store.remove_shelf_item(items[0].id).unwrap();
+        assert_eq!(store.list_shelf().unwrap().len(), 1);
+
+        store.clear_shelf().unwrap();
+        assert!(store.list_shelf().unwrap().is_empty());
     }
 
     #[test]
@@ -2193,6 +2460,39 @@ mod tests {
     }
 
     #[test]
+    fn schedule_end_reminder_column_migrates_from_legacy_table() {
+        let dir = tempfile::tempdir().unwrap();
+        {
+            let conn = Connection::open(dir.path().join(DB_FILE)).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE schedule_entry (
+                    id TEXT PRIMARY KEY,
+                    title TEXT NOT NULL DEFAULT '',
+                    note TEXT NOT NULL DEFAULT '',
+                    tags TEXT NOT NULL DEFAULT '[]',
+                    start_at INTEGER NOT NULL DEFAULT 0,
+                    end_at INTEGER,
+                    all_day INTEGER NOT NULL DEFAULT 0,
+                    remind_before_min INTEGER,
+                    reminded_at INTEGER,
+                    status TEXT NOT NULL DEFAULT 'todo',
+                    created_at INTEGER NOT NULL DEFAULT 0,
+                    updated_at INTEGER NOT NULL DEFAULT 0
+                );
+                INSERT INTO schedule_entry (id, title, start_at, end_at)
+                VALUES ('s-old', '旧日程', 100, 200);",
+            )
+            .unwrap();
+        }
+
+        let store = Store::open(dir.path()).unwrap();
+        let list = store.list_schedule_entries(None, None).unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].end_reminded_at, None);
+        assert_eq!(list[0].subtask_count, 0);
+    }
+
+    #[test]
     fn schedule_entry_crud_and_reminders() {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::open(dir.path()).unwrap();
@@ -2206,6 +2506,9 @@ mod tests {
             all_day: false,
             remind_before_min: Some(10),
             reminded_at: None,
+            end_reminded_at: None,
+            subtask_count: 0,
+            subtask_done_count: 0,
             status: "todo".into(),
             created_at: 100,
             updated_at: 100,
@@ -2219,8 +2522,22 @@ mod tests {
         assert_eq!(due.len(), 0);
         let due = store.list_due_schedule_reminders(400_000).unwrap();
         assert_eq!(due.len(), 1);
+        assert_eq!(due[0].reminder_kind, "start");
 
-        store.mark_schedule_reminded("s1", 400_000).unwrap();
+        store
+            .mark_schedule_reminded("s1", "start", 400_000)
+            .unwrap();
+        assert!(
+            store
+                .list_due_schedule_reminders(459_999)
+                .unwrap()
+                .is_empty()
+        );
+        let due = store.list_due_schedule_reminders(460_000).unwrap();
+        assert_eq!(due.len(), 1, "开始提醒已标记后，结束提醒仍应单独触发");
+        assert_eq!(due[0].reminder_kind, "end");
+
+        store.mark_schedule_reminded("s1", "end", 460_000).unwrap();
         let due = store.list_due_schedule_reminders(500_000).unwrap();
         assert_eq!(due.len(), 0);
 
@@ -2230,6 +2547,35 @@ mod tests {
 
         store.delete_schedule_entry("s1").unwrap();
         assert!(store.list_schedule_entries(None, None).unwrap().is_empty());
+    }
+
+    #[test]
+    fn end_reminder_uses_configured_lead_time() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path()).unwrap();
+        store
+            .upsert_schedule_entry(&crate::models::ScheduleEntry {
+                id: "s-offset".into(),
+                title: "结束提醒间隔".into(),
+                start_at: 1_000_000,
+                end_at: Some(2_000_000),
+                remind_before_min: Some(5),
+                ..Default::default()
+            })
+            .unwrap();
+        store
+            .mark_schedule_reminded("s-offset", "start", 700_000)
+            .unwrap();
+
+        assert!(
+            store
+                .list_due_schedule_reminders(1_699_999)
+                .unwrap()
+                .is_empty()
+        );
+        let due = store.list_due_schedule_reminders(1_700_000).unwrap();
+        assert_eq!(due.len(), 1);
+        assert_eq!(due[0].reminder_kind, "end");
     }
 
     #[test]
@@ -2247,6 +2593,9 @@ mod tests {
         let st = store.add_schedule_subtask("s1", "子任务A", 100).unwrap();
         store.add_schedule_subtask("s1", "子任务B", 200).unwrap();
         assert_eq!(store.list_schedule_subtasks("s1").unwrap().len(), 2);
+        let all = store.list_all_schedule_subtasks().unwrap();
+        assert_eq!(all.len(), 2);
+        assert!(all.iter().all(|x| x.schedule_id == "s1"));
 
         store
             .update_schedule_subtask(&st.id, Some("子任务A改"), Some(true))
@@ -2255,6 +2604,9 @@ mod tests {
         let updated = list.iter().find(|x| x.id == st.id).unwrap();
         assert_eq!(updated.name, "子任务A改");
         assert!(updated.done);
+        let schedule = store.list_schedule_entries(None, None).unwrap().remove(0);
+        assert_eq!(schedule.subtask_count, 2);
+        assert_eq!(schedule.subtask_done_count, 1);
 
         // 级联删除：删日程连带子任务
         store.delete_schedule_entry("s1").unwrap();

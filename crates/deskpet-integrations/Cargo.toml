@@ -1,0 +1,14 @@
+[package]
+name = "deskpet-integrations"
+version = "0.1.0"
+edition = "2024"
+description = "Desk Pet 外部服务集成客户端：飞书任务 API 与后续自有服务端 API 的隔离边界"
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+
+[lints]
+workspace = true

@@ -129,6 +129,7 @@ function goToday() {
 async function openDay(key: string) {
   try {
     await scheduleOpen(key);
+    ui.collapse();
   } catch (e) {
     ElMessage.error(String(e));
   }
@@ -168,7 +169,7 @@ onMounted(() => {
     </div>
 
     <el-scrollbar class="view-scroll">
-      <div v-if="loading && monthItems.length === 0" class="py-8 text-center text-[11px] text-dp-tertiary">
+      <div v-if="loading && monthItems.length === 0" class="py-8 text-center text-[12px] text-dp-tertiary">
         {{ t("common.loading") }}
       </div>
       <template v-else>
@@ -181,7 +182,7 @@ onMounted(() => {
             :aria-label="t('schedule.prevMonth')"
             @click="shiftMonth(-1)"
           />
-          <span class="text-[12px] font-semibold text-dp-primary">{{ monthLabel }}</span>
+          <span class="text-[13px] font-semibold text-dp-primary">{{ monthLabel }}</span>
           <el-button
             size="small"
             text
@@ -195,7 +196,7 @@ onMounted(() => {
 
         <!-- 月热力日历：点击日期打开独立窗口并定位到该日 -->
         <div class="grid grid-cols-7 gap-1 px-0.5">
-          <div v-for="w in weekdays" :key="w" class="py-1 text-center text-[10px] text-dp-tertiary">
+          <div v-for="w in weekdays" :key="w" class="py-1 text-center text-[11px] text-dp-tertiary">
             {{ w }}
           </div>
           <button
@@ -212,7 +213,7 @@ onMounted(() => {
             @click="openDay(cell.key)"
           >
             <span
-              class="text-[11px] tabular-nums"
+              class="text-[12px] tabular-nums"
               :class="cell.isToday
                 ? 'font-semibold text-[var(--dp-accent-text)]'
                 : cell.inMonth ? 'text-dp-secondary' : 'text-dp-tertiary'"
@@ -230,7 +231,7 @@ onMounted(() => {
           </button>
         </div>
 
-        <div class="mt-2 flex items-center gap-2 px-0.5 text-[10px] text-dp-tertiary">
+        <div class="mt-2 flex items-center gap-2 px-0.5 text-[11px] text-dp-tertiary">
           <span class="tabular-nums">
             {{ t("schedule.panelSummary", { total: monthStats.total, done: monthStats.done }) }}
           </span>
@@ -245,7 +246,7 @@ onMounted(() => {
             {{ t("schedule.calendar.legendMore") }}
           </span>
         </div>
-        <div class="mt-1 px-0.5 text-[10px] text-dp-tertiary">
+        <div class="mt-1 px-0.5 text-[11px] text-dp-tertiary">
           {{ t("schedule.calendarHint") }}
         </div>
       </template>

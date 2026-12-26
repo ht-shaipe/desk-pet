@@ -19,14 +19,20 @@ export function spriteSize(sprite: number | null | undefined): number {
     : SPRITE_DEFAULT;
 }
 
-/** 折叠态精灵窗口边长（逻辑像素）：随精灵大小放大，最小 72 保持既有默认手感。 */
-export function petWindowSize(sprite: number | null | undefined): number {
-  return Math.max(PET_SIZE, spriteSize(sprite) + 8);
-}
-
 /** 呼吸容器（= 精灵可点区）边长：精灵 ≤64 保持既有 68px 手感，更大时跟随放大。 */
 export function petWrapSize(sprite: number | null | undefined): number {
   return Math.max(68, spriteSize(sprite) + 4);
+}
+
+/** 折叠态为时钟 / 倒计时预留底部状态胶囊空间，精灵本身不再被胶囊遮住。 */
+export function petCollapsedWrapSize(sprite: number | null | undefined, withStatus: boolean): number {
+  const size = spriteSize(sprite);
+  return withStatus ? Math.max(petWrapSize(size), size + 24) : petWrapSize(size);
+}
+
+/** 折叠态窗口保持正方形；状态胶囊开启时按可点容器高度扩大。 */
+export function petWindowSize(sprite: number | null | undefined, withStatus = false): number {
+  return Math.max(PET_SIZE, withStatus ? petCollapsedWrapSize(sprite, true) + 4 : spriteSize(sprite) + 8);
 }
 
 /** PetSprite 展开态的放大倍率与下移量（scale-105 + translate-y-4，origin 在左上角）。 */
@@ -282,10 +288,11 @@ export async function initWindowPosition(
   hasSaved: boolean,
   x: number | null,
   y: number | null,
-  sprite?: number | null
+  sprite?: number | null,
+  withStatus = false
 ): Promise<void> {
   const sf = await scaleFactor();
-  const size = Math.round(petWindowSize(sprite) * sf);
+  const size = Math.round(petWindowSize(sprite, withStatus) * sf);
   const cur = await win.outerSize();
   if (cur.width !== size || cur.height !== size) {
     await win.setSize(new PhysicalSize(size, size));
@@ -352,10 +359,10 @@ export async function expandWindow(): Promise<void> {
 }
 
 /** 展开态 -> 折叠态：面板被拖动过就地收起（精灵显示在面板最新位置的左上角），
- *  未拖动则恢复展开前记录的精灵位置；还原为不可调整的小窗（边长随精灵大小）。 */
-export async function collapseWindow(sprite?: number | null): Promise<void> {
+ *  未拖动则恢复展开前记录的精灵位置；还原为不可调整的小窗（边长随精灵与状态胶囊变化）。 */
+export async function collapseWindow(sprite?: number | null, withStatus = false): Promise<void> {
   const sf = await scaleFactor();
-  const size = Math.round(petWindowSize(sprite) * sf);
+  const size = Math.round(petWindowSize(sprite, withStatus) * sf);
   // 先解除最小尺寸并缩小窗口，最后才锁定 resizable（macOS 上先锁再缩可能失效）
   await win.setMinSize(null);
   const pos = await win.outerPosition();
@@ -379,21 +386,24 @@ export async function collapseWindow(sprite?: number | null): Promise<void> {
   await win.setResizable(false);
 }
 
-/** 精灵大小设置变化后同步折叠态窗口尺寸（视觉中心钉住，避免放大后位置跳变）。
+/** 精灵大小 / 状态胶囊变化后同步折叠态窗口尺寸（视觉中心钉住，避免位置跳变）。
  *  展开态无需处理：收起时 collapseWindow 会按最新尺寸还原。
- *  连续拖动滑杆时串行化窗口操作，仅末次生效。 */
+ *  连续变化时串行化窗口操作，仅最后一组尺寸状态生效。 */
 let syncInFlight = false;
-let syncPending: number | null = null;
-export async function syncPetWindowSize(sprite: number | null | undefined): Promise<void> {
+let syncPending: { sprite: number | null | undefined; withStatus: boolean } | null = null;
+export async function syncPetWindowSize(
+  sprite: number | null | undefined,
+  withStatus = false
+): Promise<void> {
   const normalized = typeof sprite === "number" && Number.isFinite(sprite) ? sprite : 48;
   if (syncInFlight) {
-    syncPending = normalized;
+    syncPending = { sprite: normalized, withStatus };
     return;
   }
   syncInFlight = true;
   try {
     const sf = await scaleFactor();
-    const size = Math.round(petWindowSize(normalized) * sf);
+    const size = Math.round(petWindowSize(normalized, withStatus) * sf);
     const cur = await win.outerSize();
     if (cur.width !== size || cur.height !== size) {
       // 中心钉住：尺寸差的一半平移原点，精灵在原视觉位置放大
@@ -408,7 +418,7 @@ export async function syncPetWindowSize(sprite: number | null | undefined): Prom
     if (syncPending !== null) {
       const pending = syncPending;
       syncPending = null;
-      void syncPetWindowSize(pending);
+      void syncPetWindowSize(pending.sprite, pending.withStatus);
     }
   }
 }

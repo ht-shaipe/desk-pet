@@ -103,6 +103,9 @@ pub struct AppSettings {
     /// 是否在 Dock 中显示（仅 macOS），缺省 true
     #[serde(default)]
     pub show_dock: Option<bool>,
+    /// 是否有其他 App 全屏时自动隐藏桌宠，缺省关闭
+    #[serde(default)]
+    pub hide_on_fullscreen: Option<bool>,
     /// AI 模型配置列表
     #[serde(default)]
     pub ai_models: Vec<AiModel>,
@@ -192,6 +195,7 @@ impl Default for AppSettings {
             pet_avatar: None,
             app_name: None,
             show_dock: None,
+            hide_on_fullscreen: None,
             ai_models: Vec::new(),
             ai_active: None,
             ai_messages: Vec::new(),

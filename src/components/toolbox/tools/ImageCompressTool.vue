@@ -26,6 +26,7 @@ const fileInputRef = ref<HTMLInputElement | null>(null);
 async function openAdvanced() {
   try {
     await imagesOpen("compress");
+    ui.collapse();
   } catch (e) {
     ElMessage.error(String(e));
   }
@@ -42,7 +43,7 @@ async function openManager() {
 /* ---------- 原图状态 ---------- */
 const origWidth = ref(0);
 const origHeight = ref(0);
-/** 原图大小（字节）：上传为原文件大小，剪贴板为 PNG 等效大小 */
+/** 原图大小（字节）：以压缩命令读取的真实二进制字节数为准 */
 const origBytes = ref(0);
 /** 原图编码数据（上传为原始文件，剪贴板为 PNG 编码），压缩输入与“保持原图”复用 */
 const origDataUrl = ref("");
@@ -61,8 +62,8 @@ const effectiveQuality = computed(() =>
   preset.value === "custom" ? quality.value : PRESET_QUALITY[preset.value],
 );
 const maxDim = ref(0); // 0 = 不限制长边
-/** 输出格式：auto = 智能择优（多格式竞速取最小） */
-const format = ref("auto");
+/** 默认保持源格式；用户可手动切换智能择优或其他格式 */
+const format = ref("keep");
 
 const FMT_LABELS: Record<string, string> = {
   jpeg: "JPEG",
@@ -185,7 +186,7 @@ async function pasteFromClipboard() {
     // 剪贴板为 RGBA 数据：以 PNG 编码为原始输入交给 Rust 压缩
     const pngUrl = canvas.toDataURL("image/png");
     loadSource(img.width, img.height, {
-      bytes: Math.round(pngUrl.length * 0.75),
+      bytes: 0,
       dataUrl: pngUrl,
     });
   } catch (e) {
@@ -206,6 +207,7 @@ async function compress() {
       return;
     }
     resultUrl.value = r.dataUrl ?? "";
+    origBytes.value = r.originalSize;
     resultBytes.value = r.size;
     resultFormat.value = r.format;
     resultWidth.value = r.width;
@@ -283,7 +285,6 @@ watch(paramsSig, () => {
 /* ---------- 剪贴板感知推荐：消费 ui.toolSeed（剪贴板图片文件直接载入压缩） ---------- */
 
 onMounted(async () => {
-  const ui = useUiStore();
   try {
     await imagesOpen();
     ui.collapse();
@@ -426,8 +427,8 @@ onMounted(async () => {
           <div class="flex items-center gap-2.5 mt-2.5">
             <span class="text-xs text-dp-muted shrink-0">{{ t("toolbox.tools.imgcompress.format") }}</span>
             <el-select v-model="format" size="small" class="w-[104px]">
-              <el-option :label="t('toolbox.tools.imgcompress.fmtAuto')" value="auto" />
               <el-option :label="t('toolbox.tools.imgcompress.fmtOriginal')" value="keep" />
+              <el-option :label="t('toolbox.tools.imgcompress.fmtAuto')" value="auto" />
               <el-option label="JPEG" value="image/jpeg" />
               <el-option label="PNG" value="image/png" />
               <el-option label="WebP" value="image/webp" />
@@ -483,6 +484,12 @@ onMounted(async () => {
               class="px-2.5 py-0.5 rounded-full bg-[var(--el-color-success-light-9,#f0f9eb)] text-[var(--el-color-success,#67c23a)] text-[11px] font-medium"
             >
               {{ t("toolbox.tools.imgcompress.saved", { n: savedPercent }) }}
+            </span>
+            <span
+              v-else-if="resultBytes > origBytes"
+              class="px-2.5 py-0.5 rounded-full bg-[var(--el-color-warning-light-9,#fdf6ec)] text-[var(--el-color-warning,#e6a23c)] text-[11px] font-medium"
+            >
+              {{ t("toolbox.tools.imgcompress.outputLarger") }}
             </span>
           </div>
         </div>

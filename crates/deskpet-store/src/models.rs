@@ -23,6 +23,9 @@ pub struct ClipEntry {
     /// 内容签名（kind="image" 时为 RGBA 字节的 FNV-1a 64 哈希，用于跨重启去重；文本条目为空串）
     #[serde(default)]
     pub sig: String,
+    /// 置顶：置顶条目不参与条数/体积淘汰
+    #[serde(default)]
+    pub pinned: bool,
 }
 
 fn default_kind() -> String {
@@ -101,6 +104,16 @@ pub struct ChatEntry {
     pub created_at: u64,
 }
 
+/// 文件暂存架条目：只记录路径（文件原地不动），用于"先放这、稍后拖到别处"。
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct ShelfItem {
+    pub id: i64,
+    pub path: String,
+    pub name: String,
+    /// 加入时间（Unix 毫秒）
+    pub added_at: u64,
+}
+
 /// 图库目录（监控的图库根目录；全盘扫描为特殊条目）
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct ImageDir {
@@ -115,7 +128,7 @@ pub struct ImageDir {
 }
 
 /// 图库条目：照片或文档（doc=1）。字段名保持 snake_case 与前端 TS 契约一致。
-#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq)]
 pub struct ImageItem {
     pub id: i64,
     pub dir_id: i64,
@@ -129,6 +142,14 @@ pub struct ImageItem {
     /// EXIF 拍摄时间（Unix 秒），无 EXIF 时为文件 mtime
     pub taken_at: u64,
     pub camera: String,
+    /// 镜头型号（EXIF LensModel）
+    pub lens: String,
+    /// GPS 纬度（十进制度），无则为 None
+    pub gps_lat: Option<f64>,
+    /// GPS 经度（十进制度），无则为 None
+    pub gps_lon: Option<f64>,
+    /// EXIF Orientation 原始值（1-8），0 = 未知
+    pub orientation: u16,
     pub is_fav: bool,
     /// true = 文档（pdf/docx 等），列表视图展示
     pub doc: bool,
@@ -140,14 +161,27 @@ pub struct ImageItem {
     pub phash: String,
 }
 
-/// 图片标签
+/// 图片标签（支持父子层级，parent_id = 0 为根标签）
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct ImageTag {
     pub id: i64,
     pub name: String,
     pub color: String,
-    /// 使用该标签的条目数（列表查询填充，非表字段）
+    /// 父标签 id，0 = 根
+    pub parent_id: i64,
+    /// 使用该标签（含子标签）的条目数（列表查询填充，非表字段）
     pub item_count: u64,
+}
+
+/// 保存的过滤视图（Smart Album）：把一组筛选条件存下来，点一下即可复现。
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+pub struct ImageSavedView {
+    pub id: i64,
+    pub name: String,
+    /// 过滤条件的 JSON 串（dirId/favOnly/tagId/search 等，由前端序列化）
+    pub query: String,
+    pub sort_order: i64,
+    pub created_at: u64,
 }
 
 /// 接口请求收藏条目（独立窗口的集合管理）。字段名保持 snake_case 与前端 TS 契约一致。
@@ -296,14 +330,29 @@ pub struct ScheduleEntry {
     pub all_day: bool,
     /// 提前提醒分钟数；None/缺省 = 不提醒
     pub remind_before_min: Option<i64>,
-    /// 已触发提醒的时间（Unix 毫秒）；非空表示已提醒，避免重复
+    /// 已触发开始提醒的时间（Unix 毫秒）；非空表示已提醒，避免重复
     pub reminded_at: Option<i64>,
+    /// 已触发结束前提醒的时间（Unix 毫秒）；非空表示已提醒，避免重复
+    pub end_reminded_at: Option<i64>,
+    /// 子任务总数（列表查询聚合，非表字段）
+    pub subtask_count: i64,
+    /// 已完成子任务数（列表查询聚合，非表字段）
+    pub subtask_done_count: i64,
     /// todo | done | cancelled
     pub status: String,
     /// 标签（kanri 式 Card.tags）：名称数组，UI 展示为 chip。
     pub tags: Vec<String>,
     pub created_at: i64,
     pub updated_at: i64,
+}
+
+/// 待发送的日程提醒；同一日程可分别产生开始提醒与结束提醒。
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct DueScheduleReminder {
+    #[serde(flatten)]
+    pub schedule: ScheduleEntry,
+    /// start | end
+    pub reminder_kind: String,
 }
 
 impl Default for ScheduleEntry {
@@ -317,6 +366,9 @@ impl Default for ScheduleEntry {
             all_day: false,
             remind_before_min: None,
             reminded_at: None,
+            end_reminded_at: None,
+            subtask_count: 0,
+            subtask_done_count: 0,
             status: "todo".into(),
             tags: Vec::new(),
             created_at: 0,

@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { onBeforeUnmount } from "vue";
+import { computed, onBeforeUnmount, ref } from "vue";
 import { useI18n } from "vue-i18n";
-import { Calendar } from "@element-plus/icons-vue";
+import { Calendar, Plus, Sunny, TrendCharts } from "@element-plus/icons-vue";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { setAppLocale } from "@/i18n";
 import { getSettings } from "@/api/settings";
@@ -12,7 +12,21 @@ import Schedule from "@/views/Schedule.vue";
 
 const { t } = useI18n();
 
-const SCHEDULE_MIN = { width: 460, height: 520 };
+const SCHEDULE_MIN = { width: 460, height: 560 };
+
+/** 主面板日历点击某天打开窗口时通过 URL `?date=YYYY-MM-DD` 传入初始日期 */
+const initialDate = new URLSearchParams(location.search).get("date");
+
+type ScheduleTab = "today" | "calendar" | "review";
+
+/** 顶栏视图切换与新建入口（避免窗口内再叠一条重复标题的工具栏） */
+const activeTab = ref<ScheduleTab>("today");
+const newNonce = ref(0);
+const tabs = computed(() => [
+  { id: "today" as const, label: t("schedule.tabs.today"), icon: Sunny },
+  { id: "calendar" as const, label: t("schedule.tabs.calendar"), icon: Calendar },
+  { id: "review" as const, label: t("schedule.tabs.review"), icon: TrendCharts },
+]);
 
 async function syncAppearance() {
   try {
@@ -48,10 +62,31 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="w-screen h-screen panel-bg text-dp-primary overflow-hidden select-none flex flex-col">
-    <WindowHeader :title="t('schedule.title')" :icon="Calendar" @close="closeWindow" />
+    <WindowHeader :title="t('schedule.title')" :icon="Calendar" @close="closeWindow">
+      <div class="ml-2 flex items-center gap-0.5 rounded-dp-md bg-dp-btn-bg p-0.5">
+        <button
+          v-for="tab in tabs"
+          :key="tab.id"
+          type="button"
+          class="inline-flex items-center gap-1 rounded-dp-sm px-2 py-1 text-[12px] transition-dp focus-ring"
+          :class="activeTab === tab.id
+            ? 'bg-dp-card-bg font-medium text-dp-primary shadow-dp-card'
+            : 'text-dp-tertiary hover:text-dp-secondary'"
+          @click="activeTab = tab.id"
+        >
+          <el-icon :size="12"><component :is="tab.icon" /></el-icon>
+          {{ tab.label }}
+        </button>
+      </div>
+      <template #actions>
+        <el-button size="small" type="primary" :icon="Plus" @click="newNonce += 1">
+          {{ t("schedule.new") }}
+        </el-button>
+      </template>
+    </WindowHeader>
 
     <div class="flex-1 min-h-0">
-      <Schedule />
+      <Schedule :initial-date="initialDate" v-model:tab="activeTab" :new-nonce="newNonce" />
     </div>
 
     <!-- resize 手柄 -->

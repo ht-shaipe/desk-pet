@@ -32,7 +32,7 @@ const GUARDED_STEPS: [u8; 9] = [4, 8, 14, 22, 32, 44, 58, 72, 99];
 pub enum OutputFormat {
     /// 智能择优:多格式竞速取最小
     Auto,
-    /// 保持源格式(静态 gif/bmp 回退 PNG)
+    /// 尽量保持源格式；JPEG/PNG/WebP/GIF/BMP 均支持编码
     Keep,
     Jpeg,
     Png,
@@ -58,6 +58,8 @@ pub enum EncFmt {
     Jpeg,
     Png,
     Webp,
+    Gif,
+    Bmp,
 }
 
 impl EncFmt {
@@ -66,6 +68,8 @@ impl EncFmt {
             Self::Jpeg => "jpg",
             Self::Png => "png",
             Self::Webp => "webp",
+            Self::Gif => "gif",
+            Self::Bmp => "bmp",
         }
     }
 
@@ -74,14 +78,18 @@ impl EncFmt {
             Self::Jpeg => "jpeg",
             Self::Png => "png",
             Self::Webp => "webp",
+            Self::Gif => "gif",
+            Self::Bmp => "bmp",
         }
     }
 
-    /// 源扩展名 → 保持原格式时的编码格式;静态 gif/bmp 回退 PNG。
+    /// 源扩展名 → 保持原格式时的编码格式。
     pub fn keep_from_ext(ext: &str) -> Self {
         match ext {
             "jpg" | "jpeg" => Self::Jpeg,
             "webp" => Self::Webp,
+            "gif" => Self::Gif,
+            "bmp" => Self::Bmp,
             _ => Self::Png,
         }
     }
@@ -490,7 +498,21 @@ pub fn encode_fmt(img: &RgbaImage, fmt: EncFmt, quality: u8) -> Result<Vec<u8>> 
         EncFmt::Jpeg => encode_jpeg(img, quality),
         EncFmt::Webp => encode_webp(img, quality),
         EncFmt::Png => encode_png_opt(img, quality, false),
+        EncFmt::Gif => encode_lossless_container(img, image::ImageFormat::Gif, "GIF"),
+        EncFmt::Bmp => encode_lossless_container(img, image::ImageFormat::Bmp, "BMP"),
     }
+}
+
+fn encode_lossless_container(
+    img: &RgbaImage,
+    format: image::ImageFormat,
+    label: &str,
+) -> Result<Vec<u8>> {
+    let mut out = Cursor::new(Vec::new());
+    DynamicImage::ImageRgba8(img.clone())
+        .write_to(&mut out, format)
+        .map_err(|e| OsError::Other(format!("{label} 编码失败: {e}")))?;
+    Ok(out.into_inner())
 }
 
 fn encode_jpeg(img: &RgbaImage, quality: u8) -> Result<Vec<u8>> {
@@ -687,6 +709,108 @@ pub(crate) fn flatten_white(img: &RgbaImage) -> ImageBuffer<image::Rgb<u8>, Vec<
     out
 }
 
+/* ---------------- EXIF 内嵌缩略图 ---------------- */
+
+/// 从 JPEG 的 EXIF(APP1)段提取 IFD1 内嵌缩略图字节。
+///
+/// 相机/手机拍摄的 JPEG 一般在 EXIF 里带一张小尺寸预览(常见 160×120 左右),
+/// 直接解码它生成网格缩略图,比全量解码原图快一个数量级(借鉴 lap 的 embedded preview)。
+/// 解析失败或无内嵌缩略图时返回 `None`,调用方回退全量解码。
+pub fn embedded_jpeg_thumbnail(bytes: &[u8]) -> Option<Vec<u8>> {
+    // 只处理 JPEG:SOI 0xFFD8
+    if bytes.len() < 4 || bytes[0] != 0xFF || bytes[1] != 0xD8 {
+        return None;
+    }
+    let mut i = 2usize;
+    while i + 4 <= bytes.len() {
+        if bytes[i] != 0xFF {
+            i += 1;
+            continue;
+        }
+        let marker = bytes[i + 1];
+        // 无长度字段的标记:SOI/TEMI/RSTn
+        if marker == 0xD8 || marker == 0x01 || (0xD0..=0xD7).contains(&marker) {
+            i += 2;
+            continue;
+        }
+        // SOS 之后是压缩数据,不再有元数据段
+        if marker == 0xDA {
+            break;
+        }
+        let seg_len = u16::from_be_bytes([bytes[i + 2], bytes[i + 3]]) as usize;
+        if seg_len < 2 {
+            break;
+        }
+        let data_start = i + 4;
+        let data_end = data_start + (seg_len - 2);
+        if data_end > bytes.len() {
+            break;
+        }
+        if marker == 0xE1 && bytes[data_start..data_end].starts_with(b"Exif\0\0") {
+            let tiff = &bytes[data_start + 6..data_end];
+            if let Some(thumb) = exif_thumbnail_from_tiff(tiff)
+                && !thumb.is_empty()
+            {
+                return Some(thumb.to_vec());
+            }
+        }
+        i = data_end;
+    }
+    None
+}
+
+/// 在 TIFF(EXIF)结构里定位 IFD1 的 JPEGInterchangeFormat 缩略图并切片。
+fn exif_thumbnail_from_tiff(tiff: &[u8]) -> Option<&[u8]> {
+    let le = match tiff.get(0..2)? {
+        b"II" => true,
+        b"MM" => false,
+        _ => return None,
+    };
+    let read_u16 = |off: usize| -> Option<u16> {
+        let b = tiff.get(off..off + 2)?;
+        Some(if le {
+            u16::from_le_bytes([b[0], b[1]])
+        } else {
+            u16::from_be_bytes([b[0], b[1]])
+        })
+    };
+    let read_u32 = |off: usize| -> Option<u32> {
+        let b = tiff.get(off..off + 4)?;
+        Some(if le {
+            u32::from_le_bytes([b[0], b[1], b[2], b[3]])
+        } else {
+            u32::from_be_bytes([b[0], b[1], b[2], b[3]])
+        })
+    };
+
+    if read_u16(2)? != 42 {
+        return None;
+    }
+    let ifd0 = read_u32(4)? as usize;
+    let count0 = read_u16(ifd0)? as usize;
+    // IFD0 尾部:count*12 字节条目之后是 4 字节的 next IFD 偏移(= IFD1)
+    let next_off = ifd0.checked_add(2)?.checked_add(count0.checked_mul(12)?)?;
+    let ifd1 = read_u32(next_off)? as usize;
+    if ifd1 == 0 {
+        return None;
+    }
+    let count1 = read_u16(ifd1)? as usize;
+    let (mut thumb_off, mut thumb_len) = (None, None);
+    for k in 0..count1 {
+        let entry = ifd1.checked_add(2)?.checked_add(k.checked_mul(12)?)?;
+        let tag = read_u16(entry)?;
+        match tag {
+            // JPEGInterchangeFormat / JPEGInterchangeFormatLength,值内联在 entry 后 8 字节
+            0x0201 => thumb_off = Some(read_u32(entry + 8)? as usize),
+            0x0202 => thumb_len = Some(read_u32(entry + 8)? as usize),
+            _ => {}
+        }
+    }
+    let off = thumb_off?;
+    let len = thumb_len?;
+    tiff.get(off..off.checked_add(len)?)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -800,6 +924,35 @@ mod tests {
     }
 
     #[test]
+    fn keep_mode_preserves_gif_and_bmp_encodings() {
+        let rgba = decode_rgba(&solid_png(12, 8, [30, 120, 220, 255])).unwrap();
+        for fmt in [EncFmt::Gif, EncFmt::Bmp] {
+            let original = encode_fmt(&rgba, fmt, 82).unwrap();
+            let ext = fmt.ext();
+            let params = CompressParams {
+                format: OutputFormat::Keep,
+                ..CompressParams::default()
+            };
+            let out = optimize(&original, ext, &params).unwrap();
+            assert_eq!(out.ext, ext);
+            let expected = if fmt == EncFmt::Gif {
+                image::ImageFormat::Gif
+            } else {
+                image::ImageFormat::Bmp
+            };
+            assert_eq!(image::guess_format(&out.data).unwrap(), expected);
+        }
+    }
+
+    #[test]
+    fn pixel_changes_are_retained_even_when_output_grows() {
+        let original = b"source";
+        let outcome = finish(EncFmt::Png, vec![0; 64], 2, 2, original, "png", true, false);
+        assert!(!outcome.kept);
+        assert_eq!(outcome.data.len(), 64);
+    }
+
+    #[test]
     fn max_dim_scales_down() {
         let img = decode_rgba(&solid_png(400, 200, [0, 0, 0, 255])).unwrap();
         let scaled = apply_max_dim(img, 100);
@@ -841,6 +994,59 @@ mod tests {
         let img = decode_rgba(&gradient_jpeg(320, 240, 90)).unwrap();
         let out = resize_rgba(&img, 160, 120, FilterType::Lanczos3);
         assert_eq!(out.dimensions(), (160, 120));
+    }
+
+    /// 构造一个带 IFD1 内嵌缩略图的极小 JPEG(仅 EXIF 段,无压缩数据)。
+    fn jpeg_with_embedded_thumb(thumb: &[u8]) -> Vec<u8> {
+        let thumb_off = 8 + 2 + 4 + 2 + 2 * 12 + 4; // header + IFD0 + IFD1 头部
+        let mut tiff = Vec::new();
+        tiff.extend_from_slice(b"II");
+        tiff.extend_from_slice(&42u16.to_le_bytes());
+        tiff.extend_from_slice(&8u32.to_le_bytes()); // IFD0 偏移
+        // IFD0: 0 个条目,next 指向 IFD1
+        tiff.extend_from_slice(&0u16.to_le_bytes());
+        let ifd1_off = (8 + 2 + 4) as u32;
+        tiff.extend_from_slice(&ifd1_off.to_le_bytes());
+        // IFD1: 2 个条目
+        tiff.extend_from_slice(&2u16.to_le_bytes());
+        tiff.extend_from_slice(&0x0201u16.to_le_bytes());
+        tiff.extend_from_slice(&4u16.to_le_bytes());
+        tiff.extend_from_slice(&1u32.to_le_bytes());
+        tiff.extend_from_slice(&(thumb_off as u32).to_le_bytes());
+        tiff.extend_from_slice(&0x0202u16.to_le_bytes());
+        tiff.extend_from_slice(&4u16.to_le_bytes());
+        tiff.extend_from_slice(&1u32.to_le_bytes());
+        tiff.extend_from_slice(&(thumb.len() as u32).to_le_bytes());
+        tiff.extend_from_slice(&0u32.to_le_bytes()); // next IFD = 0
+        tiff.extend_from_slice(thumb);
+
+        let mut payload = b"Exif\0\0".to_vec();
+        payload.extend_from_slice(&tiff);
+        let seg_len = (payload.len() + 2) as u16;
+        let mut jpeg = vec![0xFF, 0xD8, 0xFF, 0xE1];
+        jpeg.extend_from_slice(&seg_len.to_be_bytes());
+        jpeg.extend_from_slice(&payload);
+        jpeg.extend_from_slice(&[0xFF, 0xD9]);
+        jpeg
+    }
+
+    #[test]
+    fn extract_embedded_thumbnail() {
+        let thumb = vec![0xAAu8; 37];
+        let jpeg = jpeg_with_embedded_thumb(&thumb);
+        assert_eq!(
+            embedded_jpeg_thumbnail(&jpeg).as_deref(),
+            Some(thumb.as_slice())
+        );
+    }
+
+    #[test]
+    fn embedded_thumbnail_absent_for_plain_image() {
+        let plain = solid_png(4, 4, [0, 0, 0, 255]);
+        assert!(embedded_jpeg_thumbnail(&plain).is_none());
+        // 普通 JPEG 无 EXIF 时也应返回 None,不 panic
+        let jpeg = gradient_jpeg(16, 16, 80);
+        assert!(embedded_jpeg_thumbnail(&jpeg).is_none());
     }
 
     /// 大图端到端冒烟:2000×1400 渐变+噪声 JPEG,智能择优默认参数应明显变小;

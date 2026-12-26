@@ -5,7 +5,7 @@
 use rusqlite::params;
 
 use crate::Result;
-use crate::models::{ImageDir, ImageItem, ImageTag};
+use crate::models::{ImageDir, ImageItem, ImageSavedView, ImageTag};
 use crate::store::{Store, dir_bounds, path_under};
 
 /// 条目查询过滤条件(与前端视图一一对应)。
@@ -19,6 +19,9 @@ pub struct ImageQuery {
     pub tag_id: Option<i64>,
     /// 文件名子串搜索
     pub search: String,
+    /// 隐藏"太碎的小图":长边小于该值的条目被过滤;0 = 不过滤。
+    /// 宽高未知(0)的条目无法判断,保留不隐藏。
+    pub min_edge: u32,
     pub limit: u32,
     pub offset: u64,
 }
@@ -36,6 +39,10 @@ pub struct ImageItemMeta {
     pub height: u32,
     pub taken_at: u64,
     pub camera: String,
+    pub lens: String,
+    pub gps_lat: Option<f64>,
+    pub gps_lon: Option<f64>,
+    pub orientation: u16,
     pub doc: bool,
 }
 
@@ -46,7 +53,7 @@ pub struct ImageDupGroup {
     pub items: Vec<ImageItem>,
 }
 
-const ITEM_COLS: &str = "id, dir_id, path, name, ext, size, mtime, width, height, taken_at, camera, is_fav, doc, thumb, hash, phash";
+const ITEM_COLS: &str = "id, dir_id, path, name, ext, size, mtime, width, height, taken_at, camera, lens, gps_lat, gps_lon, orientation, is_fav, doc, thumb, hash, phash";
 
 fn row_item(row: &rusqlite::Row) -> rusqlite::Result<ImageItem> {
     Ok(ImageItem {
@@ -61,11 +68,15 @@ fn row_item(row: &rusqlite::Row) -> rusqlite::Result<ImageItem> {
         height: row.get::<_, i64>(8)?.max(0) as u32,
         taken_at: row.get::<_, i64>(9)?.max(0) as u64,
         camera: row.get(10)?,
-        is_fav: row.get::<_, i64>(11)? != 0,
-        doc: row.get::<_, i64>(12)? != 0,
-        thumb: row.get(13)?,
-        hash: row.get(14)?,
-        phash: row.get(15)?,
+        lens: row.get(11)?,
+        gps_lat: row.get(12)?,
+        gps_lon: row.get(13)?,
+        orientation: row.get::<_, i64>(14)?.max(0) as u16,
+        is_fav: row.get::<_, i64>(15)? != 0,
+        doc: row.get::<_, i64>(16)? != 0,
+        thumb: row.get(17)?,
+        hash: row.get(18)?,
+        phash: row.get(19)?,
     })
 }
 
@@ -216,8 +227,9 @@ impl Store {
             Ok(id) => {
                 self.conn.execute(
                     "UPDATE image_item SET dir_id=?1, name=?2, ext=?3, size=?4, mtime=?5,
-                     width=?6, height=?7, taken_at=?8, camera=?9, doc=?10, thumb='', hash=''
-                     WHERE id=?11",
+                     width=?6, height=?7, taken_at=?8, camera=?9, lens=?10, gps_lat=?11,
+                     gps_lon=?12, orientation=?13, doc=?14, thumb='', hash='', phash=''
+                     WHERE id=?15",
                     params![
                         m.dir_id,
                         m.name,
@@ -228,6 +240,10 @@ impl Store {
                         m.height as i64,
                         m.taken_at as i64,
                         m.camera,
+                        m.lens,
+                        m.gps_lat,
+                        m.gps_lon,
+                        m.orientation as i64,
                         m.doc as i64,
                         id
                     ],
@@ -237,7 +253,8 @@ impl Store {
             Err(rusqlite::Error::QueryReturnedNoRows) => {
                 self.conn.execute(
                     "INSERT INTO image_item (dir_id, path, name, ext, size, mtime, width, height,
-                     taken_at, camera, doc) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
+                     taken_at, camera, lens, gps_lat, gps_lon, orientation, doc)
+                     VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)",
                     params![
                         m.dir_id,
                         m.path,
@@ -249,6 +266,10 @@ impl Store {
                         m.height as i64,
                         m.taken_at as i64,
                         m.camera,
+                        m.lens,
+                        m.gps_lat,
+                        m.gps_lon,
+                        m.orientation as i64,
                         m.doc as i64
                     ],
                 )?;
@@ -295,8 +316,19 @@ impl Store {
             sql.push_str(" AND doc = 0");
         }
         if let Some(tag_id) = q.tag_id {
-            sql.push_str(" AND id IN (SELECT item_id FROM image_item_tag WHERE tag_id = ?)");
-            args.push(Box::new(tag_id));
+            // 层级标签:选中父标签时把子标签下的条目一并纳入
+            let ids = self.tag_descendants(tag_id);
+            if ids.is_empty() {
+                sql.push_str(" AND 1=0");
+            } else {
+                let placeholders = vec!["?"; ids.len()].join(",");
+                sql.push_str(&format!(
+                    " AND id IN (SELECT item_id FROM image_item_tag WHERE tag_id IN ({placeholders}))"
+                ));
+                for id in ids {
+                    args.push(Box::new(id));
+                }
+            }
         }
         if !q.search.is_empty() {
             sql.push_str(" AND name LIKE ? ESCAPE '\\'");
@@ -307,6 +339,11 @@ impl Store {
                     .replace('%', "\\%")
                     .replace('_', "\\_")
             )));
+        }
+        if q.min_edge > 0 {
+            // 长边 < min_edge 视为小图;宽高未知(0)的保留,避免误伤元数据缺失的图
+            sql.push_str(" AND (width = 0 OR height = 0 OR max(width, height) >= ?)");
+            args.push(Box::new(q.min_edge as i64));
         }
     }
 
@@ -319,6 +356,32 @@ impl Store {
                 |r| r.get(0),
             )
             .ok()
+    }
+
+    /// 返回标签自身及其全部后代 id(含自身)。用于筛选时把子标签的条目一并纳入。
+    fn tag_descendants(&self, tag_id: i64) -> Vec<i64> {
+        let mut children: std::collections::HashMap<i64, Vec<i64>> =
+            std::collections::HashMap::new();
+        if let Ok(mut stmt) = self.conn.prepare("SELECT id, parent_id FROM image_tag")
+            && let Ok(rows) = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))
+        {
+            for (id, parent) in rows.flatten() {
+                children.entry(parent).or_default().push(id);
+            }
+        }
+        let mut out = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        let mut stack = vec![tag_id];
+        while let Some(cur) = stack.pop() {
+            if !seen.insert(cur) {
+                continue;
+            }
+            out.push(cur);
+            if let Some(kids) = children.get(&cur) {
+                stack.extend(kids.iter().copied());
+            }
+        }
+        out
     }
 
     /// 按过滤条件查询条目,返回 (条目, 是否还有更多)。
@@ -423,54 +486,84 @@ impl Store {
 
     /* ---------------- 标签 ---------------- */
 
-    /// 列出标签(带使用计数)。
+    /// 列出标签(带子树使用计数:父标签统计自身 + 全部后代的条目数)。
     pub fn list_image_tags(&self) -> Result<Vec<ImageTag>> {
-        let mut stmt = self.conn.prepare(
-            "SELECT t.id, t.name, t.color, COUNT(it.item_id)
-             FROM image_tag t LEFT JOIN image_item_tag it ON it.tag_id = t.id
-             GROUP BY t.id ORDER BY t.name",
-        )?;
-        let rows = stmt.query_map([], |row| {
-            Ok(ImageTag {
-                id: row.get(0)?,
-                name: row.get(1)?,
-                color: row.get(2)?,
-                item_count: row.get::<_, i64>(3)?.max(0) as u64,
-            })
-        })?;
-        Ok(rows.filter_map(|r| r.ok()).collect())
+        let mut tags: Vec<ImageTag> = {
+            let mut stmt = self.conn.prepare(
+                "SELECT t.id, t.name, t.color, t.parent_id, COUNT(it.item_id)
+                 FROM image_tag t LEFT JOIN image_item_tag it ON it.tag_id = t.id
+                 GROUP BY t.id ORDER BY t.name",
+            )?;
+            let rows = stmt.query_map([], |row| {
+                Ok(ImageTag {
+                    id: row.get(0)?,
+                    name: row.get(1)?,
+                    color: row.get(2)?,
+                    parent_id: row.get(3)?,
+                    item_count: row.get::<_, i64>(4)?.max(0) as u64,
+                })
+            })?;
+            rows.filter_map(|r| r.ok()).collect()
+        };
+        // 直接计数 → 子树计数:子标签的条目数累加到所有祖先
+        let direct: std::collections::HashMap<i64, u64> =
+            tags.iter().map(|t| (t.id, t.item_count)).collect();
+        let mut children: std::collections::HashMap<i64, Vec<i64>> =
+            std::collections::HashMap::new();
+        for t in &tags {
+            children.entry(t.parent_id).or_default().push(t.id);
+        }
+        for t in &mut tags {
+            let mut visited = std::collections::HashSet::new();
+            t.item_count = subtree_count(t.id, &direct, &children, &mut visited);
+        }
+        Ok(tags)
     }
 
-    /// 新建标签(同名返回既有行)。
-    pub fn add_image_tag(&self, name: &str, color: &str) -> Result<ImageTag> {
+    /// 新建标签(同名返回既有行)。`parent_id = 0` 为根标签。
+    pub fn add_image_tag(&self, name: &str, color: &str, parent_id: i64) -> Result<ImageTag> {
         self.conn.execute(
-            "INSERT OR IGNORE INTO image_tag (name, color) VALUES (?1, ?2)",
-            params![name, color],
+            "INSERT OR IGNORE INTO image_tag (name, color, parent_id) VALUES (?1, ?2, ?3)",
+            params![name, color, parent_id],
         )?;
-        let (id, color): (i64, String) = self.conn.query_row(
-            "SELECT id, color FROM image_tag WHERE name = ?1",
+        let (id, color, parent_id): (i64, String, i64) = self.conn.query_row(
+            "SELECT id, color, parent_id FROM image_tag WHERE name = ?1",
             params![name],
-            |r| Ok((r.get(0)?, r.get(1)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )?;
         Ok(ImageTag {
             id,
             name: name.to_string(),
             color,
+            parent_id,
             item_count: 0,
         })
     }
 
-    /// 改名/改色。
-    pub fn rename_image_tag(&self, id: i64, name: &str, color: &str) -> Result<()> {
+    /// 改名/改色/改父级。parent_id 指向自身或空名视为根(0)。
+    pub fn rename_image_tag(&self, id: i64, name: &str, color: &str, parent_id: i64) -> Result<()> {
+        let parent = if parent_id == id { 0 } else { parent_id };
         self.conn.execute(
-            "UPDATE image_tag SET name = ?1, color = ?2 WHERE id = ?3",
-            params![name, color, id],
+            "UPDATE image_tag SET name = ?1, color = ?2, parent_id = ?3 WHERE id = ?4",
+            params![name, color, parent, id],
         )?;
         Ok(())
     }
 
-    /// 删除标签及其关联。
+    /// 删除标签及其关联。子标签上移到被删标签的父级,保留子树结构。
     pub fn delete_image_tag(&self, id: i64) -> Result<()> {
+        let parent: i64 = self
+            .conn
+            .query_row(
+                "SELECT parent_id FROM image_tag WHERE id = ?1",
+                params![id],
+                |r| r.get(0),
+            )
+            .unwrap_or(0);
+        self.conn.execute(
+            "UPDATE image_tag SET parent_id = ?1 WHERE parent_id = ?2",
+            params![parent, id],
+        )?;
         self.conn
             .execute("DELETE FROM image_item_tag WHERE tag_id = ?1", params![id])?;
         self.conn
@@ -490,7 +583,7 @@ impl Store {
     /// 条目的标签列表。
     pub fn get_item_tags(&self, item_id: i64) -> Result<Vec<ImageTag>> {
         let mut stmt = self.conn.prepare(
-            "SELECT t.id, t.name, t.color, 0
+            "SELECT t.id, t.name, t.color, t.parent_id, 0
              FROM image_tag t JOIN image_item_tag it ON it.tag_id = t.id
              WHERE it.item_id = ?1 ORDER BY t.name",
         )?;
@@ -499,10 +592,63 @@ impl Store {
                 id: row.get(0)?,
                 name: row.get(1)?,
                 color: row.get(2)?,
+                parent_id: row.get(3)?,
                 item_count: 0,
             })
         })?;
         Ok(rows.filter_map(|r| r.ok()).collect())
+    }
+
+    /* ---------------- 保存视图(Smart Album) ---------------- */
+
+    /// 列出保存的过滤视图。
+    pub fn list_image_saved_views(&self) -> Result<Vec<ImageSavedView>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, name, query, sort_order, created_at FROM image_saved_view
+             ORDER BY sort_order, id",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok(ImageSavedView {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                query: row.get(2)?,
+                sort_order: row.get(3)?,
+                created_at: row.get::<_, i64>(4)?.max(0) as u64,
+            })
+        })?;
+        Ok(rows.filter_map(|r| r.ok()).collect())
+    }
+
+    /// 新增保存视图,追加到末尾。
+    pub fn add_image_saved_view(&self, name: &str, query: &str) -> Result<ImageSavedView> {
+        let sort: i64 = self
+            .conn
+            .query_row(
+                "SELECT COALESCE(MAX(sort_order), 0) + 1 FROM image_saved_view",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap_or(1);
+        let created = now_secs();
+        self.conn.execute(
+            "INSERT INTO image_saved_view (name, query, sort_order, created_at)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![name, query, sort, created as i64],
+        )?;
+        Ok(ImageSavedView {
+            id: self.conn.last_insert_rowid(),
+            name: name.to_string(),
+            query: query.to_string(),
+            sort_order: sort,
+            created_at: created,
+        })
+    }
+
+    /// 删除保存视图。
+    pub fn delete_image_saved_view(&self, id: i64) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM image_saved_view WHERE id = ?1", params![id])?;
+        Ok(())
     }
 
     /// 打上/摘除标签。
@@ -561,56 +707,202 @@ impl Store {
 
     /* ---------------- 近似相似分组（感知哈希） ---------------- */
 
-    /// 近似相似分组：phash 汉明距离 <= threshold bits 的条目聚成组（代表 = 组内 id 最小）。
-    /// 返回每组 { phash, items }；组内成员彼此都近似（代表与成员距离 <= threshold）。
+    /// 近似相似分组:phash 汉明距离 <= threshold bits 的条目聚成组。
+    ///
+    /// 相比逐对比较的 O(n²) 贪心,这里用并查集得到传递闭包(更符合"相似"的直觉),
+    /// 并用 BK-tree 按汉明距离剪枝查询,避免图库上万后整体平方级比较。
+    /// 返回每组 { hash(取组内最小 id 的 phash), items }。
     pub fn image_similar_groups(&self, threshold: u32) -> Result<Vec<ImageDupGroup>> {
         let mut stmt = self.conn.prepare(
             "SELECT id, phash FROM image_item WHERE phash != '' AND size > 0 ORDER BY id",
         )?;
         let rows = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?;
-        let entries: Vec<(i64, String)> = rows.filter_map(|r| r.ok()).collect();
-        // O(n^2) 汉明距离配对，n = 已算 phash 的条目数；图库规模数千以内可接受
-        let mut visited = vec![false; entries.len()];
+        let entries: Vec<(i64, u64, String)> = rows
+            .filter_map(|r| r.ok())
+            .filter_map(|(id, hex)| u64::from_str_radix(&hex, 16).ok().map(|h| (id, h, hex)))
+            .collect();
+        if entries.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let mut uf = UnionFind::new(entries.len());
+        let mut tree = BkTree::default();
+        for (idx, (_id, hash, _hex)) in entries.iter().enumerate() {
+            for other in tree.query(*hash, threshold) {
+                uf.union(idx, other);
+            }
+            tree.insert(*hash, idx);
+        }
+
+        // 按并查集根聚合索引
+        let mut grouped: std::collections::BTreeMap<usize, Vec<usize>> =
+            std::collections::BTreeMap::new();
+        for idx in 0..entries.len() {
+            let root = uf.find(idx);
+            grouped.entry(root).or_default().push(idx);
+        }
+
         let mut groups: Vec<ImageDupGroup> = Vec::new();
-        for i in 0..entries.len() {
-            if visited[i] {
+        for members in grouped.values() {
+            if members.len() < 2 {
                 continue;
             }
-            // 先找与代表（i）距离 <= threshold 的所有条目
-            let mut group_ids: Vec<i64> = vec![entries[i].0];
-            for j in (i + 1)..entries.len() {
-                if visited[j] {
-                    continue;
-                }
-                if hamming(&entries[i].1, &entries[j].1) <= threshold {
-                    group_ids.push(entries[j].0);
-                }
-            }
-            if group_ids.len() > 1 {
-                // 组内成员彼此也近似（以代表为基准 + 贪心加入），保证可浏览
-                for &mid in &group_ids {
-                    visited[entries.iter().position(|e| e.0 == mid).unwrap_or(i)] = true;
-                }
-                let mut stmt2 = self.conn.prepare(&format!(
-                    "SELECT {ITEM_COLS} FROM image_item WHERE id IN ({}) ORDER BY id",
-                    group_ids.iter().map(|_| "?").collect::<Vec<_>>().join(",")
-                ))?;
-                let params: Vec<&dyn rusqlite::types::ToSql> = group_ids
-                    .iter()
-                    .map(|id| id as &dyn rusqlite::types::ToSql)
-                    .collect();
-                let items: Vec<ImageItem> = stmt2
-                    .query_map(params.as_slice(), row_item)?
-                    .filter_map(|r| r.ok())
-                    .collect();
-                groups.push(ImageDupGroup {
-                    hash: entries[i].1.clone(),
-                    items,
-                });
-            }
+            // 组内成员 id(升序)与代表 phash
+            let mut ids: Vec<i64> = members.iter().map(|&i| entries[i].0).collect();
+            ids.sort_unstable();
+            let repr_idx = members
+                .iter()
+                .copied()
+                .min_by_key(|&i| entries[i].0)
+                .unwrap_or(members[0]);
+            let hash = entries[repr_idx].2.clone();
+
+            let mut stmt2 = self.conn.prepare(&format!(
+                "SELECT {ITEM_COLS} FROM image_item WHERE id IN ({}) ORDER BY id",
+                vec!["?"; ids.len()].join(",")
+            ))?;
+            let params: Vec<&dyn rusqlite::types::ToSql> = ids
+                .iter()
+                .map(|id| id as &dyn rusqlite::types::ToSql)
+                .collect();
+            let items: Vec<ImageItem> = stmt2
+                .query_map(params.as_slice(), row_item)?
+                .filter_map(|r| r.ok())
+                .collect();
+            groups.push(ImageDupGroup { hash, items });
         }
+        // 组间按最小 id 排序,保证前端展示稳定
+        groups.sort_by_key(|g| g.items.first().map(|i| i.id).unwrap_or(i64::MAX));
         Ok(groups)
     }
+}
+
+/// 标签子树条目计数:自身直接计数 + 全部后代计数(带 visited 防环)。
+fn subtree_count(
+    id: i64,
+    direct: &std::collections::HashMap<i64, u64>,
+    children: &std::collections::HashMap<i64, Vec<i64>>,
+    visited: &mut std::collections::HashSet<i64>,
+) -> u64 {
+    if !visited.insert(id) {
+        return 0;
+    }
+    let mut sum = direct.get(&id).copied().unwrap_or(0);
+    if let Some(kids) = children.get(&id) {
+        for &kid in kids {
+            sum += subtree_count(kid, direct, children, visited);
+        }
+    }
+    sum
+}
+
+/// 并查集(路径减半 + 按秩合并)。
+struct UnionFind {
+    parent: Vec<usize>,
+    rank: Vec<u8>,
+}
+
+impl UnionFind {
+    fn new(n: usize) -> Self {
+        Self {
+            parent: (0..n).collect(),
+            rank: vec![0; n],
+        }
+    }
+
+    fn find(&mut self, mut x: usize) -> usize {
+        while self.parent[x] != x {
+            self.parent[x] = self.parent[self.parent[x]];
+            x = self.parent[x];
+        }
+        x
+    }
+
+    fn union(&mut self, a: usize, b: usize) {
+        let (ra, rb) = (self.find(a), self.find(b));
+        if ra == rb {
+            return;
+        }
+        match self.rank[ra].cmp(&self.rank[rb]) {
+            std::cmp::Ordering::Less => self.parent[ra] = rb,
+            std::cmp::Ordering::Greater => self.parent[rb] = ra,
+            std::cmp::Ordering::Equal => {
+                self.parent[rb] = ra;
+                self.rank[ra] += 1;
+            }
+        }
+    }
+}
+
+/// BK-tree:按汉明距离建树,radius 查询只访问距离区间内的子树。
+struct BkNode {
+    hash: u64,
+    idx: usize,
+    children: std::collections::HashMap<u32, usize>,
+}
+
+#[derive(Default)]
+struct BkTree {
+    nodes: Vec<BkNode>,
+}
+
+impl BkTree {
+    fn insert(&mut self, hash: u64, idx: usize) {
+        if self.nodes.is_empty() {
+            self.nodes.push(BkNode {
+                hash,
+                idx,
+                children: std::collections::HashMap::new(),
+            });
+            return;
+        }
+        let mut cur = 0usize;
+        loop {
+            let d = hamming_u64(self.nodes[cur].hash, hash);
+            if let Some(&next) = self.nodes[cur].children.get(&d) {
+                cur = next;
+                continue;
+            }
+            let ni = self.nodes.len();
+            self.nodes.push(BkNode {
+                hash,
+                idx,
+                children: std::collections::HashMap::new(),
+            });
+            self.nodes[cur].children.insert(d, ni);
+            break;
+        }
+    }
+
+    /// 返回与 hash 汉明距离 <= radius 的已插入节点索引。
+    fn query(&self, hash: u64, radius: u32) -> Vec<usize> {
+        let mut out = Vec::new();
+        if self.nodes.is_empty() {
+            return out;
+        }
+        // 距离上限 64 位,更大阈值等价于全匹配,钳制避免 d + radius 溢出
+        let radius = radius.min(64);
+        let mut stack = vec![0usize];
+        while let Some(ni) = stack.pop() {
+            let d = hamming_u64(self.nodes[ni].hash, hash);
+            if d <= radius {
+                out.push(self.nodes[ni].idx);
+            }
+            let lo = d.saturating_sub(radius);
+            let hi = d + radius;
+            for (&edge, &child) in &self.nodes[ni].children {
+                if edge >= lo && edge <= hi {
+                    stack.push(child);
+                }
+            }
+        }
+        out
+    }
+}
+
+/// 两个 64bit phash 的汉明距离（bit 不同数）。
+fn hamming_u64(a: u64, b: u64) -> u32 {
+    (a ^ b).count_ones()
 }
 
 fn now_secs() -> u64 {
@@ -644,6 +936,10 @@ mod tests {
             height: if doc { 0 } else { 600 },
             taken_at: 1_700_000_100,
             camera: String::new(),
+            lens: String::new(),
+            gps_lat: None,
+            gps_lon: None,
+            orientation: 1,
             doc,
         }
     }
@@ -842,6 +1138,51 @@ mod tests {
     }
 
     #[test]
+    fn min_edge_filters_small_images() {
+        let s = open();
+        let d = s.add_image_dir("/x", false).unwrap();
+        let mut big = meta(d.id, "/x/big.jpg", "big.jpg", 10, false);
+        big.width = 800;
+        big.height = 600;
+        let mut small = meta(d.id, "/x/small.jpg", "small.jpg", 10, false);
+        small.width = 120;
+        small.height = 90;
+        let mut unknown = meta(d.id, "/x/u.jpg", "u.jpg", 10, false);
+        unknown.width = 0;
+        unknown.height = 0;
+        for m in [&big, &small, &unknown] {
+            s.upsert_image_item(m).unwrap();
+        }
+
+        let query = |min_edge: u32| {
+            let (mut items, _) = s
+                .query_image_items(&ImageQuery {
+                    min_edge,
+                    limit: 10,
+                    ..Default::default()
+                })
+                .unwrap();
+            items.sort_by(|a, b| a.name.cmp(&b.name));
+            items.into_iter().map(|i| i.name).collect::<Vec<_>>()
+        };
+
+        // 不过滤:3 张全在
+        assert_eq!(query(0).len(), 3);
+        // min_edge=200:小图被过滤,尺寸未知的保留
+        assert_eq!(query(200), vec!["big.jpg".to_string(), "u.jpg".to_string()]);
+        // 计数与查询同步
+        assert_eq!(
+            s.count_image_items(&ImageQuery {
+                min_edge: 200,
+                limit: 10,
+                ..Default::default()
+            })
+            .unwrap(),
+            2
+        );
+    }
+
+    #[test]
     fn tags_crud_and_filter() {
         let s = open();
         let d = s.add_image_dir("/x", false).unwrap();
@@ -852,8 +1193,8 @@ mod tests {
             .upsert_image_item(&meta(d.id, "/x/b.jpg", "b.jpg", 10, false))
             .unwrap();
 
-        let t1 = s.add_image_tag("风景", "#67c23a").unwrap();
-        let t1b = s.add_image_tag("风景", "#ff0000").unwrap();
+        let t1 = s.add_image_tag("风景", "#67c23a", 0).unwrap();
+        let t1b = s.add_image_tag("风景", "#ff0000", 0).unwrap();
         assert_eq!(t1.id, t1b.id, "同名标签复用");
 
         s.set_item_tag(i1, t1.id, true).unwrap();
@@ -878,10 +1219,74 @@ mod tests {
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].id, i1);
 
-        s.rename_image_tag(t1.id, "山景", "#409eff").unwrap();
+        s.rename_image_tag(t1.id, "山景", "#409eff", 0).unwrap();
         s.delete_image_tag(t1.id).unwrap();
         assert!(s.list_image_tags().unwrap().is_empty());
         assert!(s.get_item_tags(i1).unwrap().is_empty());
+    }
+
+    #[test]
+    fn hierarchical_tags_subtree_counts_and_filter() {
+        let s = open();
+        let d = s.add_image_dir("/x", false).unwrap();
+        let (i1, _) = s
+            .upsert_image_item(&meta(d.id, "/x/a.jpg", "a.jpg", 10, false))
+            .unwrap();
+        let (i2, _) = s
+            .upsert_image_item(&meta(d.id, "/x/b.jpg", "b.jpg", 10, false))
+            .unwrap();
+
+        let parent = s.add_image_tag("旅行", "", 0).unwrap();
+        let child = s.add_image_tag("海边", "", parent.id).unwrap();
+        s.set_item_tag(i1, parent.id, true).unwrap();
+        s.set_item_tag(i2, child.id, true).unwrap();
+
+        // 父标签计数包含子标签的条目
+        let tags = s.list_image_tags().unwrap();
+        let p = tags.iter().find(|t| t.id == parent.id).unwrap();
+        let c = tags.iter().find(|t| t.id == child.id).unwrap();
+        assert_eq!(p.item_count, 2, "父标签统计自身 + 子标签");
+        assert_eq!(c.item_count, 1);
+        assert_eq!(c.parent_id, parent.id);
+
+        // 选中父标签的筛选包含子标签条目
+        let (items, _) = s
+            .query_image_items(&ImageQuery {
+                tag_id: Some(parent.id),
+                limit: 10,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(items.len(), 2);
+
+        // 删除父标签:子标签上移为根,不丢子树
+        s.delete_image_tag(parent.id).unwrap();
+        let tags = s.list_image_tags().unwrap();
+        assert_eq!(tags.len(), 1);
+        assert_eq!(tags[0].id, child.id);
+        assert_eq!(tags[0].parent_id, 0);
+    }
+
+    #[test]
+    fn saved_views_crud() {
+        let s = open();
+        let v1 = s
+            .add_image_saved_view("收藏风景", r#"{"favOnly":true}"#)
+            .unwrap();
+        let v2 = s
+            .add_image_saved_view("近一月", r#"{"search":".jpg"}"#)
+            .unwrap();
+        assert_eq!(v1.sort_order, 1);
+        assert_eq!(v2.sort_order, 2);
+
+        let views = s.list_image_saved_views().unwrap();
+        assert_eq!(views.len(), 2);
+        assert_eq!(views[0].name, "收藏风景");
+
+        s.delete_image_saved_view(v1.id).unwrap();
+        let views = s.list_image_saved_views().unwrap();
+        assert_eq!(views.len(), 1);
+        assert_eq!(views[0].id, v2.id);
     }
 
     #[test]
@@ -918,7 +1323,7 @@ mod tests {
             .upsert_image_item(&meta(d.id, "/x/a.jpg", "a.jpg", 10, false))
             .unwrap();
         s.set_image_thumb(id, "00/1.jpg").unwrap();
-        let t = s.add_image_tag("t", "").unwrap();
+        let t = s.add_image_tag("t", "", 0).unwrap();
         s.set_item_tag(id, t.id, true).unwrap();
 
         let thumb = s.delete_image_item(id).unwrap();
@@ -942,6 +1347,10 @@ mod tests {
             height: 100,
             taken_at: 1,
             camera: String::new(),
+            lens: String::new(),
+            gps_lat: None,
+            gps_lon: None,
+            orientation: 1,
             doc: false,
         };
         let id1 = s.upsert_image_item(&meta).unwrap().0;
@@ -955,11 +1364,25 @@ mod tests {
         assert_eq!(groups.len(), 1);
         assert_eq!(groups[0].items.len(), 2);
     }
-}
 
-/// 两个 64bit 十六进制 phash 的汉明距离（bit 不同数）。
-fn hamming(a: &str, b: &str) -> u32 {
-    let pa = u64::from_str_radix(a, 16).unwrap_or(0);
-    let pb = u64::from_str_radix(b, 16).unwrap_or(0);
-    (pa ^ pb).count_ones()
+    #[test]
+    fn similar_groups_transitive_closure() {
+        // a-b 距离 1,b-c 距离 1,a-c 距离 2 → 并查集应合并为一个三张组
+        let s = open();
+        let d = s.add_image_dir("/x", false).unwrap();
+        let mut ids = Vec::new();
+        for name in ["a.jpg", "b.jpg", "c.jpg"] {
+            ids.push(
+                s.upsert_image_item(&meta(d.id, &format!("/x/{name}"), name, 10, false))
+                    .unwrap()
+                    .0,
+            );
+        }
+        s.set_image_phash(ids[0], "0000000000000000").unwrap();
+        s.set_image_phash(ids[1], "0000000000000001").unwrap();
+        s.set_image_phash(ids[2], "0000000000000003").unwrap();
+        let groups = s.image_similar_groups(1).unwrap();
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].items.len(), 3);
+    }
 }

@@ -11,7 +11,7 @@
 | [architecture.md](architecture.md) | 开发者 / 维护者 | 多窗口模型、启动时序、前端后端分层、事件与数据流、关键设计决策 |
 | [features.md](features.md) | 使用者 / 产品 | 每个功能怎么用、行为边界、窗口入口、数据同步规则 |
 | [development.md](development.md) | 前端 / Rust 开发者 | 环境、命令、代码约定、UnoCSS/i18n、扩展新页面 / 工具 / 命令、调试排错 |
-| [backend.md](backend.md) | Rust 开发者 | workspace crate 职责、全部 Tauri 命令、事件、SQLite 表、后台任务、外部协议 |
+| [backend.md](backend.md) | Rust 开发者 | workspace crate 职责、全部 Tauri 命令、事件、SQLite 表、后台任务、外部协议（含飞书任务 API 集成边界） |
 | [release.md](release.md) | 发布负责人 | Makefile 发布、CI job、签名密钥、更新器、hub 上传、回滚 |
 | [clipboard-sync-api.md](clipboard-sync-api.md) | 服务端 / 同步开发者 | 剪贴板云同步接口契约、表结构、去重与软删除逻辑 |
 | [feature-passwords.md](feature-passwords.md) | 使用者 / 开发者 | 密码保险箱：功能概述、安全模型边界（本地轻量混淆 vs 导出真加密）、导出格式、Chrome CSV 兼容 |

@@ -16,9 +16,9 @@ pub use error::StoreError;
 pub use gallery::{ImageDupGroup, ImageItemMeta, ImageQuery};
 pub use metrics::{HistoryQueryResult, MetricPoint, MetricSampleInput, TopAppSnapshot};
 pub use models::{
-    ChatEntry, ClipEntry, Favorite, HttpEnv, HttpHistory, HttpRespRecord, HttpSaved, ImageDir,
-    ImageItem, ImageTag, LauncherConfig, LauncherItem, PasswordEntry, ScheduleEntry,
-    ScheduleSubtask,
+    ChatEntry, ClipEntry, DueScheduleReminder, Favorite, HttpEnv, HttpHistory, HttpRespRecord,
+    HttpSaved, ImageDir, ImageItem, ImageSavedView, ImageTag, LauncherConfig, LauncherItem,
+    PasswordEntry, ScheduleEntry, ScheduleSubtask, ShelfItem,
 };
 pub use opencode::{OpenCodeMessageRow, read_opencode_messages};
 pub use settings::{AppSettings, EmbedConfig};

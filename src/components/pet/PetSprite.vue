@@ -1,16 +1,24 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from "vue";
+import { useI18n } from "vue-i18n";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { useUiStore } from "@/stores/ui";
 import { useConfigStore } from "@/stores/config";
 import { usePomodoroStore } from "@/stores/pomodoro";
+import { useNotificationStore } from "@/stores/notifications";
 import { usePetDrag } from "@/composables/usePetDrag";
-import { petWrapSize, spriteSize as normalizeSpriteSize } from "@/lib/windowCtl";
+import {
+  petCollapsedWrapSize,
+  petWrapSize,
+  spriteSize as normalizeSpriteSize,
+} from "@/lib/windowCtl";
 import { isLowPowerMode } from "@/api/system";
 
+const { t } = useI18n();
 const ui = useUiStore();
 const config = useConfigStore();
 const pomo = usePomodoroStore();
+const notif = useNotificationStore();
 
 const dragHandlers = usePetDrag({
   onClick: () => ui.toggleExpanded(),
@@ -35,20 +43,22 @@ async function refreshLowPower() {
 
 const spriteSize = computed(() => normalizeSpriteSize(config.settings.sprite_size));
 
-/** 拖拽命中区/呼吸容器边长：精灵 ≤64 保持既有 68px 手感，更大时跟随放大。 */
-const wrapSize = computed(() => petWrapSize(spriteSize.value));
+/** 收起时为状态胶囊预留空间；展开时保留原来的精灵几何，面板避让计算不变。 */
+const showCountdown = computed(() => pomo.running && !ui.expanded);
+const showClock = computed(() => config.settings.pet_clock === true && !ui.expanded && !showCountdown.value);
+const showStatus = computed(() => showClock.value || showCountdown.value);
+const wrapSize = computed(() =>
+  ui.expanded
+    ? petWrapSize(spriteSize.value)
+    : petCollapsedWrapSize(spriteSize.value, showStatus.value)
+);
 
 const avatarSrc = computed(() => {
   const p = config.settings.pet_avatar;
   return p ? convertFileSrc(p) : "/images/avatar.png";
 });
 
-/** 收起面板且番茄钟计时中时，在精灵上显示倒计时 */
-const showCountdown = computed(() => pomo.running && !ui.expanded);
-
-/** 收起面板且开启时钟时显示当前时间；与倒计时同槽位，计时中让位给倒计时 */
-const showClock = computed(() => config.settings.pet_clock === true && !ui.expanded && !showCountdown.value);
-
+/** 收起面板时显示时钟；番茄钟运行中则在同一状态槽显示倒计时。 */
 const clockText = ref("");
 
 function tickClock() {
@@ -81,7 +91,7 @@ onUnmounted(() => {
 
 <template>
   <div
-    class="pet-wrap absolute top-0 left-0 flex items-center justify-center cursor-grab z-20 touch-none transition-transform duration-200 ease-[ease]"
+    class="pet-wrap absolute top-0 left-0 flex flex-col items-center justify-center gap-[2px] cursor-grab z-20 touch-none transition-transform duration-200 ease-[ease]"
     :class="rootClass"
     :style="{ width: `${wrapSize}px`, height: `${wrapSize}px` }"
     v-bind="dragHandlers"
@@ -95,16 +105,24 @@ onUnmounted(() => {
     />
     <div
       v-if="showCountdown"
-      class="absolute bottom-0 left-1/2 -translate-x-1/2 py-px px-1.5 bg-[rgba(31,41,55,0.8)] text-white text-[10px] font-semibold font-mono leading-[1.5] tracking-[0.5px] rounded-full shadow-[0_1px_4px_rgba(0,0,0,0.28)] pointer-events-none z-[21] select-none"
+      class="relative -translate-y-3 shrink-0 py-px px-1.5 bg-[rgba(31,41,55,0.8)] text-white text-[10px] font-semibold font-mono leading-[1.5] tracking-[0.5px] rounded-full shadow-[0_1px_4px_rgba(0,0,0,0.28)] pointer-events-none z-[21] select-none whitespace-nowrap"
     >
       {{ pomo.display }}
     </div>
     <div
       v-else-if="showClock"
-      class="absolute bottom-0 left-1/2 -translate-x-1/2 py-0 px-1 bg-[rgba(31,41,55,0.6)] text-white text-[11px] font-semibold font-mono leading-[1.5] tracking-[0.5px] rounded-full shadow-[0_1px_3px_rgba(0,0,0,0.16)] pointer-events-none z-[21] select-none"
+      class="relative -translate-y-3 shrink-0 py-0 px-1.5 bg-[rgba(31,41,55,0.65)] text-white text-[10px] font-semibold font-mono leading-[1.5] tracking-[0.4px] rounded-full shadow-[0_1px_3px_rgba(0,0,0,0.16)] pointer-events-none z-[21] select-none whitespace-nowrap"
     >
       {{ clockText }}
     </div>
+    <span
+      v-if="notif.unread > 0"
+      class="absolute top-0.5 right-2.5 z-[22] inline-flex min-w-[16px] h-[16px] items-center justify-center rounded-full bg-[#f56c6c] px-1 text-[9px] font-semibold leading-none text-center shadow-[0_1px_4px_rgba(0,0,0,0.3)] cursor-pointer select-none"
+      :title="t('notif.badgeTip', { n: notif.unread })"
+      @click.stop="notif.clear()"
+    >
+      {{ notif.unread > 99 ? "99+" : notif.unread }}
+    </span>
   </div>
 </template>
 

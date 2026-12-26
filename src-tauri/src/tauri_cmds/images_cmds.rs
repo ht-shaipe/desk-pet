@@ -4,7 +4,7 @@
 
 use std::collections::{HashSet, VecDeque};
 use std::fs;
-use std::io::{BufReader, Read};
+use std::io::{BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -12,6 +12,7 @@ use std::sync::OnceLock;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use deskpet_os::thumbcache::{self, ThumbKind};
 use fast_image_resize::FilterType;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
@@ -41,8 +42,10 @@ const FULL_DISK_SKIPS: &[&str] = &[
     "C:\\Program Files (x86)",
     "C:\\ProgramData",
 ];
-/// 缩略图长边上限。
-const THUMB_EDGE: u32 = 512;
+/// 缩略图缓存子目录(相对 data_dir)。
+const THUMB_DIR: &str = "image_thumbs";
+/// 图片内容的强缓存头(v 参数变更才会破缓存)。
+const CACHE_IMMUTABLE: &str = "max-age=31536000, immutable";
 /// 去重专用任务 key(与 dir_id 空间隔离)。
 const DEDUP_TASK_KEY: i64 = -1;
 /// 近似相似 phash 补算任务 key。
@@ -292,7 +295,7 @@ fn scan_worker(
             .and_then(|n| n.to_str())
             .unwrap_or_default()
             .to_string();
-        let (width, height, taken_at, camera) = photo_meta(path, mtime);
+        let pm = photo_meta(path, mtime);
         let m = deskpet_store::ImageItemMeta {
             dir_id,
             path: path_str.clone(),
@@ -300,10 +303,14 @@ fn scan_worker(
             ext,
             size,
             mtime,
-            width,
-            height,
-            taken_at,
-            camera,
+            width: pm.width,
+            height: pm.height,
+            taken_at: pm.taken_at,
+            camera: pm.camera,
+            lens: pm.lens,
+            gps_lat: pm.gps_lat,
+            gps_lon: pm.gps_lon,
+            orientation: pm.orientation,
             doc: false,
         };
         // 一次锁内完成入库并取回条目,减少与 UI 线程的锁争用
@@ -407,7 +414,7 @@ fn scan_worker(
                             store.get_image_item(item_id).ok().flatten()
                         };
                         let Some(item) = item else { continue };
-                        if let Ok(rel) = ensure_thumbnail(data_ref, &item) {
+                        if let Ok(rel) = ensure_thumbnail(data_ref, &item, ThumbKind::Grid) {
                             let state = app_ref.state::<AppState>();
                             let store = state.store.lock().unwrap();
                             if store.set_image_thumb(item_id, &rel).is_ok() {
@@ -441,6 +448,8 @@ fn scan_worker(
         });
     }
 
+    // 缩略图阶段结束:按预算淘汰最久未访问的缓存,避免无限膨胀
+    let _ = thumbcache::enforce_budget(&data_dir.join(THUMB_DIR), thumbcache::DEFAULT_BUDGET_BYTES);
     let _ = app.emit_to(
         "images",
         "images://scan-progress",
@@ -467,27 +476,69 @@ struct ThumbReady {
     id: i64,
 }
 
-/// 照片元数据:宽高(仅读文件头)+ EXIF 拍摄时间/相机(宽容解析,失败回退 mtime)。
-fn photo_meta(path: &Path, mtime: u64) -> (u32, u32, u64, String) {
-    let (mut width, mut height) = (0u32, 0u32);
-    if let Ok(file) = fs::File::open(path) {
+/// 照片元数据(扫描入库时填充)。
+struct PhotoMeta {
+    width: u32,
+    height: u32,
+    taken_at: u64,
+    camera: String,
+    lens: String,
+    gps_lat: Option<f64>,
+    gps_lon: Option<f64>,
+    orientation: u16,
+}
+
+/// 照片元数据:宽高(仅读文件头)+ EXIF(拍摄时间/相机/镜头/GPS/方向)。
+/// 宽容解析:任一步失败回退 mtime / 空值。
+fn photo_meta(path: &Path, mtime: u64) -> PhotoMeta {
+    let mut meta = PhotoMeta {
+        width: 0,
+        height: 0,
+        taken_at: mtime,
+        camera: String::new(),
+        lens: String::new(),
+        gps_lat: None,
+        gps_lon: None,
+        orientation: 0,
+    };
+    if let Ok(file) = fs::File::open(path)
         // into_dimensions 只读文件头取宽高,不解码像素
-        if let Ok(reader) = image::ImageReader::new(BufReader::new(file)).with_guessed_format()
-            && let Ok(dims) = reader.into_dimensions()
-        {
-            width = dims.0;
-            height = dims.1;
-        }
-        if let Ok(file2) = fs::File::open(path)
-            && let Ok(exif) = exif::Reader::new().read_from_container(&mut BufReader::new(file2))
-        {
-            if let Some(secs) = exif_taken_at(&exif) {
-                return (width, height, secs, exif_camera(&exif));
-            }
-            return (width, height, mtime, exif_camera(&exif));
-        }
+        && let Ok(reader) = image::ImageReader::new(BufReader::new(file)).with_guessed_format()
+        && let Ok(dims) = reader.into_dimensions()
+    {
+        meta.width = dims.0;
+        meta.height = dims.1;
     }
-    (width, height, mtime, String::new())
+    if let Ok(file) = fs::File::open(path)
+        && let Ok(exif) = exif::Reader::new().read_from_container(&mut BufReader::new(file))
+    {
+        meta.taken_at = exif_taken_at(&exif).unwrap_or(mtime);
+        meta.camera = exif_camera(&exif);
+        meta.lens = exif_lens(&exif);
+        meta.orientation = exif_orientation(&exif);
+        (meta.gps_lat, meta.gps_lon) = exif_gps(&exif);
+    }
+    meta
+}
+
+/// 在全部 IFD(含 Exif/GPS 子 IFD)中按 tag 查找字段。
+fn find_exif_field(exif: &exif::Exif, tag: exif::Tag) -> Option<&exif::Field> {
+    exif.fields().find(|f| f.tag == tag)
+}
+
+/// 取 ASCII 字段首个值并去掉尾部 NUL/空白。
+fn exif_ascii(exif: &exif::Exif, tag: exif::Tag) -> String {
+    find_exif_field(exif, tag)
+        .and_then(|f| match &f.value {
+            exif::Value::Ascii(parts) => parts
+                .first()
+                .map(|b| String::from_utf8_lossy(b).to_string()),
+            _ => None,
+        })
+        .unwrap_or_default()
+        .trim()
+        .trim_end_matches('\u{0}')
+        .to_string()
 }
 
 /// EXIF DateTimeOriginal → Unix 秒(EXIF 无时区,按 UTC 折算,仅用于分组排序)。
@@ -513,26 +564,51 @@ fn exif_taken_at(exif: &exif::Exif) -> Option<u64> {
 }
 
 fn exif_camera(exif: &exif::Exif) -> String {
-    let get = |tag: exif::Tag| -> String {
-        exif.get_field(tag, exif::In::PRIMARY)
-            .and_then(|f| match &f.value {
-                exif::Value::Ascii(parts) => parts
-                    .first()
-                    .map(|b| String::from_utf8_lossy(b).to_string()),
-                _ => None,
-            })
-            .unwrap_or_default()
-            .trim()
-            .trim_end_matches('\u{0}')
-            .to_string()
-    };
-    let (make, model) = (get(exif::Tag::Make), get(exif::Tag::Model));
+    let make = exif_ascii(exif, exif::Tag::Make);
+    let model = exif_ascii(exif, exif::Tag::Model);
     match (make.is_empty(), model.is_empty()) {
         (true, true) => String::new(),
         (true, false) => model,
         (false, false) => format!("{make} {model}"),
         (false, true) => make,
     }
+}
+
+fn exif_lens(exif: &exif::Exif) -> String {
+    exif_ascii(exif, exif::Tag::LensModel)
+}
+
+fn exif_orientation(exif: &exif::Exif) -> u16 {
+    find_exif_field(exif, exif::Tag::Orientation)
+        .and_then(|f| match &f.value {
+            exif::Value::Short(v) => v.first().copied(),
+            _ => None,
+        })
+        .unwrap_or(0)
+}
+
+/// GPS 度分秒 → 十进制度,并按半球参考(S/W 取负)。
+fn exif_gps(exif: &exif::Exif) -> (Option<f64>, Option<f64>) {
+    let deg = |tag: exif::Tag| -> Option<f64> {
+        let f = find_exif_field(exif, tag)?;
+        let exif::Value::Rational(v) = &f.value else {
+            return None;
+        };
+        if v.len() < 3 {
+            return None;
+        }
+        let d = v[0].to_f64() + v[1].to_f64() / 60.0 + v[2].to_f64() / 3600.0;
+        d.is_finite().then_some(d)
+    };
+    let mut lat = deg(exif::Tag::GPSLatitude);
+    let mut lon = deg(exif::Tag::GPSLongitude);
+    if exif_ascii(exif, exif::Tag::GPSLatitudeRef).starts_with('S') {
+        lat = lat.map(|x| -x);
+    }
+    if exif_ascii(exif, exif::Tag::GPSLongitudeRef).starts_with('W') {
+        lon = lon.map(|x| -x);
+    }
+    (lat, lon)
 }
 
 /// 天文算法:民用日期时间 → Unix 秒(Howard Hinnant days_from_civil)。
@@ -557,52 +633,132 @@ fn mtime_secs(meta: &fs::Metadata) -> u64 {
 
 /* ---------------- 缩略图 ---------------- */
 
-/// 生成(或复用)条目缩略图:长边 512 WebP q80,落盘 data_dir/image_thumbs/{桶}/{id}.webp。
-/// 返回相对路径(写入 DB 的 thumb 字段);解码失败返回 Err(前端显示占位图标)。
-fn ensure_thumbnail(data_dir: &Path, item: &deskpet_store::ImageItem) -> Result<String, String> {
-    if !item.thumb.is_empty()
-        && fs::metadata(data_dir.join("image_thumbs").join(&item.thumb)).is_ok()
-    {
-        return Ok(item.thumb.clone());
+/// 生成(或复用)条目缩略图,落盘 `data_dir/image_thumbs/{rel_path(kind,id)}`。
+/// Grid 优先用 EXIF 内嵌预览(避免全量解码),Preview 长边更大供查看器使用。
+/// 返回相对缓存根目录的路径(Grid 会写入 DB 的 thumb 字段);失败返回 Err(前端显示占位图标)。
+fn ensure_thumbnail(
+    data_dir: &Path,
+    item: &deskpet_store::ImageItem,
+    kind: ThumbKind,
+) -> Result<String, String> {
+    let root = data_dir.join(THUMB_DIR);
+    let rel = thumbcache::rel_path(kind, item.id);
+    if fs::metadata(root.join(&rel)).is_ok() {
+        // 命中缓存:源文件未变才复用(Preview 不在 DB 追踪,必须比对源 mtime 防陈旧)
+        if cache_is_fresh(&root, &rel, Path::new(&item.path)) {
+            // 刷新 mtime 作为 LRU 访问标记
+            thumbcache::touch(&root, &rel);
+            return Ok(rel);
+        }
     }
-    // in-flight 去重:并行扫描线程与 img:// 协议按需生成可能同时命中同一张
-    static INFLIGHT: OnceLock<Mutex<HashSet<i64>>> = OnceLock::new();
+    // in-flight 去重:并行扫描线程与 img:// 协议按需生成可能同时命中同一张同一级别
+    static INFLIGHT: OnceLock<Mutex<HashSet<(i64, u8)>>> = OnceLock::new();
     let inflight = INFLIGHT.get_or_init(|| Mutex::new(HashSet::new()));
-    if !inflight.lock().unwrap().insert(item.id) {
+    let key = (item.id, kind.key());
+    if !inflight.lock().unwrap().insert(key) {
         return Err("缩略图正在其他线程生成".into());
     }
-    let result = build_thumbnail(data_dir, item);
-    inflight.lock().unwrap().remove(&item.id);
+    let result = build_thumbnail(&root, item, kind, &rel);
+    inflight.lock().unwrap().remove(&key);
     result
 }
 
-fn build_thumbnail(data_dir: &Path, item: &deskpet_store::ImageItem) -> Result<String, String> {
-    let bytes = fs::read(&item.path).map_err(|e| format!("读取原图失败: {e}"))?;
-    let img = deskpet_os::imaging::decode_rgba(&bytes).map_err(|e| e.to_string())?;
+fn build_thumbnail(
+    root: &Path,
+    item: &deskpet_store::ImageItem,
+    kind: ThumbKind,
+    rel: &str,
+) -> Result<String, String> {
+    // Grid:优先 EXIF 内嵌缩略图(通常只有几十 KB,解码远快于原图);
+    // Preview:内嵌图太小,直接解码原图按需缩放。
+    let embedded = if kind == ThumbKind::Grid {
+        load_embedded_thumbnail(Path::new(&item.path))
+    } else {
+        None
+    };
+    let img = match embedded {
+        Some(bytes) => deskpet_os::imaging::decode_rgba(&bytes).map_err(|e| e.to_string())?,
+        None => {
+            let bytes = fs::read(&item.path).map_err(|e| format!("读取原图失败: {e}"))?;
+            deskpet_os::imaging::decode_rgba(&bytes).map_err(|e| e.to_string())?
+        }
+    };
     let (w, h) = img.dimensions();
     let m = w.max(h);
-    let resized = if m > THUMB_EDGE {
-        let scale = THUMB_EDGE as f64 / m as f64;
+    let edge = kind.edge();
+    let resized = if m > edge {
+        let scale = edge as f64 / m as f64;
         let nw = ((w as f64 * scale).round() as u32).max(1);
         let nh = ((h as f64 * scale).round() as u32).max(1);
         deskpet_os::imaging::resize_rgba(&img, nw, nh, FilterType::Bilinear)
     } else {
         img
     };
-    let encoded = deskpet_os::imaging::encode_fmt(&resized, deskpet_os::imaging::EncFmt::Webp, 80)
-        .map_err(|e| e.to_string())?;
-    let rel = format!("{:02x}/{}.webp", (item.id / 256) % 256, item.id);
-    let full = data_dir.join("image_thumbs").join(&rel);
+    let encoded = deskpet_os::imaging::encode_fmt(
+        &resized,
+        deskpet_os::imaging::EncFmt::Webp,
+        kind.quality(),
+    )
+    .map_err(|e| e.to_string())?;
+    let full = root.join(rel);
     if let Some(parent) = full.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
     fs::write(&full, encoded).map_err(|e| e.to_string())?;
-    Ok(rel)
+    maybe_enforce_budget(root);
+    Ok(rel.to_string())
 }
 
+/// 缓存文件是否不旧于源文件(无法判断时保守沿用,避免反复重建)。
+fn cache_is_fresh(root: &Path, rel: &str, src: &Path) -> bool {
+    let cache_m = fs::metadata(root.join(rel)).and_then(|m| m.modified()).ok();
+    let src_m = fs::metadata(src).and_then(|m| m.modified()).ok();
+    match (cache_m, src_m) {
+        (Some(c), Some(s)) => c >= s,
+        _ => true,
+    }
+}
+
+/// 读取 JPEG 文件头部若干字节并提取 EXIF 内嵌缩略图;非 JPEG 或无内嵌图返回 None。
+fn load_embedded_thumbnail(path: &Path) -> Option<Vec<u8>> {
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase())?;
+    if ext != "jpg" && ext != "jpeg" {
+        return None;
+    }
+    // 内嵌缩略图位于 APP1/EXIF 段,通常在前 512KB 内;只读头部避免整文件 I/O
+    let mut file = fs::File::open(path).ok()?;
+    let mut buf = vec![0u8; 512 * 1024];
+    let n = file.read(&mut buf).ok()?;
+    buf.truncate(n);
+    deskpet_os::imaging::embedded_jpeg_thumbnail(&buf)
+}
+
+/// 每累计 128 次生成检查一次缓存预算(全量扫描目录较贵,做节流)。
+fn maybe_enforce_budget(root: &Path) {
+    static TICK: AtomicU64 = AtomicU64::new(0);
+    let n = TICK.fetch_add(1, Ordering::Relaxed) + 1;
+    if n.is_multiple_of(128) {
+        let _ = thumbcache::enforce_budget(root, thumbcache::DEFAULT_BUDGET_BYTES);
+    }
+}
+
+/// 删除缓存文件;对 Grid 路径同时清掉同 id 的 Preview 缓存。
 fn remove_thumb_files(data_dir: &Path, thumbs: &[String]) {
+    let root = data_dir.join(THUMB_DIR);
     for t in thumbs {
-        let _ = fs::remove_file(data_dir.join("image_thumbs").join(t));
+        if t.is_empty() {
+            continue;
+        }
+        let _ = fs::remove_file(root.join(t));
+        if !t.starts_with("preview/")
+            && let Some(stem) = Path::new(t).file_stem().and_then(|s| s.to_str())
+            && let Ok(id) = stem.parse::<i64>()
+        {
+            let _ = fs::remove_file(root.join(thumbcache::rel_path(ThumbKind::Preview, id)));
+        }
     }
 }
 
@@ -623,6 +779,8 @@ pub struct ImageQueryDto {
     pub doc_only: bool,
     pub tag_id: Option<i64>,
     pub search: String,
+    /// 隐藏小图:长边小于该值即过滤;0 = 不过滤
+    pub min_edge: u32,
     pub limit: u32,
     pub offset: u64,
 }
@@ -647,6 +805,7 @@ pub async fn images_query(app: AppHandle, query: ImageQueryDto) -> Result<ImageP
             photo_only: !query.doc_only,
             tag_id: query.tag_id,
             search: query.search,
+            min_edge: query.min_edge,
             limit: query.limit,
             offset: query.offset,
         };
@@ -736,6 +895,7 @@ pub async fn images_add_tag(
     app: AppHandle,
     name: String,
     color: String,
+    parent_id: Option<i64>,
 ) -> Result<deskpet_store::ImageTag, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let name = name.trim().to_string();
@@ -745,7 +905,7 @@ pub async fn images_add_tag(
         let state = app.state::<AppState>();
         let store = state.store.lock().unwrap();
         store
-            .add_image_tag(&name, &color)
+            .add_image_tag(&name, &color, parent_id.unwrap_or(0))
             .map_err(|e| e.to_string())
     })
     .await
@@ -781,13 +941,61 @@ pub async fn images_rename_tag(
     id: i64,
     name: String,
     color: String,
+    parent_id: Option<i64>,
 ) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
         let store = state.store.lock().unwrap();
         store
-            .rename_image_tag(id, name.trim(), &color)
+            .rename_image_tag(id, name.trim(), &color, parent_id.unwrap_or(0))
             .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| format!("操作失败: {e}"))?
+}
+
+/* ---------------- 保存视图(Smart Album) ---------------- */
+
+#[tauri::command]
+pub async fn images_list_saved_views(
+    app: AppHandle,
+) -> Result<Vec<deskpet_store::ImageSavedView>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let store = state.store.lock().unwrap();
+        store.list_image_saved_views().map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| format!("查询失败: {e}"))?
+}
+
+#[tauri::command]
+pub async fn images_add_saved_view(
+    app: AppHandle,
+    name: String,
+    query: String,
+) -> Result<deskpet_store::ImageSavedView, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let name = name.trim().to_string();
+        if name.is_empty() {
+            return Err("视图名不能为空".into());
+        }
+        let state = app.state::<AppState>();
+        let store = state.store.lock().unwrap();
+        store
+            .add_image_saved_view(&name, &query)
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| format!("操作失败: {e}"))?
+}
+
+#[tauri::command]
+pub async fn images_delete_saved_view(app: AppHandle, id: i64) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let store = state.store.lock().unwrap();
+        store.delete_image_saved_view(id).map_err(|e| e.to_string())
     })
     .await
     .map_err(|e| format!("操作失败: {e}"))?
@@ -1026,8 +1234,23 @@ fn mime_by_ext(ext: &str) -> &'static str {
 
 /// img:// 协议处理:thumb/{id} 或 full/{id}。路径一律按 id 从 DB 反查,杜绝目录遍历。
 /// 注意:调用方须在阻塞线程执行(解码原图是重活,严禁占用主线程)。
-pub fn handle_img_protocol(app: &AppHandle, uri: &str) -> tauri::http::Response<CowBytes> {
-    use tauri::http::header::{CACHE_CONTROL, CONTENT_TYPE};
+/// img:// 协议处理:thumb/{id}、preview/{id} 或 full/{id};路径按 id 从 DB 反查,杜绝目录遍历。
+/// 支持 HEAD 与 Range(206) 请求:大图/视频由 WebView 分段拉取,避免整文件读入内存。
+/// 注意:调用方须在阻塞线程执行(解码原图是重活,严禁占用主线程)。
+pub fn handle_img_protocol(
+    app: &AppHandle,
+    req: &tauri::http::Request<Vec<u8>>,
+) -> tauri::http::Response<CowBytes> {
+    use tauri::http::Method;
+    use tauri::http::header::RANGE;
+
+    let uri = req.uri().to_string();
+    let is_head = req.method() == Method::HEAD;
+    let range = req
+        .headers()
+        .get(RANGE)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string);
 
     let not_found = || {
         tauri::http::Response::builder()
@@ -1035,12 +1258,12 @@ pub fn handle_img_protocol(app: &AppHandle, uri: &str) -> tauri::http::Response<
             .body(CowBytes::Borrowed(b"not found" as &[u8]))
             .unwrap()
     };
-    // 兼容 img://localhost/thumb/3 与 Windows 的 http://img.localhost/thumb/3 两种形态
-    let (kind, rest) = if let Some(pos) = uri.find("/thumb/") {
-        ("thumb", &uri[pos + "/thumb/".len()..])
-    } else if let Some(pos) = uri.find("/full/") {
-        ("full", &uri[pos + "/full/".len()..])
-    } else {
+
+    // 兼容 img://localhost/{kind}/{id} 与 Windows 的 http://img.localhost/{kind}/{id} 两种形态
+    let Some((kind, rest)) = ["/thumb/", "/preview/", "/full/"].iter().find_map(|seg| {
+        uri.find(seg)
+            .map(|pos| (seg.trim_matches('/'), &uri[pos + seg.len()..]))
+    }) else {
         return not_found();
     };
     let id_str = rest.split(['?', '&', '/']).next().unwrap_or("");
@@ -1050,57 +1273,200 @@ pub fn handle_img_protocol(app: &AppHandle, uri: &str) -> tauri::http::Response<
     let Ok(data_dir) = data_dir(app) else {
         return not_found();
     };
-    let state = app.state::<AppState>();
-    let store = state.store.lock().unwrap();
-    let Ok(Some(item)) = store.get_image_item(id) else {
+    let item = {
+        let state = app.state::<AppState>();
+        let store = state.store.lock().unwrap();
+        match store.get_image_item(id) {
+            Ok(Some(item)) => item,
+            _ => return not_found(),
+        }
+    };
+
+    if kind == "full" {
+        return serve_full(Path::new(&item.path), &item.ext, range.as_deref(), is_head)
+            .unwrap_or_else(not_found);
+    }
+    let Some(thumb_kind) = ThumbKind::parse(kind) else {
         return not_found();
     };
-    drop(store);
-
-    match kind {
-        "thumb" => {
-            // 扫描进行中不按需生成:流水线会产出并推 thumb-ready 刷新,
-            // 避免首次渲染几十个并发解码任务挤占 CPU
-            if item.thumb.is_empty() {
-                let tasks_active = {
-                    let state = app.state::<AppState>();
-                    !state.image_tasks.lock().unwrap().is_empty()
-                };
-                if tasks_active {
-                    return not_found();
-                }
-            }
-            // 未生成则按需生成(与扫描期生成同一实现,结果幂等)
-            let thumb = match ensure_thumbnail(&data_dir, &item) {
-                Ok(rel) => {
-                    let state = app.state::<AppState>();
-                    let store = state.store.lock().unwrap();
-                    let _ = store.set_image_thumb(id, &rel);
-                    rel
-                }
-                Err(_) => return not_found(),
-            };
-            match fs::read(data_dir.join("image_thumbs").join(&thumb)) {
-                Ok(bytes) => tauri::http::Response::builder()
-                    .status(200)
-                    .header(CONTENT_TYPE, "image/webp")
-                    .header(CACHE_CONTROL, "max-age=31536000, immutable")
-                    .body(CowBytes::Owned(bytes))
-                    .unwrap(),
-                Err(_) => not_found(),
-            }
+    // 扫描进行中不按需生成 Grid:流水线会产出并推 thumb-ready 刷新,
+    // 避免首次渲染几十个并发解码任务挤占 CPU。Preview 只由查看器按需触发。
+    if thumb_kind == ThumbKind::Grid && item.thumb.is_empty() {
+        let tasks_active = {
+            let state = app.state::<AppState>();
+            !state.image_tasks.lock().unwrap().is_empty()
+        };
+        if tasks_active {
+            return not_found();
         }
-        "full" => match fs::read(&item.path) {
-            Ok(bytes) => tauri::http::Response::builder()
-                .status(200)
-                .header(CONTENT_TYPE, mime_by_ext(&item.ext))
-                .header(CACHE_CONTROL, "max-age=31536000, immutable")
-                .body(CowBytes::Owned(bytes))
-                .unwrap(),
-            Err(_) => not_found(),
-        },
-        _ => not_found(),
     }
+    let rel = match ensure_thumbnail(&data_dir, &item, thumb_kind) {
+        Ok(rel) => rel,
+        Err(_) => return not_found(),
+    };
+    if thumb_kind == ThumbKind::Grid {
+        let state = app.state::<AppState>();
+        let store = state.store.lock().unwrap();
+        let _ = store.set_image_thumb(id, &rel);
+    }
+    let Ok(bytes) = fs::read(data_dir.join(THUMB_DIR).join(&rel)) else {
+        return not_found();
+    };
+    serve_bytes(bytes, "image/webp", range.as_deref(), is_head)
+}
+
+/// 原图服务:HEAD 只回头;Range 只读请求区间;否则整文件。
+fn serve_full(
+    path: &Path,
+    ext: &str,
+    range: Option<&str>,
+    is_head: bool,
+) -> Option<tauri::http::Response<CowBytes>> {
+    use tauri::http::header::{ACCEPT_RANGES, CACHE_CONTROL, CONTENT_LENGTH, CONTENT_TYPE};
+
+    let total = fs::metadata(path).ok()?.len();
+    let mime = mime_by_ext(ext);
+    if is_head {
+        return tauri::http::Response::builder()
+            .status(200)
+            .header(CONTENT_TYPE, mime)
+            .header(ACCEPT_RANGES, "bytes")
+            .header(CONTENT_LENGTH, total.to_string())
+            .header(CACHE_CONTROL, CACHE_IMMUTABLE)
+            .body(CowBytes::Borrowed(b"" as &[u8]))
+            .ok();
+    }
+    if let Some(header) = range {
+        let Some((start, end)) = parse_range(header, total) else {
+            return Some(range_unsatisfiable(total));
+        };
+        let mut file = fs::File::open(path).ok()?;
+        file.seek(SeekFrom::Start(start)).ok()?;
+        let mut buf = vec![0u8; (end - start + 1) as usize];
+        file.read_exact(&mut buf).ok()?;
+        return Some(partial_response(buf, mime, start, end, total));
+    }
+    tauri::http::Response::builder()
+        .status(200)
+        .header(CONTENT_TYPE, mime)
+        .header(ACCEPT_RANGES, "bytes")
+        .header(CACHE_CONTROL, CACHE_IMMUTABLE)
+        .body(CowBytes::Owned(fs::read(path).ok()?))
+        .ok()
+}
+
+/// 内存字节响应(缩略图/预览):支持 HEAD 与单区间 Range。
+fn serve_bytes(
+    bytes: Vec<u8>,
+    mime: &'static str,
+    range: Option<&str>,
+    is_head: bool,
+) -> tauri::http::Response<CowBytes> {
+    use tauri::http::header::{ACCEPT_RANGES, CACHE_CONTROL, CONTENT_LENGTH, CONTENT_TYPE};
+
+    let total = bytes.len() as u64;
+    if let Some(header) = range {
+        let Some((start, end)) = parse_range(header, total) else {
+            return range_unsatisfiable(total);
+        };
+        let slice = bytes[start as usize..=end as usize].to_vec();
+        let len = slice.len();
+        let body = if is_head {
+            CowBytes::Owned(Vec::new())
+        } else {
+            CowBytes::Owned(slice)
+        };
+        return tauri::http::Response::builder()
+            .status(206)
+            .header(CONTENT_TYPE, mime)
+            .header(ACCEPT_RANGES, "bytes")
+            .header(CONTENT_LENGTH, len.to_string())
+            .header(
+                tauri::http::header::CONTENT_RANGE,
+                format!("bytes {start}-{end}/{total}"),
+            )
+            .header(CACHE_CONTROL, CACHE_IMMUTABLE)
+            .body(body)
+            .unwrap();
+    }
+    let body = if is_head {
+        CowBytes::Owned(Vec::new())
+    } else {
+        CowBytes::Owned(bytes)
+    };
+    tauri::http::Response::builder()
+        .status(200)
+        .header(CONTENT_TYPE, mime)
+        .header(ACCEPT_RANGES, "bytes")
+        .header(CONTENT_LENGTH, total.to_string())
+        .header(CACHE_CONTROL, CACHE_IMMUTABLE)
+        .body(body)
+        .unwrap()
+}
+
+/// 206 分段响应。
+fn partial_response(
+    bytes: Vec<u8>,
+    mime: &'static str,
+    start: u64,
+    end: u64,
+    total: u64,
+) -> tauri::http::Response<CowBytes> {
+    use tauri::http::header::{ACCEPT_RANGES, CACHE_CONTROL, CONTENT_LENGTH, CONTENT_TYPE};
+
+    let len = bytes.len();
+    tauri::http::Response::builder()
+        .status(206)
+        .header(CONTENT_TYPE, mime)
+        .header(ACCEPT_RANGES, "bytes")
+        .header(CONTENT_LENGTH, len.to_string())
+        .header(
+            tauri::http::header::CONTENT_RANGE,
+            format!("bytes {start}-{end}/{total}"),
+        )
+        .header(CACHE_CONTROL, CACHE_IMMUTABLE)
+        .body(CowBytes::Owned(bytes))
+        .unwrap()
+}
+
+/// 416 区间无法满足。
+fn range_unsatisfiable(total: u64) -> tauri::http::Response<CowBytes> {
+    use tauri::http::header::CONTENT_RANGE;
+
+    tauri::http::Response::builder()
+        .status(416)
+        .header(CONTENT_RANGE, format!("bytes */{total}"))
+        .body(CowBytes::Borrowed(b"range not satisfiable" as &[u8]))
+        .unwrap()
+}
+
+/// 解析单区间 `Range: bytes=start-end`,返回闭区间 [start, end]。
+fn parse_range(header: &str, total: u64) -> Option<(u64, u64)> {
+    if total == 0 {
+        return None;
+    }
+    let spec = header.trim().strip_prefix("bytes=")?;
+    let spec = spec.split(',').next()?.trim();
+    let (a, b) = spec.split_once('-')?;
+    let (start, end) = if a.trim().is_empty() {
+        let n: u64 = b.trim().parse().ok()?;
+        if n == 0 {
+            return None;
+        }
+        (total.saturating_sub(n), total - 1)
+    } else {
+        let start: u64 = a.trim().parse().ok()?;
+        let end = if b.trim().is_empty() {
+            total - 1
+        } else {
+            b.trim().parse::<u64>().ok()?
+        };
+        (start, end)
+    };
+    if start > end || start >= total {
+        return None;
+    }
+    Some((start, end.min(total - 1)))
 }
 
 /* ---------------- 工具 ---------------- */
@@ -1164,8 +1530,8 @@ fn file_phash(path: &Path) -> Result<String, String> {
     }
     // 32x32 DCT-II（手动实现，避免引入新依赖）
     let mut dct = [[0f64; 32]; 32];
-    for u in 0..32 {
-        for v in 0..32 {
+    for (u, row) in dct.iter_mut().enumerate() {
+        for (v, cell) in row.iter_mut().enumerate() {
             let mut sum = 0f64;
             for x in 0..32 {
                 for y in 0..32 {
@@ -1174,16 +1540,16 @@ fn file_phash(path: &Path) -> Result<String, String> {
                         * ((std::f64::consts::PI * (2 * y + 1) as f64 * v as f64) / 64.0).cos();
                 }
             }
-            dct[u][v] = sum / 16.0; // 1/4 * 1/4
+            *cell = sum / 16.0; // 1/4 * 1/4
         }
     }
     // 取左上 8x8 低频（跳过 DC），64 个系数 → 64bit 哈希
     let mut bits = [false; 64];
     let mut idx = 0usize;
     let mut values = [0f64; 64];
-    for u in 1..8 {
-        for v in 0..8 {
-            values[idx] = dct[u][v];
+    for row in dct.iter().take(8).skip(1) {
+        for &val in row.iter().take(8) {
+            values[idx] = val;
             idx += 1;
         }
     }
@@ -1198,4 +1564,99 @@ fn file_phash(path: &Path) -> Result<String, String> {
         }
     }
     Ok(format!("{hash:016x}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_range_cases() {
+        assert_eq!(parse_range("bytes=0-99", 1000), Some((0, 99)));
+        assert_eq!(parse_range("bytes=500-", 1000), Some((500, 999)));
+        assert_eq!(parse_range("bytes=-100", 1000), Some((900, 999)));
+        // 尾部越界钳制到 total-1
+        assert_eq!(parse_range("bytes=0-1999", 1000), Some((0, 999)));
+        // 起点越界 / start>end / 非法单位 / 空尾 / total=0 均不可满足
+        assert_eq!(parse_range("bytes=1000-1099", 1000), None);
+        assert_eq!(parse_range("bytes=200-100", 1000), None);
+        assert_eq!(parse_range("items=0-1", 1000), None);
+        assert_eq!(parse_range("bytes=-0", 1000), None);
+        assert_eq!(parse_range("bytes=0-9", 0), None);
+        // 多区间只取第一段
+        assert_eq!(parse_range("bytes=0-9,20-29", 100), Some((0, 9)));
+    }
+
+    #[test]
+    fn cache_freshness_compares_source_mtime() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("a.jpg");
+        let rel = "00/1.webp";
+        let cache = dir.path().join(rel);
+        std::fs::create_dir_all(cache.parent().unwrap()).unwrap();
+        std::fs::write(&src, b"x").unwrap();
+        std::fs::write(&cache, b"y").unwrap();
+
+        // 缓存比源旧 → 陈旧
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
+        std::fs::File::open(&cache)
+            .unwrap()
+            .set_modified(old)
+            .unwrap();
+        assert!(!cache_is_fresh(dir.path(), rel, &src));
+
+        // 缓存比源新 → 新鲜
+        std::fs::File::open(&cache)
+            .unwrap()
+            .set_modified(std::time::SystemTime::now())
+            .unwrap();
+        assert!(cache_is_fresh(dir.path(), rel, &src));
+    }
+
+    fn sample_item(id: i64, path: &Path) -> deskpet_store::ImageItem {
+        deskpet_store::ImageItem {
+            id,
+            dir_id: 1,
+            path: path.to_string_lossy().to_string(),
+            name: "photo.jpg".into(),
+            ext: "jpg".into(),
+            size: 1,
+            mtime: 1,
+            width: 64,
+            height: 48,
+            taken_at: 1,
+            camera: String::new(),
+            lens: String::new(),
+            gps_lat: None,
+            gps_lon: None,
+            orientation: 1,
+            is_fav: false,
+            doc: false,
+            thumb: String::new(),
+            hash: String::new(),
+            phash: String::new(),
+        }
+    }
+
+    /// 真实 JPEG → Grid/Preview 两级缓存落盘,且输出为 WebP。
+    #[test]
+    fn build_thumbnail_writes_webp_for_both_tiers() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("photo.jpg");
+        let img = image::RgbImage::from_fn(64, 48, |x, y| {
+            image::Rgb([(x * 4) as u8, (y * 5) as u8, 120])
+        });
+        img.save(&src).unwrap();
+
+        let item = sample_item(7, &src);
+        let root = dir.path().join("image_thumbs");
+        for kind in [ThumbKind::Grid, ThumbKind::Preview] {
+            let rel = deskpet_os::thumbcache::rel_path(kind, item.id);
+            let got = build_thumbnail(&root, &item, kind, &rel).unwrap();
+            assert_eq!(got, rel);
+            let bytes = std::fs::read(root.join(&got)).unwrap();
+            assert_eq!(&bytes[..4], b"RIFF", "应为 WebP 容器");
+            assert_eq!(&bytes[8..12], b"WEBP");
+        }
+    }
 }

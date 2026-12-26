@@ -1,7 +1,8 @@
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use serde::Serialize;
-use std::fs;
+use std::fs::{self, OpenOptions};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -89,7 +90,7 @@ pub fn list_images(dir: &Path) -> Result<Vec<ImageFileInfo>> {
     Ok(files)
 }
 
-/// 将压缩结果字节写入 `dir/compressed/{stem}.min.{ext}`，不覆盖源文件。
+/// 将压缩结果字节写入 `dir/compressed/{stem}.min.{ext}`，不覆盖已有文件。
 pub fn write_compressed(dir: &Path, src_name: &str, ext: &str, bytes: &[u8]) -> Result<PathBuf> {
     let stem = Path::new(src_name)
         .file_stem()
@@ -97,9 +98,26 @@ pub fn write_compressed(dir: &Path, src_name: &str, ext: &str, bytes: &[u8]) -> 
         .ok_or_else(|| OsError::Other("无效的文件名".into()))?;
     let out = dir.join("compressed");
     fs::create_dir_all(&out)?;
-    let path = out.join(format!("{stem}.min.{ext}"));
-    fs::write(&path, bytes)?;
-    Ok(path)
+    for suffix in 1..=u32::MAX {
+        let name = if suffix == 1 {
+            format!("{stem}.min.{ext}")
+        } else {
+            format!("{stem}.min-{suffix}.{ext}")
+        };
+        let path = out.join(name);
+        match OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(mut file) => {
+                if let Err(error) = file.write_all(bytes) {
+                    let _ = fs::remove_file(&path);
+                    return Err(error.into());
+                }
+                return Ok(path);
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Err(OsError::Other("压缩输出文件名已用尽".into()))
 }
 
 /// 在文件管理器中定位并高亮该文件。
@@ -214,11 +232,17 @@ mod tests {
     }
 
     #[test]
-    fn write_compressed_uses_min_naming() {
+    fn write_compressed_uses_min_naming_without_overwriting() {
         let dir = tempfile::tempdir().unwrap();
-        let path = write_compressed(dir.path(), "photo-1.jpg", "png", b"png-bytes").unwrap();
-        assert_eq!(path, dir.path().join("compressed").join("photo-1.min.png"));
-        assert!(path.is_file());
+        let first = write_compressed(dir.path(), "photo-1.jpg", "png", b"preview-one").unwrap();
+        let second = write_compressed(dir.path(), "photo-1.jpg", "png", b"preview-two").unwrap();
+        assert_eq!(first, dir.path().join("compressed").join("photo-1.min.png"));
+        assert_eq!(
+            second,
+            dir.path().join("compressed").join("photo-1.min-2.png")
+        );
+        assert_eq!(fs::read(first).unwrap(), b"preview-one");
+        assert_eq!(fs::read(second).unwrap(), b"preview-two");
     }
 
     #[test]

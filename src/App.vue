@@ -10,6 +10,7 @@ import PetSprite from "@/components/pet/PetSprite.vue";
 import PanelContainer from "@/components/layout/PanelContainer.vue";
 import { useUiStore } from "@/stores/ui";
 import { useConfigStore } from "@/stores/config";
+import { usePomodoroStore } from "@/stores/pomodoro";
 import { useClipboardStore } from "@/stores/clipboard";
 import { useLauncherStore } from "@/stores/launcher";
 import { useFavoritesStore } from "@/stores/favorites";
@@ -31,6 +32,7 @@ import { startScheduleReminder, stopScheduleReminder } from "@/composables/useSc
 
 const ui = useUiStore();
 const config = useConfigStore();
+const pomo = usePomodoroStore();
 const { t } = useI18n();
 const win = getCurrentWindow();
 
@@ -200,7 +202,10 @@ watch(
     if (expanded) {
       await expandWindow();
     } else {
-      await collapseWindow(config.settings.sprite_size);
+      await collapseWindow(
+        config.settings.sprite_size,
+        config.settings.pet_clock === true || pomo.running
+      );
       // 就地收起可能改变了精灵位置：程序化 setPosition 不保证触发 onMoved，这里显式同步持久化
       const pos = await win.outerPosition();
       config.onWindowMoved({ x: pos.x, y: pos.y });
@@ -208,15 +213,15 @@ watch(
   }
 );
 
-// 精灵大小变化：折叠态同步放大窗口（视觉中心钉住）；程序化 setPosition 需显式持久化位置。
+// 精灵大小 / 时钟 / 番茄倒计时状态变化：折叠态同步窗口尺寸并钉住视觉中心。
 // petGeomReady=false（init 进行中）与展开态均跳过：前者防与 initWindowPosition 竞态，后者由收起逻辑兜底。
 watch(
-  () => config.settings.sprite_size,
-  (v) => {
+  () => [config.settings.sprite_size, config.settings.pet_clock === true || pomo.running] as const,
+  ([sprite, withStatus]) => {
     if (!petGeomReady || ui.expanded) {
       return;
     }
-    void syncPetWindowSize(v)
+    void syncPetWindowSize(sprite, withStatus)
       .then(async () => {
         const pos = await win.outerPosition();
         config.onWindowMoved({ x: pos.x, y: pos.y });

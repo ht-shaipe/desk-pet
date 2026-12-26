@@ -1,5 +1,5 @@
-use deskpet_store::{ScheduleEntry, ScheduleSubtask};
-use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
+use deskpet_store::{DueScheduleReminder, ScheduleEntry, ScheduleSubtask};
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 
 use crate::state::AppState;
 
@@ -8,6 +8,18 @@ fn now_ms() -> i64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
         .unwrap_or(0)
+}
+
+/// 校验前端传入的日期键（YYYY-MM-DD），非法值直接丢弃。
+fn is_valid_date_key(s: &str) -> bool {
+    let bytes = s.as_bytes();
+    bytes.len() == 10
+        && bytes[4] == b'-'
+        && bytes[7] == b'-'
+        && bytes
+            .iter()
+            .enumerate()
+            .all(|(i, b)| i == 4 || i == 7 || b.is_ascii_digit())
 }
 
 #[tauri::command]
@@ -49,8 +61,7 @@ pub fn schedule_upsert(app: AppHandle, mut item: ScheduleEntry) -> Result<Schedu
         "todo" | "done" | "cancelled" => {}
         _ => item.status = "todo".into(),
     }
-    // 改了开始时间/提醒设置时，若未到期则允许重新提醒：reminded_at 由前端决定是否清空；
-    // 这里不强行清空，避免编辑备注时重复提醒。
+    // 开始提醒与结束提醒状态由前端按对应时间变更时清空；这里不强行重置，避免编辑备注时重复提醒。
     app.state::<AppState>()
         .store
         .lock()
@@ -85,7 +96,7 @@ pub fn schedule_mark_status(app: AppHandle, id: String, status: String) -> Resul
 }
 
 #[tauri::command]
-pub fn schedule_due(app: AppHandle) -> Vec<ScheduleEntry> {
+pub fn schedule_due(app: AppHandle) -> Vec<DueScheduleReminder> {
     app.state::<AppState>()
         .store
         .lock()
@@ -96,36 +107,54 @@ pub fn schedule_due(app: AppHandle) -> Vec<ScheduleEntry> {
 }
 
 #[tauri::command]
-pub fn schedule_mark_reminded(app: AppHandle, id: String) -> Result<(), String> {
+pub fn schedule_mark_reminded(
+    app: AppHandle,
+    id: String,
+    reminder_kind: String,
+) -> Result<(), String> {
+    if !matches!(reminder_kind.as_str(), "start" | "end") {
+        return Err("invalid reminder kind".into());
+    }
     app.state::<AppState>()
         .store
         .lock()
         .unwrap()
-        .mark_schedule_reminded(&id, now_ms())
+        .mark_schedule_reminded(&id, &reminder_kind, now_ms())
         .map_err(|e| e.to_string())
 }
 
 /// 打开（或聚焦）日程独立窗口，返回是否为新创建。
+/// 传 `date`（YYYY-MM-DD）时：新建窗口走 URL 参数定位；窗口已存在则发
+/// `schedule://select-date` 事件让前端跳到该日。
 #[tauri::command]
-pub async fn schedule_open(app: AppHandle) -> Result<bool, String> {
+pub async fn schedule_open(app: AppHandle, date: Option<String>) -> Result<bool, String> {
+    let date = date.filter(|d| is_valid_date_key(d));
     let (tx, rx) = tokio::sync::oneshot::channel();
     let app_for_window = app.clone();
     app.run_on_main_thread(move || {
-        let created = WebviewWindowBuilder::new(
-            &app_for_window,
-            "schedule",
-            WebviewUrl::App("index.html?view=schedule".into()),
-        )
-        .title("日程")
-        .inner_size(760.0, 780.0)
-        .min_inner_size(640.0, 600.0)
-        .resizable(true)
-        .decorations(false)
-        .transparent(true)
-        .shadow(true)
-        .build()
-        .is_ok();
+        let exists = app_for_window.get_webview_window("schedule").is_some();
+        let created = if exists {
+            false
+        } else {
+            let url = match &date {
+                Some(d) => format!("index.html?view=schedule&date={d}"),
+                None => "index.html?view=schedule".to_string(),
+            };
+            WebviewWindowBuilder::new(&app_for_window, "schedule", WebviewUrl::App(url.into()))
+                .title("日程")
+                .inner_size(760.0, 780.0)
+                .min_inner_size(640.0, 600.0)
+                .resizable(true)
+                .decorations(false)
+                .transparent(true)
+                .shadow(true)
+                .build()
+                .is_ok()
+        };
         if let Some(window) = app_for_window.get_webview_window("schedule") {
+            if let Some(d) = date {
+                let _ = window.emit("schedule://select-date", d);
+            }
             #[cfg(target_os = "macos")]
             if let Ok(ns_window) = window.ns_window() {
                 unsafe {
@@ -152,6 +181,17 @@ pub fn schedule_list_subtasks(app: AppHandle, schedule_id: String) -> Vec<Schedu
         .unwrap()
         .list_schedule_subtasks(&schedule_id)
         .inspect_err(|e| eprintln!("[schedule] list_subtasks failed: {e}"))
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+pub fn schedule_list_all_subtasks(app: AppHandle) -> Vec<ScheduleSubtask> {
+    app.state::<AppState>()
+        .store
+        .lock()
+        .unwrap()
+        .list_all_schedule_subtasks()
+        .inspect_err(|e| eprintln!("[schedule] list_all_subtasks failed: {e}"))
         .unwrap_or_default()
 }
 

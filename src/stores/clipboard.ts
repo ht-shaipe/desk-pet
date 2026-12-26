@@ -8,6 +8,7 @@ import {
   deleteClipboardEntries,
   deleteClipboardEntry,
   getClipboardHistory,
+  setClipboardPinned,
 } from "@/api/clipboard";
 import type { ClipEntry } from "@/types";
 
@@ -41,6 +42,12 @@ export const useClipboardStore = defineStore("clipboard", () => {
     await refresh();
   }
 
+  /** 置顶/取消置顶（置顶条目不参与条数与图片体积淘汰）。 */
+  async function pin(id: string, pinned: boolean) {
+    await setClipboardPinned(id, pinned);
+    await refresh();
+  }
+
   /** 批量删除（按类型/日期条件清空用），一次落库。 */
   async function removeMany(ids: string[]) {
     await deleteClipboardEntries(ids);
@@ -56,5 +63,5 @@ export const useClipboardStore = defineStore("clipboard", () => {
     unlisten?.();
   }
 
-  return { entries, init, refresh, copy, remove, removeMany, clearAll, dispose };
+  return { entries, init, refresh, copy, remove, removeMany, clearAll, pin, dispose };
 });

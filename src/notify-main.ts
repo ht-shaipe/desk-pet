@@ -9,6 +9,10 @@ import { i18n } from "@/i18n";
 interface SessionDonePayload {
   title: string;
   message: string;
+  /** schedule 时采用分层布局展示事项名、提醒阶段和日程时间 */
+  kind?: "schedule";
+  badge?: string;
+  detail?: string;
   /** 消息时间戳（秒，服务端 server_time）；缺省用当前时间 */
   time?: number;
 }
@@ -25,6 +29,8 @@ function setup(
   card: HTMLElement,
   titleEl: HTMLElement,
   messageEl: HTMLElement,
+  badgeEl: HTMLElement,
+  detailEl: HTMLElement,
   hintEl: HTMLElement,
   timeEl: HTMLElement,
   closeBtn: HTMLElement
@@ -40,7 +46,9 @@ function setup(
   async function showOverlay(payload: SessionDonePayload) {
     titleEl.textContent = payload.title || i18n.global.t("channel.newMessage");
     messageEl.textContent = payload.message;
-    timeEl.textContent = formatTime(payload.time);
+    badgeEl.textContent = payload.badge ?? "";
+    detailEl.textContent = payload.detail ?? "";
+    timeEl.textContent = payload.kind === "schedule" ? "" : formatTime(payload.time);
     hintEl.textContent = i18n.global.t("pomodoro.overlayHint");
     card.classList.remove("hidden");
     try {
@@ -91,10 +99,12 @@ function setup(
 const card = document.getElementById("card");
 const titleEl = document.getElementById("title");
 const messageEl = document.getElementById("message");
+const badgeEl = document.getElementById("badge");
+const detailEl = document.getElementById("detail");
 const hintEl = document.getElementById("hint");
 const timeEl = document.getElementById("time");
 const closeBtn = document.getElementById("close");
 
-if (card && titleEl && messageEl && hintEl && timeEl && closeBtn) {
-  setup(card, titleEl, messageEl, hintEl, timeEl, closeBtn);
+if (card && titleEl && messageEl && badgeEl && detailEl && hintEl && timeEl && closeBtn) {
+  setup(card, titleEl, messageEl, badgeEl, detailEl, hintEl, timeEl, closeBtn);
 }

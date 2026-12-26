@@ -32,6 +32,9 @@ export const appExit = () => invoke<void>("app_exit");
 
 /** 呼出 / 隐藏全局快捷搜索窗（设置页测试等入口用，快捷键由 Rust 侧直接分发）。 */
 export const quicksearchToggle = () => invoke<void>("quicksearch_toggle");
+/** 全屏自动隐藏桌宠：切换后台检测线程的启用状态（设置持久化走 saveSettings）。 */
+export const setFullscreenHide = (enabled: boolean) =>
+  invoke<void>("set_fullscreen_hide", { enabled });
 
 /** 设置是否在 Dock 中显示（仅 macOS）。 */
 export const setShowDock = (visible: boolean) =>

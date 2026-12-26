@@ -1,4 +1,5 @@
 use deskpet_store::ClipEntry;
+use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -9,6 +10,8 @@ const MAX_CHARS: usize = 4000;
 const POLL_INTERVAL_MS: u64 = 1000;
 /// 图片 RGBA 字节数上限（约 12MB，超出跳过）
 const MAX_IMAGE_BYTES: usize = 12 * 1024 * 1024;
+/// 剪贴板图片目录总体积预算（200MB，超出按最旧非置顶淘汰）
+const MAX_IMAGE_DIR_BYTES: u64 = 200 * 1024 * 1024;
 
 fn now_millis() -> u64 {
     SystemTime::now()
@@ -56,6 +59,59 @@ fn cleanup_image_files(app: &AppHandle, filenames: &[String]) {
     }
 }
 
+/// 置顶在前，其余按更新时间倒序。
+fn sort_entries(list: &mut [ClipEntry]) {
+    list.sort_by(|a, b| {
+        b.pinned
+            .cmp(&a.pinned)
+            .then_with(|| b.updated_at.cmp(&a.updated_at))
+    });
+}
+
+/// 归一化剪贴板列表：置顶优先排序 → 条数上限淘汰（跳过置顶）→
+/// 图片目录总体积预算淘汰（跳过置顶）。返回被淘汰的图片文件名供清盘。
+fn normalize_entries(
+    list: &mut Vec<ClipEntry>,
+    max: usize,
+    img_dir: Option<&Path>,
+    budget: u64,
+) -> Vec<String> {
+    sort_entries(list);
+    let mut orphans = Vec::new();
+    // 条数上限：从尾部（最旧、非置顶）开始淘汰
+    while list.len() > max {
+        let Some(pos) = list.iter().rposition(|e| !e.pinned) else {
+            break;
+        };
+        let e = list.remove(pos);
+        if e.kind == "image" {
+            orphans.push(e.text);
+        }
+    }
+    // 图片目录体积预算
+    if let Some(dir) = img_dir
+        && budget > 0
+    {
+        let mut total: u64 = list
+            .iter()
+            .filter(|e| e.kind == "image")
+            .filter_map(|e| std::fs::metadata(dir.join(&e.text)).ok())
+            .map(|m| m.len())
+            .sum();
+        while total > budget {
+            let Some(pos) = list.iter().rposition(|e| e.kind == "image" && !e.pinned) else {
+                break;
+            };
+            let e = list.remove(pos);
+            if let Ok(m) = std::fs::metadata(dir.join(&e.text)) {
+                total = total.saturating_sub(m.len());
+            }
+            orphans.push(e.text);
+        }
+    }
+    orphans
+}
+
 #[tauri::command]
 pub fn get_clipboard_history(app: AppHandle) -> Vec<ClipEntry> {
     app.state::<AppState>().clipboard.lock().unwrap().clone()
@@ -77,6 +133,22 @@ pub fn clear_clipboard_history(app: AppHandle) -> Result<(), String> {
     cleanup_image_files(&app, &image_files);
     app.state::<AppState>().clipboard.lock().unwrap().clear();
     persist(&app)
+}
+
+/// 置顶/取消置顶（置顶条目不参与条数与图片体积淘汰）。
+#[tauri::command]
+pub fn set_clipboard_pinned(app: AppHandle, id: String, pinned: bool) -> Result<(), String> {
+    {
+        let state = app.state::<AppState>();
+        let mut list = state.clipboard.lock().unwrap();
+        if let Some(e) = list.iter_mut().find(|e| e.id == id) {
+            e.pinned = pinned;
+        }
+        sort_entries(&mut list);
+    }
+    persist(&app)?;
+    let _ = app.emit("clipboard://changed", ());
+    Ok(())
 }
 
 #[tauri::command]
@@ -205,6 +277,7 @@ pub fn merge_clipboard_entries(
                             updated_at,
                             copy_count: copy_count.max(cur.copy_count),
                             sig,
+                            pinned: cur.pinned,
                         };
                         merged += 1;
                     } else if copy_count > cur.copy_count {
@@ -220,24 +293,22 @@ pub fn merge_clipboard_entries(
                         updated_at,
                         copy_count,
                         sig,
+                        pinned: false,
                     });
                     merged += 1;
                 }
             }
         }
 
-        list.sort_by_key(|e| std::cmp::Reverse(e.updated_at));
-        if list.len() > MAX_ENTRIES {
-            let orphans: Vec<String> = list[MAX_ENTRIES..]
-                .iter()
-                .filter(|e| e.kind == "image")
-                .map(|e| e.text.clone())
-                .collect();
-            list.truncate(MAX_ENTRIES);
-            orphans
-        } else {
-            Vec::new()
-        }
+        let img_dir = crate::paths::data_dir(&app)
+            .ok()
+            .map(|d| d.join("clip_images"));
+        normalize_entries(
+            &mut list,
+            MAX_ENTRIES,
+            img_dir.as_deref(),
+            MAX_IMAGE_DIR_BYTES,
+        )
     };
     images_to_cleanup.extend(orphan_imgs);
     if !images_to_cleanup.is_empty() {
@@ -253,12 +324,13 @@ pub fn start_poll(app: AppHandle) {
     // 启动时载入持久化的历史（SQLite）
     {
         let state = app.state::<AppState>();
-        let history = state
+        let mut history = state
             .store
             .lock()
             .unwrap()
             .get_clipboard()
             .unwrap_or_default();
+        sort_entries(&mut history);
         *state.clipboard.lock().unwrap() = history;
     }
 
@@ -269,6 +341,9 @@ pub fn start_poll(app: AppHandle) {
         };
         let mut last_text: Option<String> = None;
         let mut last_image_sig: Option<u64> = None;
+        let img_dir = crate::paths::data_dir(&app)
+            .ok()
+            .map(|d| d.join("clip_images"));
         loop {
             std::thread::sleep(Duration::from_millis(POLL_INTERVAL_MS));
 
@@ -319,19 +394,15 @@ pub fn start_poll(app: AppHandle) {
                         updated_at: now_millis(),
                         copy_count: count,
                         sig: String::new(),
+                        pinned: false,
                     };
                     list.insert(0, entry);
-                    if list.len() > MAX_ENTRIES {
-                        let orphans: Vec<String> = list[MAX_ENTRIES..]
-                            .iter()
-                            .filter(|e| e.kind == "image")
-                            .map(|e| e.text.clone())
-                            .collect();
-                        list.truncate(MAX_ENTRIES);
-                        orphans
-                    } else {
-                        Vec::new()
-                    }
+                    normalize_entries(
+                        &mut list,
+                        MAX_ENTRIES,
+                        img_dir.as_deref(),
+                        MAX_IMAGE_DIR_BYTES,
+                    )
                 };
                 cleanup_image_files(&app, &orphan_imgs);
                 let _ = persist(&app);
@@ -400,23 +471,77 @@ pub fn start_poll(app: AppHandle) {
                     updated_at: now_millis(),
                     copy_count: count,
                     sig: sig_str,
+                    pinned: false,
                 };
                 list.insert(0, entry);
-                if list.len() > MAX_ENTRIES {
-                    let orphans: Vec<String> = list[MAX_ENTRIES..]
-                        .iter()
-                        .filter(|e| e.kind == "image")
-                        .map(|e| e.text.clone())
-                        .collect();
-                    list.truncate(MAX_ENTRIES);
-                    orphans
-                } else {
-                    Vec::new()
-                }
+                normalize_entries(
+                    &mut list,
+                    MAX_ENTRIES,
+                    img_dir.as_deref(),
+                    MAX_IMAGE_DIR_BYTES,
+                )
             };
             cleanup_image_files(&app, &orphan_imgs);
             let _ = persist(&app);
             let _ = app.emit("clipboard://changed", ());
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry(id: &str, kind: &str, text: &str, ts: u64, pinned: bool) -> ClipEntry {
+        ClipEntry {
+            id: id.into(),
+            text: text.into(),
+            kind: kind.into(),
+            updated_at: ts,
+            copy_count: 1,
+            sig: String::new(),
+            pinned,
+        }
+    }
+
+    #[test]
+    fn normalize_prunes_oldest_non_pinned() {
+        let mut list = vec![
+            entry("p", "text", "pinned", 100, true),
+            entry("a", "text", "a", 500, false),
+            entry("b", "text", "b", 400, false),
+            entry("c", "text", "c", 300, false),
+        ];
+        let orphans = normalize_entries(&mut list, 3, None, 0);
+        assert!(orphans.is_empty());
+        let ids: Vec<&str> = list.iter().map(|e| e.id.as_str()).collect();
+        assert_eq!(ids, ["p", "a", "b"], "置顶保留，最旧的非置顶被淘汰");
+    }
+
+    #[test]
+    fn normalize_enforces_image_budget_by_size() {
+        let dir = tempfile::tempdir().unwrap();
+        let img = dir.path();
+        std::fs::write(img.join("old.png"), vec![0u8; 100]).unwrap();
+        std::fs::write(img.join("new.png"), vec![0u8; 100]).unwrap();
+        let mut list = vec![
+            entry("new", "image", "new.png", 200, false),
+            entry("old", "image", "old.png", 100, false),
+        ];
+        // 总量 200 > 预算 150 → 删最旧的 old.png
+        let orphans = normalize_entries(&mut list, 500, Some(img), 150);
+        assert_eq!(orphans, vec!["old.png".to_string()]);
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].id, "new");
+    }
+
+    #[test]
+    fn normalize_keeps_pinned_images_over_budget() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("p.png"), vec![0u8; 100]).unwrap();
+        let mut list = vec![entry("p", "image", "p.png", 1, true)];
+        let orphans = normalize_entries(&mut list, 500, Some(dir.path()), 1);
+        assert!(orphans.is_empty(), "置顶图片即使超预算也不删");
+        assert_eq!(list.len(), 1);
+    }
 }

@@ -36,6 +36,8 @@ export const compressImageFile = (
   outDir: string | null,
   includeData: boolean,
 ) => invoke<CompressImageResult>("compress_image_file", { path, params, outDir, includeData });
+export const saveCompressedImage = (sourcePath: string, dataUrl: string) =>
+  invoke<string>("save_compressed_image", { sourcePath, dataUrl });
 
 /** 接口请求选项 */
 export interface HttpRequestOptions {

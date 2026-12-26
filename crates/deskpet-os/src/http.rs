@@ -257,7 +257,7 @@ fn rendered_spec(spec: &HttpRequestSpec, vars: &Vars) -> HttpRequestSpec {
                 value: render(&p.value),
             })
             .collect(),
-        body: spec.body.as_deref().map(&render),
+        body: spec.body.as_deref().map(render),
         body_type: spec.body_type.clone(),
         form: spec
             .form

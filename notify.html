@@ -28,83 +28,165 @@
         height: 100%;
         display: flex;
         flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        gap: 10px;
-        background: linear-gradient(160deg, rgba(24, 26, 34, 0.94), rgba(15, 16, 22, 0.96));
-        border: 1px solid rgba(255, 255, 255, 0.12);
-        border-radius: 20px;
+        justify-content: space-between;
+        background: linear-gradient(145deg, rgba(20, 25, 38, 0.995), rgba(12, 15, 23, 0.995));
+        border: 1px solid rgba(255, 255, 255, 0.17);
+        border-radius: 18px;
         position: relative;
         cursor: pointer;
-        padding-bottom: 44px;
-        animation: card-in 0.32s cubic-bezier(0.34, 1.3, 0.64, 1);
-        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+        padding: 15px 22px 13px;
+        animation: card-in 0.24s cubic-bezier(0.2, 0.8, 0.2, 1);
+        box-shadow: 0 12px 36px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.09);
       }
 
       #card.hidden {
         display: none;
       }
 
+      #header {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 20px;
+        padding-right: 34px;
+      }
+
+      #mark {
+        width: 8px;
+        height: 8px;
+        flex: 0 0 auto;
+        border-radius: 50%;
+        background: #a99aff;
+        box-shadow: 0 0 10px rgba(169, 154, 255, 0.55);
+      }
+
       #title {
-        font-size: 31px;
-        font-weight: 800;
-        letter-spacing: 2px;
-        background: linear-gradient(120deg, #8ec5ff, #b79bff);
-        -webkit-background-clip: text;
-        background-clip: text;
-        color: transparent;
+        color: rgba(245, 247, 255, 0.82);
+        font-size: 12px;
+        font-weight: 650;
+        letter-spacing: 0.4px;
+      }
+
+      #content {
+        display: flex;
+        min-height: 0;
+        flex: 1;
+        flex-direction: column;
+        justify-content: center;
+        align-items: flex-start;
+        gap: 6px;
+        padding: 5px 0 2px;
+      }
+
+      #badge {
+        display: none;
+        max-width: 100%;
+        overflow: hidden;
+        padding: 3px 9px;
+        border: 1px solid rgba(169, 154, 255, 0.26);
+        border-radius: 999px;
+        background: rgba(139, 119, 255, 0.15);
+        color: #d0c8ff;
+        font-size: 10px;
+        font-weight: 600;
+        line-height: 1.4;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      #badge:not(:empty) {
+        display: inline-flex;
       }
 
       #message {
-        font-size: 18px;
-        color: rgba(255, 255, 255, 0.78);
-        letter-spacing: 1px;
+        display: -webkit-box;
+        max-width: 100%;
+        overflow: hidden;
+        color: #f5f6fb;
+        font-size: 21px;
+        font-weight: 700;
+        line-height: 1.25;
+        letter-spacing: 0.1px;
+        overflow-wrap: anywhere;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+      }
+
+      #detail {
+        max-width: 100%;
+        overflow: hidden;
+        color: rgba(225, 230, 243, 0.76);
+        font-size: 12px;
+        line-height: 1.45;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      #detail:empty {
+        display: none;
+      }
+
+      #footer {
+        display: flex;
+        min-height: 16px;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
       }
 
       #hint {
-        position: absolute;
-        bottom: 12px;
-        left: 16px;
-        font-size: 11px;
-        color: rgba(255, 255, 255, 0.35);
+        overflow: hidden;
+        color: rgba(220, 225, 239, 0.48);
+        font-size: 10px;
+        text-overflow: ellipsis;
+        white-space: nowrap;
       }
 
       #time {
-        position: absolute;
-        bottom: 12px;
-        right: 16px;
-        font-size: 12px;
-        color: rgba(255, 255, 255, 0.4);
-        letter-spacing: 1px;
+        flex: 0 0 auto;
+        color: rgba(220, 225, 239, 0.5);
+        font-size: 10px;
+        font-variant-numeric: tabular-nums;
+      }
+
+      #time:empty {
+        display: none;
       }
 
       #close {
         position: absolute;
         top: 10px;
-        right: 12px;
-        width: 24px;
-        height: 24px;
+        right: 11px;
+        width: 28px;
+        height: 28px;
         display: flex;
         align-items: center;
         justify-content: center;
-        border: none;
-        border-radius: 8px;
+        border: 1px solid transparent;
+        border-radius: 9px;
         background: transparent;
-        color: rgba(255, 255, 255, 0.45);
-        font-size: 15px;
+        color: rgba(235, 239, 249, 0.62);
+        font-size: 17px;
         cursor: pointer;
-        transition: background 0.15s ease, color 0.15s ease;
+        transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
       }
 
       #close:hover {
-        background: rgba(255, 255, 255, 0.12);
+        border-color: rgba(255, 255, 255, 0.12);
+        background: rgba(255, 255, 255, 0.09);
         color: #ffffff;
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        #card {
+          animation: none;
+        }
       }
 
       @keyframes card-in {
         from {
           opacity: 0;
-          transform: scale(0.92);
+          transform: translateY(-5px) scale(0.985);
         }
         to {
           opacity: 1;
@@ -115,11 +197,20 @@
   </head>
   <body>
     <div id="card" class="hidden">
-      <button id="close" aria-label="关闭">✕</button>
-      <div id="time"></div>
-      <div id="title"></div>
-      <div id="message"></div>
-      <div id="hint"></div>
+      <div id="header">
+        <span id="mark" aria-hidden="true"></span>
+        <div id="title"></div>
+      </div>
+      <button id="close" aria-label="关闭">×</button>
+      <div id="content">
+        <div id="badge"></div>
+        <div id="message"></div>
+        <div id="detail"></div>
+      </div>
+      <div id="footer">
+        <div id="hint"></div>
+        <div id="time"></div>
+      </div>
     </div>
     <script type="module" src="/src/notify-main.ts"></script>
   </body>

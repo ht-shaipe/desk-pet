@@ -3,10 +3,11 @@ import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
-import { open } from "@tauri-apps/plugin-dialog";
+import { open, save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { appExit, quicksearchToggle } from "@/api/system";
 import { setShortcuts } from "@/api/settings";
+import { backupExport, backupImport } from "@/api/backup";
 import {
   embedBackfillCancel,
   embedBackfillStart,
@@ -104,6 +105,10 @@ async function onAlwaysOnTop(val: string | number | boolean) {
   await config.setAlwaysOnTop(Boolean(val));
 }
 
+async function onHideOnFullscreen(val: string | number | boolean) {
+  await config.setHideOnFullscreen(Boolean(val));
+}
+
 async function onLocaleChange(val: string | number | boolean) {
   await config.setLocale(String(val));
 }
@@ -172,6 +177,57 @@ async function onQuitApp() {
     return; // 用户取消
   }
   void appExit();
+}
+
+/* ---------- 统一备份 ---------- */
+const backupBusy = ref(false);
+
+async function onBackupExport() {
+  try {
+    const path = await saveDialog({
+      defaultPath: `deskpet-backup-${new Date().toISOString().slice(0, 10)}.json`,
+      filters: [{ name: "JSON", extensions: ["json"] }],
+    });
+    if (!path) {
+      return;
+    }
+    backupBusy.value = true;
+    await backupExport(path);
+    ElMessage.success(t("settings.backupDone"));
+  } catch (e) {
+    ElMessage.error(String(e));
+  } finally {
+    backupBusy.value = false;
+  }
+}
+
+async function onBackupRestore() {
+  try {
+    const picked = await open({
+      multiple: false,
+      filters: [{ name: "JSON", extensions: ["json"] }],
+    });
+    if (typeof picked !== "string" || !picked) {
+      return;
+    }
+    try {
+      await ElMessageBox.confirm(t("settings.backupRestoreConfirm"), t("settings.backupRestore"), {
+        confirmButtonText: t("common.confirm"),
+        cancelButtonText: t("common.cancel"),
+        type: "warning",
+      });
+    } catch {
+      return;
+    }
+    backupBusy.value = true;
+    await backupImport(picked);
+    ElMessage.success(t("settings.backupRestoreDone"));
+    setTimeout(() => window.location.reload(), 600);
+  } catch (e) {
+    ElMessage.error(String(e));
+  } finally {
+    backupBusy.value = false;
+  }
 }
 
 async function onAutostart(val: string | number | boolean) {
@@ -418,6 +474,16 @@ onUnmounted(() => {
               <el-switch
                 :model-value="config.settings.always_on_top"
                 @change="onAlwaysOnTop"
+              />
+            </div>
+            <div class="flex items-center gap-3 py-3 px-2.5 rounded-[10px] transition-[background] duration-150 ease-[ease] hover:bg-dp-hover-bg">
+              <div class="mr-auto">
+                <div class="text-[13px] font-medium text-dp-primary">{{ t("settings.hideOnFullscreen") }}</div>
+                <div class="text-xs text-dp-tertiary mt-0.5">{{ t("settings.hideOnFullscreenDesc") }}</div>
+              </div>
+              <el-switch
+                :model-value="config.settings.hide_on_fullscreen === true"
+                @change="onHideOnFullscreen"
               />
             </div>
             <div class="flex items-center gap-3 py-3 px-2.5 rounded-[10px] transition-[background] duration-150 ease-[ease] hover:bg-dp-hover-bg">
@@ -708,6 +774,19 @@ onUnmounted(() => {
               </div>
               <el-button size="small" :disabled="updateBtnDisabled" @click="onCheckUpdate">
                 {{ updateBtnText }}
+              </el-button>
+            </div>
+            <div class="h-px my-1 bg-dp-divider" />
+            <div class="flex items-center gap-3 py-3 px-2.5 rounded-[10px] transition-[background] duration-150 ease-[ease] hover:bg-dp-hover-bg">
+              <div class="mr-auto">
+                <div class="text-[13px] font-medium text-dp-primary">{{ t("settings.backup") }}</div>
+                <div class="text-xs text-dp-tertiary mt-0.5">{{ t("settings.backupDesc") }}</div>
+              </div>
+              <el-button size="small" :loading="backupBusy" @click="onBackupExport">
+                {{ t("settings.backupExport") }}
+              </el-button>
+              <el-button size="small" plain :loading="backupBusy" @click="onBackupRestore">
+                {{ t("settings.backupRestore") }}
               </el-button>
             </div>
             <div class="h-px my-1 bg-dp-divider" />
