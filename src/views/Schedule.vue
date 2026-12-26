@@ -14,9 +14,11 @@ import {
   upsertSchedule,
 } from "@/api/schedule";
 import { parseReminder } from "@/lib/reminderParse";
+import { useNotificationStore } from "@/stores/notifications";
 import type { ScheduleEntry, ScheduleSubtask } from "@/types";
 
 const { t, locale } = useI18n();
+const notif = useNotificationStore();
 
 const selectedDate = ref(new Date());
 const statusFilter = ref<"all" | "todo" | "done" | "cancelled">("all");
@@ -399,13 +401,15 @@ watch(selectedDateStr, () => {
 });
 
 onMounted(() => {
+  notif.clear();
   void load();
 });
 </script>
 
 <template>
   <div class="view-root">
-    <div class="view-toolbar gap-2">
+    <!-- 工具栏：sticky 毛玻璃，内容滚动时透出（apple-design 材质语言） -->
+    <div class="sticky top-0 z-10 flex items-center gap-2 px-3 pt-2.5 pb-2 bg-[color-mix(in_srgb,var(--dp-panel-bg)_72%,transparent)] backdrop-blur-md border-b border-dp-divider/60">
       <span class="toolbar-title shrink-0">{{ t("schedule.title") }}</span>
       <div class="ml-auto flex min-w-0 items-center gap-1.5">
         <el-radio-group v-model="statusFilter" size="small">
@@ -468,7 +472,7 @@ onMounted(() => {
         <div
           v-for="item in filteredItems"
           :key="item.id"
-          class="group flex items-start gap-2 rounded-[10px] border border-dp-card-border bg-dp-card-bg px-2.5 py-2 shadow-dp-card transition-[color,background-color,border-color,box-shadow] duration-150 hover:border-dp-card-hover-border hover:shadow-dp-card-hover"
+          class="group flex items-start gap-2 rounded-[10px] border border-dp-card-border bg-dp-card-bg px-2.5 py-2 shadow-dp-card transition-[color,background-color,border-color,box-shadow] duration-150 hover:border-dp-card-hover-border hover:shadow-dp-card-hover before:content-[''] before:absolute before:inset-0 before:rounded-[10px] before:shadow-[inset_0_1px_0_rgba(255,255,255,0.5)] before:pointer-events-none"
           :class="item.status === 'done' ? 'opacity-60' : ''"
         >
           <button
