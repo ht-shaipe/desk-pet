@@ -18,6 +18,7 @@ import { imagesOpen } from "@/api/images";
 import type { CompressImageParams } from "@/types";
 
 const { t } = useI18n();
+const ui = useUiStore();
 
 const fileInputRef = ref<HTMLInputElement | null>(null);
 
@@ -283,6 +284,12 @@ watch(paramsSig, () => {
 
 onMounted(async () => {
   const ui = useUiStore();
+  try {
+    await imagesOpen();
+    ui.collapse();
+  } catch (e) {
+    // 静默
+  }
   const seed = ui.toolSeed;
   if (!seed || seed.tool !== "imgcompress" || seed.kind !== "image" || !seed.data) {
     return;

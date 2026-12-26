@@ -29,6 +29,7 @@ async function openStandaloneWindow(id: string) {
     } else if (id === "media") {
       await mediaOpen();
     }
+    ui.collapse();
   } catch (e) {
     ElMessage.error(String(e));
   }

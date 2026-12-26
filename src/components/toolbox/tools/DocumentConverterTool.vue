@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useUiStore } from "@/stores/ui";
+
+const ui = useUiStore();
 import { onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { ElMessage } from "element-plus";
@@ -15,6 +18,7 @@ async function openManager() {
   opening.value = true;
   try {
     await docsOpen();
+    ui.collapse();
   } catch (e) {
     ElMessage.error(String(e));
   } finally {

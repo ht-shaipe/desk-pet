@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useUiStore } from "@/stores/ui";
+
+const ui = useUiStore();
 import { ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { ElMessage } from "element-plus";
@@ -13,6 +16,7 @@ async function openWindow() {
   opening.value = true;
   try {
     await textDiffOpen();
+    ui.collapse();
   } catch (e) {
     ElMessage.error(String(e));
   } finally {
